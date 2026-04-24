@@ -1,0 +1,102 @@
+Update the visual design of the entire Romans 12:2 app so every page matches the Library page aesthetic.
+
+IMPORTANT:
+Do NOT change functionality.
+Do NOT change app logic.
+Do NOT change playback logic.
+Do NOT change ElevenLabs generation.
+Do NOT change saved audio logic.
+Do NOT change user limits.
+Do NOT change data structures.
+Do NOT break anything.
+
+This is strictly visual design consistency.
+
+GOAL:
+Use the current Library page as the design source of truth for the whole app.
+
+Apply the same aesthetic to all other pages:
+Profile
+About
+Voice / recording screens
+Sign in screens
+Any modal or settings screen
+
+DESIGN LANGUAGE TO MATCH:
+Dark navy background
+Warm gold accents
+Soft cream text
+Rounded premium cards
+Subtle borders
+Calm spacing
+Spotify / Calm style audio app feel
+Minimal clutter
+Emotionally warm and spiritual
+Premium but simple
+
+SPECIFIC INSTRUCTIONS:
+
+1. Background
+Use the same dark navy background and subtle gradient style from Library across all pages.
+
+2. Typography
+Match Library typography:
+Large clean headings
+Small gold uppercase labels
+Soft cream body text
+Muted secondary text
+
+3. Cards
+All cards should match Library cards:
+Rounded corners
+Subtle border
+Soft shadow or glow
+Dark translucent fill
+Consistent padding
+
+4. Buttons
+All buttons should match Library buttons:
+Primary buttons use warm gold
+Secondary buttons use dark outline style with gold text or border
+Same height
+Same border radius
+Same spacing
+
+5. Navigation
+Keep bottom navigation visually consistent with Library.
+Do not change nav behavior.
+
+6. Profile Page
+Make Profile visually match Library:
+Use same card style for:
+Your Voice
+Plan
+Privacy
+Do not add new features.
+
+7. About Page
+Make About visually match Library:
+Use same heading style
+Same card layout
+Same background
+Same gold scripture accents
+
+8. Voice Recording / Sign In Screens
+Make these screens match Library:
+Same background
+Same button style
+Same cards
+Same spacing
+Same emotional tone
+
+9. Modals / alerts
+If there are any modals or popups:
+Update them visually to match the same navy and gold design language.
+
+10. Do not redesign Library functionality.
+Only use Library as the visual standard.
+
+FINAL GOAL:
+The app should feel like one unified premium product.
+No page should feel like it belongs to a different app.
+Everything should visually match the Library page we refined.
