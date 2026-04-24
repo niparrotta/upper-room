@@ -1,0 +1,235 @@
+We need to pause feature expansion and harden the audio and generation architecture for Romans 12:2.
+
+Goal:
+Make the meditation audio system bulletproof, scalable, and cost safe before adding more meditations.
+
+CRITICAL PRINCIPLES:
+
+1. Never regenerate audio unnecessarily.
+2. Default voice audio should be generated once by the app owner and reused forever.
+3. User voice audio should be generated once per user per meditation and saved.
+4. Audio should only regenerate if:
+   - the meditation text changes
+   - the user changes or deletes their voice
+   - a new meditation is added
+5. Playback logic must support:
+   - play one meditation
+   - play all meditations
+   - loop one meditation
+   - loop all meditations
+   - play category
+   - loop category
+   - custom queue
+   - custom playlists later
+
+DO NOT:
+- Do not regenerate audio on play.
+- Do not call ElevenLabs from playback buttons.
+- Do not mix generation logic with playback logic.
+- Do not hardcode playback behavior inside individual cards.
+- Do not build messy one off audio players for each meditation.
+
+ARCHITECTURE:
+
+Create three separated systems:
+
+1. Meditation Data System
+Central source of truth for meditations.
+
+Each meditation should have:
+id
+title
+category
+text
+textVersion
+isFree
+isActive
+defaultAudioUrl
+createdAt
+updatedAt
+
+Important:
+textVersion must change whenever meditation text changes.
+This lets us know when audio must regenerate.
+
+2. Audio Generation System
+Responsible only for generating and saving audio.
+
+Generated audio record should include:
+id
+userId or localUserId
+meditationId
+voiceId
+textVersion
+audioUrl or audioBlob
+createdAt
+
+Before generating audio:
+Check if an audio record already exists for:
+meditationId
+voiceId
+textVersion
+
+If it exists:
+Do not call ElevenLabs.
+Use saved audio.
+
+If it does not exist:
+Generate once.
+Save result.
+Then reuse forever.
+
+Free users:
+Generate all free active meditations after voice upload.
+
+Premium users later:
+Generate all active meditations available to premium users.
+
+Default voices:
+Use existing pre generated audio files.
+Never call ElevenLabs for default voices during playback.
+
+3. Audio Player System
+One global audio player only.
+
+Create a single playback controller with:
+currentQueue
+currentIndex
+currentTrack
+isPlaying
+loopMode
+
+loopMode options:
+off
+one
+queue
+
+Playback actions:
+playTrack(track)
+playQueue(queue)
+pause()
+resume()
+next()
+previous()
+toggleLoopOne()
+toggleLoopQueue()
+clearQueue()
+addToQueue(track)
+removeFromQueue(trackId)
+
+On audio ended:
+If loopMode is one:
+Replay current track.
+If queue has next track:
+Play next track.
+If end of queue and loopMode is queue:
+Restart queue from index 0.
+If end of queue and loopMode is off:
+Stop playback.
+
+LIBRARY FUNCTIONALITY:
+
+Library should allow:
+- Play meditation
+- Loop meditation
+- Play category
+- Loop category
+- Play all
+- Loop all
+- Add meditation to queue
+- Add category to queue
+
+Future ready:
+- User created playlists
+- Save playlists
+- Reorder playlist tracks
+- Play playlist
+- Loop playlist
+
+But do not overbuild playlist UI yet unless simple.
+
+IMPORTANT COST SAFETY:
+
+Add protection so ElevenLabs is only called from the Audio Generation System.
+
+Add clear checks:
+- If default audio exists, use it.
+- If user generated audio exists for same meditationId + voiceId + textVersion, use it.
+- If missing, generate once and save.
+- Never generate during normal playback.
+
+VOICE CHANGE LOGIC:
+
+If user changes voice:
+Warn:
+“Changing your voice will require regenerating your meditations.”
+
+Then:
+- Keep old audio if possible but mark it as old voice.
+- Or clear old user generated audio only after confirmation.
+- New voice must generate available meditations once.
+
+TEXT UPDATE LOGIC:
+
+If meditation textVersion changes:
+Only regenerate affected meditations.
+Do not regenerate everything.
+
+NEW MEDITATION LOGIC:
+
+When a new meditation is added:
+Only generate that new meditation for the user voice.
+Do not regenerate existing saved audios.
+
+DEFAULT AUDIO LOGIC:
+
+Default voices are already generated.
+Store their URLs in meditation data as defaultAudioUrl.
+Playback must use those files directly.
+Do not call ElevenLabs for default voice playback.
+
+LOCAL STORAGE NOW / BACKEND LATER:
+
+For now use localStorage or IndexedDB for MVP.
+Prefer IndexedDB for storing audio blobs.
+
+But structure code so later we can move to backend storage without rewriting everything.
+
+Create helper functions:
+getAvailableMeditations(userPlan)
+getSavedAudio(meditationId, voiceId, textVersion)
+saveGeneratedAudio(record)
+needsGeneration(meditationId, voiceId, textVersion)
+generateMissingAudiosForUser(userId, voiceId, meditations)
+getPlayableAudioForMeditation(meditationId, selectedVoice)
+
+TESTING REQUIREMENTS:
+
+Add simple logging during development:
+- “Using saved audio”
+- “Generating missing audio”
+- “Using default audio”
+- “Queue started”
+- “Loop queue enabled”
+- “Track ended. Playing next.”
+
+Add basic test cases or manual test checklist:
+1. Play default voice does not call ElevenLabs.
+2. Generate user voice creates each free meditation once.
+3. Refresh app and play user voice without regenerating.
+4. Press play multiple times and confirm no regeneration.
+5. Loop one meditation indefinitely.
+6. Play category in sequence.
+7. Loop category indefinitely.
+8. Play all in sequence.
+9. Loop all indefinitely.
+10. Change voice and confirm regeneration is required.
+11. Update one meditation textVersion and confirm only that one regenerates.
+
+Goal:
+Build this like a real audio app.
+Reliable playback.
+No wasted ElevenLabs calls.
+One global player.
+One generation system.
+Meditations can scale from 4 to 100 without breaking.
