@@ -84,10 +84,10 @@ export function NowPlayingCard() {
             numberOfLines={1}
             style={[
               styles.placeholderTitle,
-              { color: colors.cream, fontFamily: "Inter_500Medium" },
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
             ]}
           >
-            Choose a meditation to begin
+            Press play to begin
           </Text>
         </View>
       </View>
@@ -311,35 +311,39 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   placeholderCard: {
-    flexDirection: "row",
+    flexDirection: "column",
     alignItems: "center",
+    justifyContent: "center",
     gap: 14,
     borderRadius: 20,
     borderWidth: 1,
-    paddingHorizontal: 16,
-    paddingVertical: 16,
+    paddingHorizontal: 20,
+    paddingVertical: 32,
     marginBottom: 24,
   },
   placeholderIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
+    width: 52,
+    height: 52,
+    borderRadius: 16,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
+    overflow: "hidden",
   },
   placeholderText: {
-    flex: 1,
-    gap: 3,
+    alignItems: "center",
+    gap: 8,
   },
   placeholderEyebrow: {
     fontSize: 10,
-    letterSpacing: 1.4,
+    letterSpacing: 1.6,
     textTransform: "uppercase",
+    textAlign: "center",
   },
   placeholderTitle: {
-    fontSize: 14,
-    lineHeight: 19,
+    fontSize: 17,
+    lineHeight: 22,
+    textAlign: "center",
   },
   topRow: {
     flexDirection: "row",

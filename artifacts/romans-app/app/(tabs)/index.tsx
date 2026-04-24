@@ -745,12 +745,14 @@ const styles = StyleSheet.create({
   upgradeTitle: { fontSize: 15, lineHeight: 20 },
   upgradeSubtitle: { fontSize: 12, lineHeight: 17 },
   ownerCard: {
-    padding: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     borderRadius: 14,
     borderWidth: 1,
     borderStyle: "dashed",
     marginBottom: 16,
-    gap: 10,
+    gap: 8,
+    opacity: 0.85,
   },
   ownerHeaderRow: {
     flexDirection: "row",
@@ -779,7 +781,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    paddingVertical: 12,
+    paddingVertical: 10,
     borderRadius: 10,
   },
   ownerBtnText: {
@@ -820,10 +822,11 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   categorySection: {
-    marginBottom: 32,
+    marginBottom: 44,
   },
   categoryHeader: {
-    marginBottom: 14,
+    marginTop: 4,
+    marginBottom: 10,
     gap: 3,
   },
   categoryName: {
@@ -842,12 +845,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
     overflow: "hidden",
-    // Soft, premium shadow — barely there.
+    // Soft, premium shadow — barely there but lifts the card off the navy bg.
     shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.12,
-    shadowRadius: 4,
-    elevation: 1,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.22,
+    shadowRadius: 8,
+    elevation: 3,
   },
   cardRow: {
     flexDirection: "row",
