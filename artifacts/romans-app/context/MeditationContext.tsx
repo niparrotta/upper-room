@@ -463,7 +463,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       if (nextPos < queue.length) {
         runQueueFrom(nextPos, newConsecutive);
       } else if (isLoopingQueueRef.current) {
-        runQueueFrom(0, newConsecutive);
+        runQueueFrom(0, 0);
       } else {
         setIsPlaying(false);
         setCurrentMeditationIndex(-1);
