@@ -94,13 +94,69 @@ export async function saveGeneratedAudio(
   return uri;
 }
 
+// ─── Retry helpers ─────────────────────────────────────────────────────────
+
+const PERMANENT_ERROR_CODES = new Set([400, 401, 402, 403, 404, 422]);
+const MAX_RETRIES = 3;
+
+function _delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Wraps a fetch call with automatic retry and exponential backoff.
+ * Permanent HTTP errors (400, 401, 402, 403, 404, 422) are returned
+ * immediately without retrying. Network errors and server errors (5xx)
+ * are retried up to maxRetries times with 1s → 2s → 4s backoff.
+ *
+ * Returns null only on network failure after all retries are exhausted.
+ */
+async function _fetchWithRetry(
+  url: string,
+  options: RequestInit,
+  maxRetries: number,
+  onRetry?: (attempt: number) => void
+): Promise<Response | null> {
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    if (attempt > 0) {
+      const backoffMs = Math.pow(2, attempt - 1) * 1000;
+      console.log(
+        `[AudioGen] Retry attempt ${attempt}/${maxRetries} in ${backoffMs}ms for ${url}`
+      );
+      onRetry?.(attempt);
+      await _delay(backoffMs);
+    }
+    try {
+      const response = await fetch(url, options);
+      if (PERMANENT_ERROR_CODES.has(response.status)) {
+        return response;
+      }
+      if (response.ok) {
+        return response;
+      }
+      console.warn(
+        `[AudioGen] Server error HTTP ${response.status} (attempt ${attempt + 1}/${maxRetries + 1})`
+      );
+      if (attempt === maxRetries) return response;
+    } catch (err) {
+      console.warn(
+        `[AudioGen] Network error (attempt ${attempt + 1}/${maxRetries + 1}):`,
+        err
+      );
+      if (attempt === maxRetries) return null;
+    }
+  }
+  return null;
+}
+
 // ─── API call ──────────────────────────────────────────────────────────────
 
 export async function generateAudioFromAPI(
   meditationId: string,
   voiceType: VoiceType,
   customVoiceId: string | undefined,
-  baseUrl: string
+  baseUrl: string,
+  onRetry?: (attempt: number) => void
 ): Promise<ArrayBuffer | null> {
   const voiceId =
     voiceType === "custom" && customVoiceId ? customVoiceId : undefined;
@@ -110,8 +166,9 @@ export async function generateAudioFromAPI(
     `[AudioGen] Generating missing audio via API: meditationId="${meditationId}" voice="${voiceId ?? apiVoiceType}"`
   );
 
-  try {
-    const response = await fetch(`${baseUrl}/api/meditations/generate`, {
+  const response = await _fetchWithRetry(
+    `${baseUrl}/api/meditations/generate`,
+    {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -119,24 +176,30 @@ export async function generateAudioFromAPI(
         voiceId,
         voiceType: apiVoiceType,
       }),
-    });
+    },
+    MAX_RETRIES,
+    onRetry
+  );
 
-    if (!response.ok) {
-      let errBody = "";
-      try {
-        errBody = await response.text();
-      } catch {}
-      console.error(
-        `[AudioGen] API error for "${meditationId}": HTTP ${response.status} — ${errBody.slice(0, 200)}`
-      );
-      return null;
-    }
-
-    return response.arrayBuffer();
-  } catch (err) {
-    console.error(`[AudioGen] Network error for "${meditationId}":`, err);
+  if (!response) {
+    console.error(
+      `[AudioGen] Network error for "${meditationId}" after all retries`
+    );
     return null;
   }
+
+  if (!response.ok) {
+    let errBody = "";
+    try {
+      errBody = await response.text();
+    } catch {}
+    console.error(
+      `[AudioGen] API error for "${meditationId}": HTTP ${response.status} — ${errBody.slice(0, 200)}`
+    );
+    return null;
+  }
+
+  return response.arrayBuffer();
 }
 
 // ─── needsGeneration helper ────────────────────────────────────────────────
@@ -164,7 +227,8 @@ export async function getPlayableAudioForMeditation(
   textVersion: string,
   customVoiceId: string | undefined,
   baseUrl: string,
-  defaultAudioUrl?: string
+  defaultAudioUrl?: string,
+  onRetry?: (attempt: number) => void
 ): Promise<{ uri: string | null; source: "cached" | "generated" | "failed" | "default" }> {
   const cacheKey = audioCacheKey(meditationId, voiceType, textVersion, customVoiceId);
 
@@ -184,24 +248,16 @@ export async function getPlayableAudioForMeditation(
     console.log(
       `[AudioGen] Fetching default audio from server: "${meditationId}" (${voiceType})`
     );
-    try {
-      const response = await fetch(serverUrl);
-      if (response.ok) {
-        const data = await response.arrayBuffer();
-        const uri = await saveGeneratedAudio(cacheKey, data);
-        console.log(`[AudioGen] Audio saved: ${cacheKey}`);
-        return { uri, source: "generated" };
-      }
-      console.warn(
-        `[AudioGen] Server fetch failed for "${meditationId}": HTTP ${response.status} — falling back to generate`
-      );
-    } catch (err) {
-      console.warn(
-        `[AudioGen] Server fetch error for "${meditationId}":`,
-        err,
-        "— falling back to generate"
-      );
+    const response = await _fetchWithRetry(serverUrl, {}, MAX_RETRIES, onRetry);
+    if (response?.ok) {
+      const data = await response.arrayBuffer();
+      const uri = await saveGeneratedAudio(cacheKey, data);
+      console.log(`[AudioGen] Audio saved: ${cacheKey}`);
+      return { uri, source: "generated" };
     }
+    console.warn(
+      `[AudioGen] Server fetch failed for "${meditationId}": HTTP ${response?.status ?? "network error"} — falling back to generate`
+    );
   }
 
   // Custom voice OR server fetch failed → direct generation via ElevenLabs
@@ -210,7 +266,8 @@ export async function getPlayableAudioForMeditation(
     meditationId,
     voiceType,
     customVoiceId,
-    baseUrl
+    baseUrl,
+    onRetry
   );
   if (!data) return { uri: null, source: "failed" };
 

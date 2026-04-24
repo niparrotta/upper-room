@@ -322,13 +322,18 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       const meditation = MEDITATIONS.find((m) => m.id === meditationId);
       if (!meditation) return null;
 
+      const handleRetry = (attempt: number) => {
+        setGenerationProgress(`Retrying "${meditation.title}"… (attempt ${attempt})`);
+      };
+
       const { uri, source } = await getPlayableAudioForMeditation(
         meditationId,
         vt,
         meditation.textVersion,
         cv?.voiceId,
         BASE_URL,
-        meditation.defaultAudioUrl
+        meditation.defaultAudioUrl,
+        handleRetry
       );
 
       if (uri) {
@@ -343,7 +348,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
 
       return uri;
     },
-    []
+    [setGenerationProgress]
   );
 
   const generateMissingAudiosForUser = useCallback(
@@ -503,16 +508,6 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       if (stoppedRef.current) return;
 
       const nextPos = queuePos + 1;
-
-      if (!audioUrl) {
-        // Retry once after 2 s
-        setGenerationProgress(`Retrying "${meditation.title}"…`);
-        setIsGenerating(true);
-        await new Promise<void>((r) => setTimeout(r, 2000));
-        if (!stoppedRef.current) audioUrl = await generateAudio(meditation.id);
-        setIsGenerating(false);
-        setGenerationProgress("");
-      }
 
       if (stoppedRef.current) return;
 
