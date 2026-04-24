@@ -59,12 +59,17 @@ export function NowPlayingCard() {
           style={[
             styles.placeholderIcon,
             {
-              backgroundColor: "rgba(201,169,110,0.10)",
-              borderColor: "rgba(201,169,110,0.28)",
+              backgroundColor: "rgba(255,255,255,0.04)",
+              borderColor: "rgba(212,175,55,0.22)",
             },
           ]}
         >
-          <Feather name="headphones" size={18} color={colors.gold} />
+          <LinearGradient
+            colors={["rgba(30,42,64,0.55)", "rgba(10,14,26,0.55)"]}
+            style={StyleSheet.absoluteFillObject}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+          />
         </View>
         <View style={styles.placeholderText}>
           <Text
@@ -163,26 +168,52 @@ export function NowPlayingCard() {
         </Text>
       </View>
 
-      {/* Track title */}
-      <Text
-        numberOfLines={2}
-        style={[
-          styles.title,
-          { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-        ]}
-      >
-        {currentTrack.title}
-      </Text>
+      {/* Artwork + text row.
+          The square on the left is an empty placeholder reserved for
+          future artwork — no image or icon inside, soft navy block to
+          match the calm palette. */}
+      <View style={styles.trackRow}>
+        <View
+          style={[
+            styles.artwork,
+            {
+              backgroundColor: "rgba(255,255,255,0.04)",
+              borderColor: "rgba(212,175,55,0.22)",
+            },
+          ]}
+        >
+          <LinearGradient
+            colors={["rgba(30,42,64,0.55)", "rgba(10,14,26,0.55)"]}
+            style={StyleSheet.absoluteFillObject}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+          />
+        </View>
 
-      {/* Scripture */}
-      <Text
-        style={[
-          styles.scripture,
-          { color: colors.gold, fontFamily: "Inter_400Regular" },
-        ]}
-      >
-        {currentTrack.scripture}
-      </Text>
+        <View style={styles.trackText}>
+          {/* Track title */}
+          <Text
+            numberOfLines={2}
+            style={[
+              styles.title,
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            {currentTrack.title}
+          </Text>
+
+          {/* Scripture */}
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.scripture,
+              { color: colors.gold, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            {currentTrack.scripture}
+          </Text>
+        </View>
+      </View>
 
       {/* Progress bar (display only) */}
       <View style={styles.progressWrap}>
@@ -338,6 +369,23 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     textAlign: "right",
   },
+  trackRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    marginBottom: 14,
+  },
+  artwork: {
+    width: 56,
+    height: 56,
+    borderRadius: 14,
+    borderWidth: 1,
+    overflow: "hidden",
+  },
+  trackText: {
+    flex: 1,
+    minWidth: 0,
+  },
   title: {
     fontSize: 19,
     lineHeight: 25,
@@ -346,7 +394,6 @@ const styles = StyleSheet.create({
   scripture: {
     fontSize: 12,
     letterSpacing: 0.5,
-    marginBottom: 14,
   },
   progressWrap: {
     marginBottom: 14,

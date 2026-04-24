@@ -32,18 +32,6 @@ import {
 
 const CATEGORIES: MeditationCategory[] = ["Peace", "Anxiety", "Grief", "Confidence"];
 
-// Visual-only mapping — picks a soft, calm icon per category for the
-// meditation-card thumbnail. Pure cosmetic; no behavior depends on it.
-const CATEGORY_ICON: Record<
-  MeditationCategory,
-  React.ComponentProps<typeof Feather>["name"]
-> = {
-  Peace: "feather",
-  Anxiety: "wind",
-  Grief: "droplet",
-  Confidence: "sun",
-};
-
 function queuesMatch(a: number[], b: number[]) {
   return a.length === b.length && a.every((v, i) => v === b[i]);
 }
@@ -527,8 +515,6 @@ export default function LibraryScreen() {
             index: i,
             meditation: MEDITATIONS[i],
           }));
-          const categoryIcon = CATEGORY_ICON[category];
-
           return (
             <View key={category} style={styles.categorySection}>
               <View style={styles.categoryHeader}>
@@ -578,22 +564,26 @@ export default function LibraryScreen() {
                       ]}
                     >
                       <View style={styles.cardRow}>
-                        {/* Thumbnail — soft gold→navy gradient square
-                            with a calm category icon. Purely decorative. */}
-                        <View style={styles.cardThumb}>
+                        {/* Empty artwork placeholder — reserved square area
+                            for future meditation artwork. No image or icon
+                            inside; identical size on every card. */}
+                        <View
+                          style={[
+                            styles.cardThumb,
+                            {
+                              backgroundColor: "rgba(255,255,255,0.04)",
+                              borderColor: "rgba(212,175,55,0.18)",
+                            },
+                          ]}
+                        >
                           <LinearGradient
                             colors={[
-                              "rgba(212,175,55,0.30)",
-                              "rgba(30,42,64,0.60)",
+                              "rgba(30,42,64,0.55)",
+                              "rgba(10,14,26,0.55)",
                             ]}
                             style={StyleSheet.absoluteFillObject}
                             start={{ x: 0, y: 0 }}
                             end={{ x: 1, y: 1 }}
-                          />
-                          <Feather
-                            name={categoryIcon}
-                            size={18}
-                            color={colors.gold}
                           />
                         </View>
 
@@ -868,6 +858,7 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 12,
+    borderWidth: 1,
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
