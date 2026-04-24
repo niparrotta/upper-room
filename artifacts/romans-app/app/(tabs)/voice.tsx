@@ -239,7 +239,7 @@ export default function VoiceScreen() {
         });
       } else {
         const FileSystem = await import("expo-file-system");
-        base64Data = await FileSystem.default.readAsStringAsync(recordingUri, {
+        base64Data = await FileSystem.readAsStringAsync(recordingUri, {
           encoding: FileSystem.EncodingType.Base64,
         });
       }
