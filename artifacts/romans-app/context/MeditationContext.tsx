@@ -92,30 +92,54 @@ const BASE_URL = `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
 const STORAGE_KEY_VOICE = "romans_custom_voice";
 const WEB_AUDIO_PREFIX = "romans_audio_";
 
-// Bump this whenever meditation texts change so stale cached audio is discarded.
-const CACHE_SCHEMA_VERSION = "v2";
-
 const _memCache: Record<string, string> = {};
+
+/**
+ * Simple deterministic 32-bit hash of a string (djb2-style).
+ * Used to derive a content-based cache key from each meditation's text so that
+ * cached audio is automatically invalidated whenever the text changes — no
+ * manual version bump required.
+ */
+function hashText(text: string): string {
+  let h = 0;
+  for (let i = 0; i < text.length; i++) {
+    h = (Math.imul(31, h) + text.charCodeAt(i)) | 0;
+  }
+  return (h >>> 0).toString(16);
+}
+
+/**
+ * Pre-computed map of meditationId → hash of its text content.
+ * Recomputed from source at every app launch; no manual maintenance needed.
+ */
+const MEDITATION_TEXT_HASHES: Record<string, string> = Object.fromEntries(
+  MEDITATIONS.map((m) => [m.id, hashText(m.text)])
+);
+
+/**
+ * Returns true if a raw cache key (without the WEB_AUDIO_PREFIX) belongs to
+ * a current meditation with its current text hash.  Any key that fails this
+ * check is stale and should be evicted.
+ */
+function isValidCacheKey(cacheKey: string): boolean {
+  for (const m of MEDITATIONS) {
+    if (
+      cacheKey.startsWith(`${m.id}_`) &&
+      cacheKey.endsWith(`_${MEDITATION_TEXT_HASHES[m.id]}`)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function audioCacheKey(meditationId: string, voiceType: VoiceType, customVoiceId?: string) {
   const voiceKey = voiceType === "custom" && customVoiceId ? customVoiceId : voiceType;
-  return `${meditationId}_${voiceKey}_${CACHE_SCHEMA_VERSION}`;
-}
-
-// Returns the set of valid cache-key prefixes for the current meditation list.
-function validCacheFilePrefixes(): Set<string> {
-  const prefixes = new Set<string>();
-  for (const m of MEDITATIONS) {
-    // We don't know which voices the user has, but we know the meditation ids.
-    // Anything that starts with "<id>_" and ends with "_<version>" is potentially valid.
-    prefixes.add(`${m.id}_`);
-  }
-  return prefixes;
+  const textHash = MEDITATION_TEXT_HASHES[meditationId] ?? hashText(meditationId);
+  return `${meditationId}_${voiceKey}_${textHash}`;
 }
 
 async function purgeStaleCache(): Promise<void> {
-  const validPrefixes = validCacheFilePrefixes();
-
   if (Platform.OS === "web") {
     try {
       const keysToRemove: string[] = [];
@@ -123,10 +147,7 @@ async function purgeStaleCache(): Promise<void> {
         const key = localStorage.key(i);
         if (!key || !key.startsWith(WEB_AUDIO_PREFIX)) continue;
         const cacheKey = key.slice(WEB_AUDIO_PREFIX.length);
-        // Keep only entries that belong to a current meditation AND use the current version
-        const isCurrentVersion = cacheKey.endsWith(`_${CACHE_SCHEMA_VERSION}`);
-        const isCurrentMeditation = Array.from(validPrefixes).some((p) => cacheKey.startsWith(p));
-        if (!isCurrentVersion || !isCurrentMeditation) {
+        if (!isValidCacheKey(cacheKey)) {
           keysToRemove.push(key);
         }
       }
@@ -144,9 +165,7 @@ async function purgeStaleCache(): Promise<void> {
       for (const file of files) {
         if (!file.endsWith(".mp3")) continue;
         const cacheKey = file.slice(0, -4); // strip .mp3
-        const isCurrentVersion = cacheKey.endsWith(`_${CACHE_SCHEMA_VERSION}`);
-        const isCurrentMeditation = Array.from(validPrefixes).some((p) => cacheKey.startsWith(p));
-        if (!isCurrentVersion || !isCurrentMeditation) {
+        if (!isValidCacheKey(cacheKey)) {
           await FileSystem.deleteAsync(dir + file, { idempotent: true });
         }
       }
