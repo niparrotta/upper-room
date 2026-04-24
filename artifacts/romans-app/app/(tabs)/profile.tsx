@@ -26,8 +26,9 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MINI_PLAYER_HEIGHT } from "@/components/MiniPlayer";
 import { useAuth } from "@/context/AuthContext";
-import { MEDITATIONS } from "@/context/MeditationContext";
+import { MEDITATIONS, useMeditation } from "@/context/MeditationContext";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { useColors } from "@/hooks/useColors";
 import { apiDeleteVoice, hasUsedFreeGeneration } from "@/services/api";
@@ -39,12 +40,16 @@ export default function ProfileScreen() {
   const router = useRouter();
   const { user, token, signOut, refresh } = useAuth();
   const { selectedDefaultVoice, setDefaultVoice } = useOnboarding();
+  const { currentTrack } = useMeditation();
 
   const [voiceBusy, setVoiceBusy] = useState<DefaultVoice | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const topPad = Platform.OS === "web" ? 67 + 16 : insets.top + 16;
-  const botPad = Platform.OS === "web" ? 34 + 80 : insets.bottom + 80;
+  const baseBotPad = Platform.OS === "web" ? 34 + 80 : insets.bottom + 80;
+  // Reserve extra space at the bottom so the mini player never covers
+  // the last row when audio is loaded.
+  const botPad = baseBotPad + (currentTrack ? MINI_PLAYER_HEIGHT + 16 : 0);
 
   const chosenMeditation = user?.chosenMeditationId
     ? MEDITATIONS.find((m) => m.id === user.chosenMeditationId) ?? null

@@ -16,7 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AddToPlaylistSheet } from "@/components/AddToPlaylistSheet";
 import { MeditationRow } from "@/components/MeditationRow";
-import { NowPlayingCard } from "@/components/NowPlayingCard";
+import { MINI_PLAYER_HEIGHT } from "@/components/MiniPlayer";
 import { PlaylistCardMenu } from "@/components/PlaylistCardMenu";
 import {
   CATEGORY_LABEL,
@@ -56,6 +56,7 @@ export default function LibraryScreen() {
     isPlaying,
     loopMode,
     currentQueue,
+    currentTrack,
     isPreparing,
     preparingTitle,
     playAll,
@@ -76,9 +77,11 @@ export default function LibraryScreen() {
   );
 
   const topPad = Platform.OS === "web" ? 67 + 16 : insets.top + 16;
-  // Tab bar (~60-84px) + Now Playing card area + 120px breathing room
-  // ensures the last "All Meditations" row is fully clear of the bottom tab bar.
-  const botPad = Platform.OS === "web" ? 34 + 220 : insets.bottom + 220;
+  // Base padding clears the bottom tab bar with breathing room. When a
+  // track is loaded the sticky mini player sits just above the tab bar,
+  // so reserve additional space so the last row never hides behind it.
+  const baseBotPad = Platform.OS === "web" ? 34 + 220 : insets.bottom + 220;
+  const botPad = baseBotPad + (currentTrack ? MINI_PLAYER_HEIGHT + 16 : 0);
 
   const allIndices = MEDITATIONS.map((_, i) => i);
   const isPlayAllActive =
@@ -253,9 +256,6 @@ export default function LibraryScreen() {
             Choose a meditation, mood playlist, or your own playlist.
           </Text>
         </View>
-
-        {/* Conditional Now Playing — only shows when audio is loaded */}
-        <NowPlayingCard />
 
         {/* Start Listening — primary entry point */}
         <View

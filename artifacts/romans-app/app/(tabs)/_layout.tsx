@@ -7,6 +7,7 @@ import { Feather } from "@expo/vector-icons";
 import React from "react";
 import { Platform, StyleSheet, View, useColorScheme } from "react-native";
 
+import { MiniPlayer } from "@/components/MiniPlayer";
 import { useColors } from "@/hooks/useColors";
 
 function NativeTabLayout() {
@@ -107,8 +108,27 @@ function ClassicTabLayout() {
 }
 
 export default function TabLayout() {
+  // The MiniPlayer is mounted once at the tab layout level so it sits
+  // above the bottom tab bar and stays visible across every tab.
   if (isLiquidGlassAvailable()) {
-    return <NativeTabLayout />;
+    // On iOS Liquid Glass we use the native tab bar; overlay positioning
+    // on top of the native tabs is not feasible, so the MiniPlayer
+    // floats above the tab bar at the same View hierarchy level.
+    return (
+      <View style={styles.host} pointerEvents="box-none">
+        <NativeTabLayout />
+        <MiniPlayer />
+      </View>
+    );
   }
-  return <ClassicTabLayout />;
+  return (
+    <View style={styles.host} pointerEvents="box-none">
+      <ClassicTabLayout />
+      <MiniPlayer />
+    </View>
+  );
 }
+
+const styles = StyleSheet.create({
+  host: { flex: 1 },
+});

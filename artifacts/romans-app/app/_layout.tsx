@@ -54,6 +54,10 @@ function GatedNav() {
       <Stack.Screen name="onboarding" options={{ headerShown: false }} />
       <Stack.Screen name="playlist" options={{ headerShown: false }} />
       <Stack.Screen
+        name="player"
+        options={{ headerShown: false, presentation: "modal" }}
+      />
+      <Stack.Screen
         name="upgrade"
         options={{ headerShown: false, presentation: "modal" }}
       />

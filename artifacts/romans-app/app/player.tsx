@@ -1,0 +1,657 @@
+import { Feather } from "@expo/vector-icons";
+import * as Haptics from "expo-haptics";
+import { LinearGradient } from "expo-linear-gradient";
+import { useRouter } from "expo-router";
+import React, { useMemo } from "react";
+import {
+  Image,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import {
+  CATEGORY_LABEL,
+  useMeditation,
+} from "@/context/MeditationContext";
+import { useColors } from "@/hooks/useColors";
+
+/**
+ * Full screen player route
+ * ────────────────────────
+ * Opens when the mini player row is tapped. Shows the active meditation
+ * with full transport controls (previous, play/pause, next, loop).
+ *
+ * Reuses the same handler patterns as the (now removed) NowPlayingCard
+ * hero variant so playback / queue / loop semantics stay identical.
+ */
+export default function PlayerScreen() {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+
+  const {
+    currentTrack,
+    currentMeditationIndex,
+    currentQueue,
+    isPlaying,
+    isPaused,
+    loopMode,
+    pause,
+    resume,
+    playMeditation,
+    toggleLoopMode,
+    nextTrack_action,
+    previousTrack,
+    playbackPositionMs,
+    playbackDurationMs,
+  } = useMeditation();
+
+  const progress = useMemo(() => {
+    if (!playbackDurationMs || playbackDurationMs <= 0) return 0;
+    const ratio = playbackPositionMs / playbackDurationMs;
+    if (!isFinite(ratio)) return 0;
+    return Math.max(0, Math.min(1, ratio));
+  }, [playbackPositionMs, playbackDurationMs]);
+
+  const topPad = Platform.OS === "web" ? 24 : insets.top + 8;
+  const botPad = Platform.OS === "web" ? 32 : insets.bottom + 24;
+
+  const handleClose = () => {
+    Haptics.selectionAsync().catch(() => {});
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/(tabs)");
+    }
+  };
+
+  // Empty state — no track loaded.
+  if (!currentTrack || currentMeditationIndex < 0) {
+    return (
+      <View style={[styles.container, { backgroundColor: colors.deepNavy }]}>
+        <Image
+          source={require("@/assets/images/meditation_bg.png")}
+          style={StyleSheet.absoluteFillObject}
+          resizeMode="cover"
+        />
+        <LinearGradient
+          colors={[
+            "rgba(10,14,26,0.78)",
+            "rgba(10,14,26,0.92)",
+            "rgba(10,14,26,0.98)",
+          ]}
+          style={StyleSheet.absoluteFillObject}
+        />
+        <View
+          style={[
+            styles.emptyWrap,
+            { paddingTop: topPad, paddingBottom: botPad },
+          ]}
+        >
+          <View style={styles.topRow}>
+            <Pressable
+              onPress={handleClose}
+              hitSlop={12}
+              style={({ pressed }) => [
+                styles.iconBtn,
+                {
+                  backgroundColor: "rgba(255,255,255,0.05)",
+                  borderColor: colors.border,
+                  opacity: pressed ? 0.7 : 1,
+                },
+              ]}
+            >
+              <Feather name="chevron-down" size={22} color={colors.cream} />
+            </Pressable>
+          </View>
+          <View style={styles.emptyBody}>
+            <Feather name="headphones" size={36} color={colors.creamMuted} />
+            <Text
+              style={[
+                styles.emptyTitle,
+                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Nothing is playing
+            </Text>
+            <Text
+              style={[
+                styles.emptyHint,
+                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+              ]}
+            >
+              Pick a meditation from the Library to begin.
+            </Text>
+            <Pressable
+              onPress={handleClose}
+              style={({ pressed }) => [
+                styles.emptyBtn,
+                {
+                  backgroundColor: colors.gold,
+                  opacity: pressed ? 0.85 : 1,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.emptyBtnText,
+                  { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                Back to Library
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    );
+  }
+
+  // ─── Active state ───────────────────────────────────────────────────────
+  const queuePos = currentQueue.indexOf(currentMeditationIndex);
+  const queueLabel =
+    currentQueue.length > 1 && queuePos >= 0
+      ? `${queuePos + 1} of ${currentQueue.length}`
+      : null;
+
+  const handlePlayPause = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    if (isPlaying && !isPaused) {
+      pause();
+    } else if (isPlaying && isPaused) {
+      resume();
+    } else if (currentMeditationIndex >= 0) {
+      playMeditation(currentMeditationIndex);
+    }
+  };
+
+  const handlePrev = () => {
+    Haptics.selectionAsync().catch(() => {});
+    previousTrack();
+  };
+
+  const handleNext = () => {
+    Haptics.selectionAsync().catch(() => {});
+    nextTrack_action();
+  };
+
+  const handleLoop = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    toggleLoopMode();
+  };
+
+  const loopActive = loopMode !== "off";
+  const loopOne = loopMode === "one";
+  const showingPaused = isPlaying && isPaused;
+
+  const hasPrev = queuePos > 0 || loopMode === "queue";
+  const hasNext =
+    (queuePos >= 0 && queuePos < currentQueue.length - 1) ||
+    loopMode === "queue";
+
+  return (
+    <View style={[styles.container, { backgroundColor: colors.deepNavy }]}>
+      <Image
+        source={require("@/assets/images/meditation_bg.png")}
+        style={StyleSheet.absoluteFillObject}
+        resizeMode="cover"
+      />
+      <LinearGradient
+        colors={[
+          "rgba(10,14,26,0.72)",
+          "rgba(10,14,26,0.88)",
+          "rgba(10,14,26,0.98)",
+        ]}
+        style={StyleSheet.absoluteFillObject}
+      />
+
+      <View
+        style={[
+          styles.body,
+          { paddingTop: topPad, paddingBottom: botPad },
+        ]}
+      >
+        {/* Top bar — close + status */}
+        <View style={styles.topRow}>
+          <Pressable
+            onPress={handleClose}
+            hitSlop={12}
+            accessibilityRole="button"
+            accessibilityLabel="Close player"
+            style={({ pressed }) => [
+              styles.iconBtn,
+              {
+                backgroundColor: "rgba(255,255,255,0.05)",
+                borderColor: colors.border,
+                opacity: pressed ? 0.7 : 1,
+              },
+            ]}
+          >
+            <Feather name="chevron-down" size={22} color={colors.cream} />
+          </Pressable>
+          <View style={styles.eyebrowGroup}>
+            <View
+              style={[
+                styles.statusDot,
+                {
+                  backgroundColor:
+                    isPlaying && !isPaused ? colors.gold : colors.creamMuted,
+                },
+              ]}
+            />
+            <Text
+              style={[
+                styles.eyebrow,
+                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              {showingPaused ? "PAUSED" : "NOW PLAYING"}
+            </Text>
+          </View>
+          {/* Spacer to balance the close button visually */}
+          <View style={styles.iconBtnPlaceholder} />
+        </View>
+
+        {/* Title block */}
+        <View style={styles.titleBlock}>
+          <Text
+            numberOfLines={3}
+            style={[
+              styles.title,
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            {currentTrack.title}
+          </Text>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.scripture,
+              { color: colors.gold, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            {currentTrack.scripture}
+          </Text>
+
+          <View style={styles.chipRow}>
+            <View
+              style={[
+                styles.categoryChip,
+                { backgroundColor: "rgba(212,175,55,0.16)" },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.categoryChipText,
+                  { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                {CATEGORY_LABEL[currentTrack.category]}
+              </Text>
+            </View>
+            {queueLabel ? (
+              <Text
+                style={[
+                  styles.queueLabel,
+                  { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+                ]}
+              >
+                {queueLabel}
+              </Text>
+            ) : null}
+          </View>
+        </View>
+
+        {/* Controls cluster */}
+        <View style={styles.controlsBlock}>
+          <View style={styles.progressWrap}>
+            <View
+              style={[
+                styles.progressTrack,
+                { backgroundColor: "rgba(255,255,255,0.10)" },
+              ]}
+            >
+              <View
+                style={[
+                  styles.progressFill,
+                  {
+                    backgroundColor: colors.gold,
+                    width: `${Math.round(progress * 100)}%`,
+                  },
+                ]}
+              />
+            </View>
+            <View style={styles.timeRow}>
+              <Text
+                style={[
+                  styles.timeText,
+                  { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+                ]}
+              >
+                {formatTime(playbackPositionMs)}
+              </Text>
+              <Text
+                style={[
+                  styles.timeText,
+                  { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+                ]}
+              >
+                {formatTime(playbackDurationMs)}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.controls}>
+            <Pressable
+              onPress={handlePrev}
+              disabled={!hasPrev}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Previous track"
+              style={({ pressed }) => [
+                styles.iconBtnSmall,
+                { opacity: !hasPrev ? 0.3 : pressed ? 0.7 : 1 },
+              ]}
+            >
+              <Feather name="skip-back" size={24} color={colors.cream} />
+            </Pressable>
+
+            <Pressable
+              onPress={handlePlayPause}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel={
+                isPlaying && !isPaused ? "Pause" : "Play"
+              }
+              style={({ pressed }) => [
+                styles.playBtn,
+                { backgroundColor: colors.gold, opacity: pressed ? 0.85 : 1 },
+              ]}
+            >
+              <Feather
+                name={isPlaying && !isPaused ? "pause" : "play"}
+                size={32}
+                color={colors.deepNavy}
+              />
+            </Pressable>
+
+            <Pressable
+              onPress={handleNext}
+              disabled={!hasNext}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Next track"
+              style={({ pressed }) => [
+                styles.iconBtnSmall,
+                { opacity: !hasNext ? 0.3 : pressed ? 0.7 : 1 },
+              ]}
+            >
+              <Feather name="skip-forward" size={24} color={colors.cream} />
+            </Pressable>
+          </View>
+
+          <View style={styles.secondaryControls}>
+            <Pressable
+              onPress={handleLoop}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel={`Loop ${loopMode}`}
+              style={({ pressed }) => [
+                styles.loopBtn,
+                {
+                  backgroundColor: loopActive
+                    ? "rgba(212,175,55,0.18)"
+                    : "rgba(255,255,255,0.04)",
+                  borderColor: loopActive
+                    ? "rgba(212,175,55,0.55)"
+                    : colors.border,
+                  opacity: pressed ? 0.8 : 1,
+                },
+              ]}
+            >
+              <Feather
+                name="repeat"
+                size={16}
+                color={loopActive ? colors.gold : colors.creamMuted}
+              />
+              <Text
+                style={[
+                  styles.loopText,
+                  {
+                    color: loopActive ? colors.gold : colors.creamMuted,
+                    fontFamily: "Inter_600SemiBold",
+                  },
+                ]}
+              >
+                {loopMode === "off"
+                  ? "Loop off"
+                  : loopMode === "one"
+                    ? "Loop one"
+                    : "Loop queue"}
+              </Text>
+              {loopOne && (
+                <View style={[styles.loopBadge, { backgroundColor: colors.gold }]}>
+                  <Text
+                    style={[
+                      styles.loopBadgeText,
+                      {
+                        color: colors.deepNavy,
+                        fontFamily: "Inter_600SemiBold",
+                      },
+                    ]}
+                  >
+                    1
+                  </Text>
+                </View>
+              )}
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function formatTime(ms: number) {
+  if (!ms || ms <= 0 || !isFinite(ms)) return "0:00";
+  const totalSeconds = Math.floor(ms / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}:${seconds.toString().padStart(2, "0")}`;
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  body: {
+    flex: 1,
+    paddingHorizontal: 24,
+    justifyContent: "space-between",
+  },
+  topRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  iconBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  iconBtnPlaceholder: {
+    width: 38,
+    height: 38,
+  },
+  eyebrowGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  statusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  eyebrow: {
+    fontSize: 10,
+    letterSpacing: 1.6,
+    textTransform: "uppercase",
+  },
+  titleBlock: {
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 8,
+  },
+  title: {
+    fontSize: 30,
+    lineHeight: 38,
+    letterSpacing: -0.5,
+    textAlign: "center",
+  },
+  scripture: {
+    fontSize: 14,
+    lineHeight: 18,
+    letterSpacing: 0.4,
+    textAlign: "center",
+  },
+  chipRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginTop: 4,
+  },
+  categoryChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  categoryChipText: {
+    fontSize: 10,
+    letterSpacing: 1,
+    textTransform: "uppercase",
+  },
+  queueLabel: {
+    fontSize: 11,
+    letterSpacing: 0.4,
+  },
+  controlsBlock: {
+    gap: 24,
+  },
+  progressWrap: {
+    width: "100%",
+    gap: 8,
+  },
+  progressTrack: {
+    height: 4,
+    borderRadius: 2,
+    overflow: "hidden",
+  },
+  progressFill: {
+    height: "100%",
+    borderRadius: 2,
+  },
+  timeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  timeText: {
+    fontSize: 11,
+    letterSpacing: 0.4,
+  },
+  controls: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 32,
+  },
+  iconBtnSmall: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  playBtn: {
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 12,
+    elevation: 6,
+  },
+  secondaryControls: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  loopBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  loopText: {
+    fontSize: 12,
+    letterSpacing: 0.4,
+  },
+  loopBadge: {
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    paddingHorizontal: 4,
+    alignItems: "center",
+    justifyContent: "center",
+    marginLeft: 2,
+  },
+  loopBadgeText: {
+    fontSize: 9,
+    lineHeight: 12,
+    letterSpacing: 0.2,
+  },
+  emptyWrap: {
+    flex: 1,
+    paddingHorizontal: 24,
+  },
+  emptyBody: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 12,
+  },
+  emptyTitle: {
+    fontSize: 20,
+    lineHeight: 26,
+    letterSpacing: -0.2,
+    marginTop: 4,
+  },
+  emptyHint: {
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: "center",
+    paddingHorizontal: 24,
+  },
+  emptyBtn: {
+    marginTop: 18,
+    paddingHorizontal: 22,
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+  emptyBtnText: {
+    fontSize: 14,
+    letterSpacing: 0.2,
+  },
+});

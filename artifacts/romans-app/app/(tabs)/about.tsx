@@ -12,6 +12,8 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MINI_PLAYER_HEIGHT } from "@/components/MiniPlayer";
+import { useMeditation } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
 
 const SCRIPTURE = `"Do not conform to the pattern of this world, but be transformed by the renewing of your mind. Then you will be able to test and approve what God's will is — his good, pleasing and perfect will."\n\n— Romans 12:2`;
@@ -19,9 +21,13 @@ const SCRIPTURE = `"Do not conform to the pattern of this world, but be transfor
 export default function AboutScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { currentTrack } = useMeditation();
 
   const topPad = Platform.OS === "web" ? 67 + 20 : insets.top + 20;
-  const botPad = Platform.OS === "web" ? 34 + 100 : insets.bottom + 100;
+  const baseBotPad = Platform.OS === "web" ? 34 + 100 : insets.bottom + 100;
+  // Reserve extra space at the bottom so the mini player never covers
+  // the last row when audio is loaded.
+  const botPad = baseBotPad + (currentTrack ? MINI_PLAYER_HEIGHT + 16 : 0);
 
   return (
     <View style={[styles.container, { backgroundColor: colors.deepNavy }]}>
