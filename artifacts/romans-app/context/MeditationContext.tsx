@@ -400,7 +400,23 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       setGenerationProgress("");
     }
 
-    if (!audioUrl || stoppedRef.current) return;
+    if (stoppedRef.current) return;
+
+    const nextPos = queuePos + 1;
+
+    if (!audioUrl) {
+      if (nextPos < queue.length) {
+        runQueueFrom(nextPos);
+      } else if (isLoopingQueueRef.current) {
+        runQueueFrom(0);
+      } else {
+        setIsPlaying(false);
+        setCurrentMeditationIndex(-1);
+        currentIndexRef.current = -1;
+        queuePosRef.current = -1;
+      }
+      return;
+    }
 
     try {
       await playAudioUrl(audioUrl);
@@ -410,7 +426,6 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
 
     if (stoppedRef.current) return;
 
-    const nextPos = queuePos + 1;
     if (nextPos < queue.length) {
       runQueueFrom(nextPos);
     } else if (isLoopingQueueRef.current) {
@@ -423,8 +438,9 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     }
   }, [getQueueAudioUri, generateAudio, playAudioUrl]);
 
-  const startQueue = useCallback((indices: number[], loop: boolean) => {
+  const startQueue = useCallback(async (indices: number[], loop: boolean) => {
     stopPlayback();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
     if (indices.length === 0) return;
 
     stoppedRef.current = false;
