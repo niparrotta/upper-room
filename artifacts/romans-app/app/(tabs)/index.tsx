@@ -1,10 +1,8 @@
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
-import React, { useEffect, useRef } from "react";
+import React from "react";
 import {
-  Animated,
-  Dimensions,
   Image,
   Platform,
   Pressable,
@@ -15,55 +13,78 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useMeditation, MEDITATIONS } from "@/context/MeditationContext";
+import {
+  CATEGORY_META,
+  MEDITATIONS,
+  MeditationCategory,
+  useMeditation,
+} from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
 
-const { width: SCREEN_W } = Dimensions.get("window");
+const CATEGORIES: MeditationCategory[] = ["Peace", "Anxiety", "Grief", "Confidence"];
 
-export default function HomeScreen() {
+function queuesMatch(a: number[], b: number[]) {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+function categoryIndices(category: MeditationCategory): number[] {
+  return MEDITATIONS.map((m, i) => (m.category === category ? i : -1)).filter((i) => i !== -1);
+}
+
+export default function LibraryScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const {
     currentMeditationIndex,
     isPlaying,
-    isLooping,
-    setIsLooping,
+    isLoopingQueue,
+    currentQueue,
     isGenerating,
     generationProgress,
     playAll,
-    stopPlayback,
+    loopAll,
+    playCategory,
+    loopCategory,
     playMeditation,
+    stopPlayback,
     audioCache,
+    selectedVoiceType,
+    customVoice,
   } = useMeditation();
 
-  const pulseAnim = useRef(new Animated.Value(1)).current;
-  const glowAnim = useRef(new Animated.Value(0)).current;
+  const topPad = Platform.OS === "web" ? 67 + 16 : insets.top + 16;
+  const botPad = Platform.OS === "web" ? 34 + 100 : insets.bottom + 100;
 
-  useEffect(() => {
-    if (isPlaying) {
-      Animated.loop(
-        Animated.sequence([
-          Animated.timing(pulseAnim, { toValue: 1.08, duration: 1200, useNativeDriver: true }),
-          Animated.timing(pulseAnim, { toValue: 1, duration: 1200, useNativeDriver: true }),
-        ])
-      ).start();
-      Animated.loop(
-        Animated.sequence([
-          Animated.timing(glowAnim, { toValue: 1, duration: 1800, useNativeDriver: false }),
-          Animated.timing(glowAnim, { toValue: 0, duration: 1800, useNativeDriver: false }),
-        ])
-      ).start();
-    } else {
-      pulseAnim.stopAnimation();
-      glowAnim.stopAnimation();
-      pulseAnim.setValue(1);
-      glowAnim.setValue(0);
-    }
-  }, [isPlaying]);
+  const allIndices = MEDITATIONS.map((_, i) => i);
+  const isPlayAllActive = isPlaying && queuesMatch(currentQueue, allIndices) && !isLoopingQueue;
+  const isLoopAllActive = isPlaying && queuesMatch(currentQueue, allIndices) && isLoopingQueue;
 
   const handlePlayAll = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (isPlayAllActive) { stopPlayback(); return; }
     playAll();
+  };
+
+  const handleLoopAll = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (isLoopAllActive) { stopPlayback(); return; }
+    loopAll();
+  };
+
+  const handlePlayCategory = (category: MeditationCategory) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    const indices = categoryIndices(category);
+    const isActive = isPlaying && queuesMatch(currentQueue, indices) && !isLoopingQueue;
+    if (isActive) { stopPlayback(); return; }
+    playCategory(category);
+  };
+
+  const handleLoopCategory = (category: MeditationCategory) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    const indices = categoryIndices(category);
+    const isActive = isPlaying && queuesMatch(currentQueue, indices) && isLoopingQueue;
+    if (isActive) { stopPlayback(); return; }
+    loopCategory(category);
   };
 
   const handleMeditationPress = (index: number) => {
@@ -75,17 +96,18 @@ export default function HomeScreen() {
     }
   };
 
-  const handleLoopToggle = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setIsLooping(!isLooping);
+  const getCacheStatus = (meditationId: string) => {
+    const vt = selectedVoiceType;
+    const cv = customVoice;
+    const customKey = vt === "custom" && cv ? `${meditationId}_${cv.voiceId}` : null;
+    const defaultKey = `${meditationId}_female`;
+    if (customKey && audioCache[customKey]) return "custom";
+    if (audioCache[defaultKey]) return "default";
+    return "none";
   };
-
-  const topPad = Platform.OS === "web" ? 67 + 16 : insets.top + 16;
-  const botPad = Platform.OS === "web" ? 34 + 100 : insets.bottom + 100;
 
   return (
     <View style={[styles.container, { backgroundColor: colors.deepNavy }]}>
-      {/* Background image */}
       <Image
         source={require("@/assets/images/meditation_bg.png")}
         style={StyleSheet.absoluteFillObject}
@@ -102,144 +124,244 @@ export default function HomeScreen() {
       >
         {/* Header */}
         <View style={styles.header}>
-          <Text style={[styles.verse, { color: colors.gold, fontFamily: "Inter_400Regular" }]}>
-            Romans 12:2
-          </Text>
-          <Text style={[styles.tagline, { color: colors.cream, fontFamily: "Inter_600SemiBold" }]}>
-            Renew Your Mind
+          <Text style={[styles.title, { color: colors.cream, fontFamily: "Inter_600SemiBold" }]}>
+            Library
           </Text>
           <Text style={[styles.subtitle, { color: colors.creamMuted, fontFamily: "Inter_400Regular" }]}>
-            Be transformed by the renewing of your mind
+            Play what you need right now.
           </Text>
         </View>
 
-        {/* Main Play Button */}
-        <View style={styles.playSection}>
-          <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
-            <Pressable
-              onPress={handlePlayAll}
-              style={({ pressed }) => [
-                styles.playButton,
-                { borderColor: colors.gold, backgroundColor: pressed ? colors.highlightStrong : colors.highlight },
-              ]}
-            >
-              <LinearGradient
-                colors={isPlaying ? [colors.gold, colors.goldDark] : ["transparent", "transparent"]}
-                style={styles.playButtonGradient}
-              >
-                <Feather
-                  name={isPlaying ? "square" : "play"}
-                  size={36}
-                  color={isPlaying ? colors.deepNavy : colors.gold}
-                />
-              </LinearGradient>
-            </Pressable>
-          </Animated.View>
+        {/* Generation status */}
+        {isGenerating && (
+          <View style={[styles.statusBar, { backgroundColor: colors.highlight, borderColor: colors.border }]}>
+            <Feather name="loader" size={14} color={colors.gold} />
+            <Text style={[styles.statusText, { color: colors.gold, fontFamily: "Inter_400Regular" }]}>
+              {generationProgress || "Preparing audio..."}
+            </Text>
+          </View>
+        )}
 
-          <Text style={[styles.playLabel, { color: colors.creamMuted, fontFamily: "Inter_400Regular" }]}>
-            {isGenerating
-              ? generationProgress || "Generating voice..."
-              : isPlaying
-              ? "Playing all meditations"
-              : "Play all meditations"}
-          </Text>
-
-          {/* Loop toggle */}
-          <Pressable onPress={handleLoopToggle} style={styles.loopBtn}>
+        {/* Global controls */}
+        <View style={styles.globalControls}>
+          <Pressable
+            onPress={handlePlayAll}
+            style={({ pressed }) => [
+              styles.controlBtn,
+              {
+                backgroundColor: isPlayAllActive ? colors.gold : colors.highlight,
+                borderColor: isPlayAllActive ? colors.gold : colors.border,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
             <Feather
-              name="repeat"
-              size={18}
-              color={isLooping ? colors.gold : colors.mutedForeground}
+              name={isPlayAllActive ? "square" : "play"}
+              size={16}
+              color={isPlayAllActive ? colors.deepNavy : colors.gold}
             />
             <Text
               style={[
-                styles.loopLabel,
+                styles.controlBtnText,
                 {
-                  color: isLooping ? colors.gold : colors.mutedForeground,
-                  fontFamily: "Inter_400Regular",
+                  color: isPlayAllActive ? colors.deepNavy : colors.gold,
+                  fontFamily: "Inter_600SemiBold",
                 },
               ]}
             >
-              Loop
+              {isPlayAllActive ? "Stop" : "Play All"}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={handleLoopAll}
+            style={({ pressed }) => [
+              styles.controlBtn,
+              {
+                backgroundColor: isLoopAllActive ? colors.gold : colors.highlight,
+                borderColor: isLoopAllActive ? colors.gold : colors.border,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <Feather
+              name={isLoopAllActive ? "square" : "repeat"}
+              size={16}
+              color={isLoopAllActive ? colors.deepNavy : colors.gold}
+            />
+            <Text
+              style={[
+                styles.controlBtnText,
+                {
+                  color: isLoopAllActive ? colors.deepNavy : colors.gold,
+                  fontFamily: "Inter_600SemiBold",
+                },
+              ]}
+            >
+              {isLoopAllActive ? "Stop" : "Loop All"}
             </Text>
           </Pressable>
         </View>
 
-        {/* Meditation Cards */}
-        <View style={styles.cards}>
-          {MEDITATIONS.map((meditation, index) => {
-            const isActive = currentMeditationIndex === index && isPlaying;
-            const isCached = !!audioCache[meditation.id];
+        {/* Category sections */}
+        {CATEGORIES.map((category) => {
+          const meta = CATEGORY_META[category];
+          const indices = categoryIndices(category);
+          const meditationsInCategory = indices.map((i) => ({ index: i, meditation: MEDITATIONS[i] }));
+          const isPlayCatActive = isPlaying && queuesMatch(currentQueue, indices) && !isLoopingQueue;
+          const isLoopCatActive = isPlaying && queuesMatch(currentQueue, indices) && isLoopingQueue;
 
-            return (
-              <Pressable
-                key={meditation.id}
-                onPress={() => handleMeditationPress(index)}
-                style={({ pressed }) => [
-                  styles.card,
-                  {
-                    backgroundColor: isActive ? colors.highlightStrong : colors.card,
-                    borderColor: isActive ? colors.gold : colors.border,
-                    opacity: pressed ? 0.85 : 1,
-                  },
-                ]}
-              >
-                {isActive && (
-                  <LinearGradient
-                    colors={[colors.highlightStrong, "transparent"]}
-                    style={styles.cardGlow}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                  />
-                )}
-
-                <View style={styles.cardTop}>
-                  <View style={styles.cardMeta}>
-                    <Text style={[styles.cardNumber, { color: colors.gold, fontFamily: "Inter_500Medium" }]}>
-                      {String(index + 1).padStart(2, "0")}
-                    </Text>
-                    <View style={styles.cardInfo}>
-                      <Text style={[styles.cardTitle, { color: colors.cream, fontFamily: "Inter_600SemiBold" }]}>
-                        {meditation.title}
-                      </Text>
-                      <Text style={[styles.cardScripture, { color: colors.gold, fontFamily: "Inter_400Regular" }]}>
-                        {meditation.scripture}
-                      </Text>
-                    </View>
-                  </View>
-
-                  <View style={styles.cardActions}>
-                    {isCached && (
-                      <View style={[styles.cachedDot, { backgroundColor: colors.gold }]} />
-                    )}
-                    <View
+          return (
+            <View key={category} style={styles.categorySection}>
+              {/* Category header */}
+              <View style={styles.categoryHeader}>
+                <View>
+                  <Text style={[styles.categoryName, { color: colors.cream, fontFamily: "Inter_600SemiBold" }]}>
+                    {category}
+                  </Text>
+                  <Text style={[styles.categorySubtitle, { color: colors.creamMuted, fontFamily: "Inter_400Regular" }]}>
+                    {meta.subtitle}
+                  </Text>
+                </View>
+                <View style={styles.categoryControls}>
+                  <Pressable
+                    onPress={() => handlePlayCategory(category)}
+                    style={({ pressed }) => [
+                      styles.categoryBtn,
+                      {
+                        backgroundColor: isPlayCatActive ? colors.gold : colors.highlight,
+                        borderColor: isPlayCatActive ? colors.gold : colors.border,
+                        opacity: pressed ? 0.8 : 1,
+                      },
+                    ]}
+                  >
+                    <Feather
+                      name={isPlayCatActive ? "square" : "play"}
+                      size={13}
+                      color={isPlayCatActive ? colors.deepNavy : colors.gold}
+                    />
+                    <Text
                       style={[
-                        styles.cardPlayIcon,
+                        styles.categoryBtnText,
                         {
-                          backgroundColor: isActive ? colors.gold : colors.highlight,
-                          borderColor: isActive ? colors.gold : colors.border,
+                          color: isPlayCatActive ? colors.deepNavy : colors.gold,
+                          fontFamily: "Inter_500Medium",
                         },
                       ]}
                     >
-                      <Feather
-                        name={isActive ? "volume-2" : "play"}
-                        size={16}
-                        color={isActive ? colors.deepNavy : colors.gold}
-                      />
-                    </View>
-                  </View>
-                </View>
+                      {isPlayCatActive ? "Stop" : "Play"}
+                    </Text>
+                  </Pressable>
 
-                <Text
-                  numberOfLines={2}
-                  style={[styles.cardText, { color: colors.creamMuted, fontFamily: "Inter_400Regular" }]}
-                >
-                  {meditation.text}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+                  <Pressable
+                    onPress={() => handleLoopCategory(category)}
+                    style={({ pressed }) => [
+                      styles.categoryBtn,
+                      {
+                        backgroundColor: isLoopCatActive ? colors.gold : colors.highlight,
+                        borderColor: isLoopCatActive ? colors.gold : colors.border,
+                        opacity: pressed ? 0.8 : 1,
+                      },
+                    ]}
+                  >
+                    <Feather
+                      name={isLoopCatActive ? "square" : "repeat"}
+                      size={13}
+                      color={isLoopCatActive ? colors.deepNavy : colors.gold}
+                    />
+                    <Text
+                      style={[
+                        styles.categoryBtnText,
+                        {
+                          color: isLoopCatActive ? colors.deepNavy : colors.gold,
+                          fontFamily: "Inter_500Medium",
+                        },
+                      ]}
+                    >
+                      {isLoopCatActive ? "Stop" : "Loop"}
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+
+              {/* Meditations in this category */}
+              <View style={styles.cards}>
+                {meditationsInCategory.map(({ index, meditation }) => {
+                  const isActive = currentMeditationIndex === index && isPlaying;
+                  const cacheStatus = getCacheStatus(meditation.id);
+
+                  return (
+                    <Pressable
+                      key={meditation.id}
+                      onPress={() => handleMeditationPress(index)}
+                      style={({ pressed }) => [
+                        styles.card,
+                        {
+                          backgroundColor: isActive ? colors.highlightStrong : colors.card,
+                          borderColor: isActive ? colors.gold : colors.border,
+                          opacity: pressed ? 0.85 : 1,
+                        },
+                      ]}
+                    >
+                      {isActive && (
+                        <LinearGradient
+                          colors={[colors.highlightStrong, "transparent"]}
+                          style={styles.cardGlow}
+                          start={{ x: 0, y: 0 }}
+                          end={{ x: 1, y: 1 }}
+                        />
+                      )}
+
+                      <View style={styles.cardTop}>
+                        <View style={styles.cardInfo}>
+                          <Text style={[styles.cardTitle, { color: colors.cream, fontFamily: "Inter_600SemiBold" }]}>
+                            {meditation.title}
+                          </Text>
+                          <Text style={[styles.cardScripture, { color: colors.gold, fontFamily: "Inter_400Regular" }]}>
+                            {meditation.scripture}
+                          </Text>
+                        </View>
+
+                        <View style={styles.cardActions}>
+                          {cacheStatus !== "none" && (
+                            <View
+                              style={[
+                                styles.cachedDot,
+                                { backgroundColor: cacheStatus === "custom" ? colors.gold : colors.mutedForeground },
+                              ]}
+                            />
+                          )}
+                          <View
+                            style={[
+                              styles.cardPlayIcon,
+                              {
+                                backgroundColor: isActive ? colors.gold : colors.highlight,
+                                borderColor: isActive ? colors.gold : colors.border,
+                              },
+                            ]}
+                          >
+                            <Feather
+                              name={isActive ? "volume-2" : "play"}
+                              size={15}
+                              color={isActive ? colors.deepNavy : colors.gold}
+                            />
+                          </View>
+                        </View>
+                      </View>
+
+                      <Text
+                        numberOfLines={2}
+                        style={[styles.cardText, { color: colors.creamMuted, fontFamily: "Inter_400Regular" }]}
+                      >
+                        {meditation.text}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          );
+        })}
       </ScrollView>
     </View>
   );
@@ -253,65 +375,87 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   header: {
-    alignItems: "center",
-    marginBottom: 36,
+    marginBottom: 20,
   },
-  verse: {
-    fontSize: 13,
-    letterSpacing: 3,
-    textTransform: "uppercase",
-    marginBottom: 8,
-  },
-  tagline: {
-    fontSize: 34,
-    letterSpacing: 1,
-    marginBottom: 8,
-    textAlign: "center",
+  title: {
+    fontSize: 30,
+    letterSpacing: 0.5,
+    marginBottom: 4,
   },
   subtitle: {
     fontSize: 14,
-    textAlign: "center",
     lineHeight: 22,
-    paddingHorizontal: 20,
   },
-  playSection: {
-    alignItems: "center",
-    marginBottom: 36,
-    gap: 14,
-  },
-  playButton: {
-    width: 88,
-    height: 88,
-    borderRadius: 44,
-    borderWidth: 1.5,
-    overflow: "hidden",
-  },
-  playButtonGradient: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  playLabel: {
-    fontSize: 13,
-    letterSpacing: 0.5,
-  },
-  loopBtn: {
+  statusBar: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    marginBottom: 16,
   },
-  loopLabel: {
+  statusText: {
+    fontSize: 13,
+  },
+  globalControls: {
+    flexDirection: "row",
+    gap: 12,
+    marginBottom: 28,
+  },
+  controlBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  controlBtnText: {
+    fontSize: 15,
+  },
+  categorySection: {
+    marginBottom: 28,
+  },
+  categoryHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 12,
+  },
+  categoryName: {
+    fontSize: 18,
+    marginBottom: 2,
+  },
+  categorySubtitle: {
+    fontSize: 12,
+  },
+  categoryControls: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  categoryBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  categoryBtnText: {
     fontSize: 13,
   },
   cards: {
-    gap: 14,
+    gap: 10,
   },
   card: {
-    borderRadius: 16,
+    borderRadius: 14,
     borderWidth: 1,
-    padding: 18,
+    padding: 16,
     overflow: "hidden",
   },
   cardGlow: {
@@ -322,29 +466,19 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "flex-start",
     justifyContent: "space-between",
-    marginBottom: 12,
-  },
-  cardMeta: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 12,
-    flex: 1,
-  },
-  cardNumber: {
-    fontSize: 22,
-    marginTop: 2,
-    letterSpacing: 1,
+    marginBottom: 8,
   },
   cardInfo: {
     flex: 1,
+    marginRight: 12,
   },
   cardTitle: {
-    fontSize: 16,
+    fontSize: 15,
     marginBottom: 3,
   },
   cardScripture: {
     fontSize: 12,
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
   },
   cardActions: {
     flexDirection: "row",
@@ -357,15 +491,15 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   cardPlayIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
   cardText: {
     fontSize: 13,
-    lineHeight: 20,
+    lineHeight: 19,
   },
 });

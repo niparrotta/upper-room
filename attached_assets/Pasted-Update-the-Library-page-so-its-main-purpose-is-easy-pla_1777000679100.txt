@@ -1,0 +1,100 @@
+Update the Library page so its main purpose is easy playback and looping.
+
+IMPORTANT RULES:
+Do not break ElevenLabs.
+Do not break existing audio playback.
+Do not break looping.
+Do not remove existing meditations.
+Do not move meditations into Profile.
+Do not overbuild.
+Focus on functionality first, not design.
+
+LIBRARY PURPOSE:
+The Library page should help users quickly:
+1. Play all available meditations
+2. Loop all meditations
+3. Play meditations by category
+4. Loop meditations by category
+5. Play individual meditations
+
+TOP OF LIBRARY:
+
+Show title:
+“Library”
+
+Show subtitle:
+“Play what you need right now.”
+
+MAIN CONTROLS:
+
+Add these primary buttons near the top:
+
+1. “Play All”
+This should play all available meditations in sequence.
+
+2. “Loop All”
+This should play all available meditations in sequence and restart from the beginning when finished.
+
+CATEGORY SECTIONS:
+
+Keep the 4 categories:
+Peace
+Anxiety
+Grief
+Confidence
+
+Each category should show:
+Category name
+Subtitle
+Meditations in that category
+
+Each category should have buttons:
+“Play Category”
+“Loop Category”
+
+FUNCTIONAL BEHAVIOR:
+
+Play All:
+Plays every available meditation once in sequence.
+
+Loop All:
+Plays every available meditation in sequence indefinitely.
+
+Play Category:
+Plays all meditations in that category once in sequence.
+
+Loop Category:
+Plays all meditations in that category indefinitely.
+
+Individual meditation:
+Still allow user to play one meditation by itself.
+
+VOICE LOGIC:
+For each meditation:
+If user generated voice audio exists, use the user voice version.
+If user voice audio does not exist, use the default voice version.
+Do not regenerate audio automatically from playback controls.
+
+PLAYER STATE:
+Create or update a simple queue system:
+currentQueue
+currentIndex
+isLoopingQueue
+currentMeditation
+
+When one audio ends:
+If there is another meditation in the queue, play the next one.
+If at the end and isLoopingQueue is true, restart from first meditation.
+If at the end and isLoopingQueue is false, stop.
+
+Do not build custom playlists yet.
+Do not build paid features yet.
+This is only the basic library playback system.
+
+NAVIGATION:
+Keep bottom navigation:
+Library
+Profile
+About
+
+Default screen should be Library.

@@ -13,8 +13,8 @@ function NativeTabLayout() {
   return (
     <NativeTabs>
       <NativeTabs.Trigger name="index">
-        <Icon sf={{ default: "music.note", selected: "music.note" }} />
-        <Label>Listen</Label>
+        <Icon sf={{ default: "books.vertical", selected: "books.vertical.fill" }} />
+        <Label>Library</Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="voice">
         <Icon sf={{ default: "mic", selected: "mic.fill" }} />
@@ -69,12 +69,12 @@ function ClassicTabLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: "Listen",
+          title: "Library",
           tabBarIcon: ({ color }) =>
             isIOS ? (
-              <SymbolView name="music.note" tintColor={color} size={22} />
+              <SymbolView name="books.vertical" tintColor={color} size={22} />
             ) : (
-              <Feather name="headphones" size={22} color={color} />
+              <Feather name="book-open" size={22} color={color} />
             ),
         }}
       />

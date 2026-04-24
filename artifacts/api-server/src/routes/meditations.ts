@@ -12,25 +12,35 @@ const DEFAULT_VOICES = {
   male: "TxGEqnHWrfWFTfGW9XjX",   // Josh - warm male voice
 };
 
-// The 3 free meditations
+// Meditations
 const MEDITATIONS = [
   {
     id: "peace",
     title: "Peace Guards My Mind",
     scripture: "Psalm 46:10",
     text: "I am still because I know God is with me, I am anxious for nothing, my Father provides everything I need, I lack nothing, and my mind rests in peace. I am still because I know God is with me.",
+    category: "Peace",
   },
   {
     id: "forgive",
     title: "I Forgive Everyone",
     scripture: "Mark 11:25",
     text: "I forgive all, I forgive everyone for everything, I release every offense, my heart becomes light and free, and compassion fills me completely. I forgive all and I let it go.",
+    category: "Grief",
   },
   {
     id: "anger",
     title: "I Am Slow to Anger",
     scripture: "Proverbs 15:18",
     text: "I am slow to anger, I do not stir up strife, I choose peace, I respond with wisdom, and calmness guides my reactions. I am slow to anger and peace leads me.",
+    category: "Confidence",
+  },
+  {
+    id: "anxiety",
+    title: "I Cast My Cares on God",
+    scripture: "1 Peter 5:7",
+    text: "I cast every worry on God because He cares for me deeply, I release anxiety and receive His peace, my mind is calm and my heart is settled in His care.",
+    category: "Anxiety",
   },
 ];
 
