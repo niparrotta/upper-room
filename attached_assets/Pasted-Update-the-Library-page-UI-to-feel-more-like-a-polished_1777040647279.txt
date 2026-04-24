@@ -1,0 +1,108 @@
+Update the Library page UI to feel more like a polished audio app.
+
+IMPORTANT:
+This is mostly a visual and layout update.
+Do NOT break audio playback.
+Do NOT break looping.
+Do NOT break queue logic.
+Do NOT break ElevenLabs generation.
+Do NOT change generation rules.
+Do NOT change meditation text.
+Do NOT rebuild systems.
+
+GOAL:
+Make the Library feel more like Spotify or a premium audio player.
+
+LIBRARY LAYOUT:
+
+1. Keep the Library title and subtitle.
+
+2. Move the active audio player higher on the screen.
+The user should clearly see:
+- what meditation is currently playing
+- what is next
+- play/pause
+- previous
+- next
+- loop status
+
+3. Replace the current bottom mini-player with a cleaner “Now Playing” card near the top of the Library.
+
+Now Playing card should show:
+- Current meditation title
+- Current category
+- “Next: [next meditation title]”
+- Play/pause button
+- Previous button
+- Next button
+- Loop button
+- Small progress bar if available
+
+4. Keep bottom navigation visible.
+
+5. Avoid overlapping the player with the bottom navigation.
+
+6. The Library should feel like:
+- top: active player / now playing
+- middle: main controls Play All / Loop All
+- below: meditation categories
+
+MAIN CONTROLS:
+
+Keep:
+- Play All
+- Loop All
+
+But make them visually cleaner and easier to understand.
+
+CATEGORY UI:
+
+For each category:
+- Keep category title
+- Keep subtitle
+- Keep Play and Loop buttons
+
+Meditation cards should be cleaner:
+- Title
+- Scripture reference
+- Preview text
+- Play button
+- Loop button
+- Queue button if already implemented
+
+VISUAL RULES:
+
+- Keep the current dark premium theme.
+- Keep gold accents.
+- Improve spacing.
+- Make buttons consistent.
+- Make the active meditation card visually clear.
+- Do not make the screen feel cluttered.
+
+IMPORTANT AUDIO LOGIC:
+
+Now Playing UI must only reflect current player state.
+It must not create a second audio player.
+There should still be only ONE global audio player/controller.
+
+Do not trigger generation from the Now Playing card.
+Now Playing buttons should only call existing playback functions:
+play/pause
+previous
+next
+loop
+
+TEST AFTER UPDATE:
+
+1. Play one meditation.
+2. Now Playing card updates correctly.
+3. Pause and resume works.
+4. Next and previous work.
+5. Loop one meditation works.
+6. Loop all works.
+7. Category play works.
+8. Bottom nav does not overlap content.
+9. No ElevenLabs call happens from playback.
+
+Goal:
+Improve the Library visually into a real audio app experience without changing core logic.
