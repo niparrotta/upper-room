@@ -61,22 +61,26 @@ function meditationVersion(text: string): string {
 
 // ─── Meditation library (server source of truth) ──────────────────────────
 //
-// Every meditation explicitly carries `isFree` and `isPremium` flags so the
-// free-vs-premium tier is decided by data, not by hard-coded counts or list
-// position. Today every meditation is `isFree: true, isPremium: false` —
-// the four bundled meditations all ship in the free tier exactly as before.
+// Every meditation explicitly carries `isFree`, `isPremium`, and `isActive`
+// flags so tier and availability are decided by data, not by hard-coded
+// counts or list position. The four bundled meditations ship `isFree: true,
+// isPremium: false`; the rest are premium (`isFree: false, isPremium: true`).
 //
 // To add a premium-only meditation later: append a new entry with
-// `isFree: false, isPremium: true`. The visibility/lock helpers in
-// lib/access.ts (and on the client) will then automatically:
+// `isFree: false, isPremium: true, isActive: true`. The visibility/lock
+// helpers in lib/access.ts (and on the client) will then automatically:
 //   - hide the new meditation from a free user's library reads,
 //   - cause this route's POST /generate to reject a free user's attempt
 //     to render audio for it (see the premium check below), and
 //   - leave premium users / unlimited-email accounts fully unblocked.
 //
+// `isActive: false` soft-disables a meditation everywhere — it is filtered
+// out of the exported `MEDITATIONS` view so listings, lookups, and the
+// `MEDITATION_IDS` set all skip it without needing call-site changes.
+//
 // KEEP THIS ARRAY IN LOCKSTEP with `MEDITATIONS` in
 // artifacts/romans-app/context/MeditationContext.tsx — id/title/scripture/
-// text/category/order AND the new isFree/isPremium flags must match.
+// text/category/order AND the isFree/isPremium/isActive flags must match.
 interface ServerMeditation {
   id: string;
   title: string;
@@ -85,9 +89,10 @@ interface ServerMeditation {
   category: string;
   isFree: boolean;
   isPremium: boolean;
+  isActive: boolean;
 }
 
-const MEDITATIONS: ServerMeditation[] = [
+const ALL_MEDITATIONS: ServerMeditation[] = [
   {
     id: "peace",
     title: "Peace Guards My Mind",
@@ -96,6 +101,7 @@ const MEDITATIONS: ServerMeditation[] = [
     category: "Peace",
     isFree: true,
     isPremium: false,
+    isActive: true,
   },
   {
     id: "perfect-love",
@@ -105,6 +111,7 @@ const MEDITATIONS: ServerMeditation[] = [
     category: "Anxiety",
     isFree: true,
     isPremium: false,
+    isActive: true,
   },
   {
     id: "yesterday",
@@ -114,6 +121,7 @@ const MEDITATIONS: ServerMeditation[] = [
     category: "Grief",
     isFree: true,
     isPremium: false,
+    isActive: true,
   },
   {
     id: "strength",
@@ -123,8 +131,227 @@ const MEDITATIONS: ServerMeditation[] = [
     category: "Confidence",
     isFree: true,
     isPremium: false,
+    isActive: true,
+  },
+  // ─── Premium library (paid) ────────────────────────────────────────────
+  {
+    id: "love-god-first",
+    title: "Love God First",
+    scripture: "Mark 12:30–31",
+    text: "I love the Lord my God with all my heart. With all my understanding. With all my soul. With all my strength. From that love, I love my neighbor as myself.",
+    category: "Confidence",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  },
+  {
+    id: "gods-love-in-me",
+    title: "God's Love in Me",
+    scripture: "1 John 4:7",
+    text: "God and I love all people. We accept everyone as they are. We have compassion for all. We do not judge anyone. God's love flows through me to all people.",
+    category: "Peace",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  },
+  {
+    id: "love-my-enemies",
+    title: "Love My Enemies",
+    scripture: "Matthew 5:44",
+    text: "God and I love my enemies. I bless those who curse me. I do good to those who hate me. I pray for those who use me and persecute me.",
+    category: "Grief",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  },
+  {
+    id: "the-golden-rule",
+    title: "The Golden Rule",
+    scripture: "Matthew 7:12",
+    text: "I treat others the way I want to be treated. I choose kindness. I choose respect. I choose brotherly love. I give what I would want to receive. I serve with humility. I do not seek status.",
+    category: "Peace",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  },
+  {
+    id: "i-forgive-everyone",
+    title: "I Forgive Everyone",
+    scripture: "Matthew 6:14–15",
+    text: "I forgive all. I forgive everyone for everything. I release every offense. My heart becomes light and free. Compassion fills me completely. I forgive all. I let it go.",
+    category: "Grief",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  },
+  {
+    id: "i-am-slow-to-anger",
+    title: "I Am Slow to Anger",
+    scripture: "Proverbs 15:18",
+    text: "I am slow to anger. I do not stir up strife. I choose peace. I respond with wisdom. Calmness guides my reactions. I am slow to anger. Peace leads me.",
+    category: "Anxiety",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  },
+  {
+    id: "love-is-of-god",
+    title: "Love Is of God",
+    scripture: "1 John 4:7",
+    text: "God and I love all people because love is of God. Everyone who loves is born of God and knows God. Love flows naturally through me to all people.",
+    category: "Peace",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  },
+  {
+    id: "i-have-the-fruit-of-the-spirit",
+    title: "I Have the Fruit of the Spirit",
+    scripture: "Galatians 5:22–23",
+    text: "The fruit of the Spirit lives in me. Love. Joy. Peace. Gentleness. Goodness. Faith. Humility. Self control. It shapes who I am from the inside out. The fruit of the Spirit lives in me.",
+    category: "Confidence",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  },
+  {
+    id: "delight-in-his-word",
+    title: "Delight in His Word",
+    scripture: "Psalm 1",
+    text: "I delight in His Word. I am strong, like a tree planted by the river. I am full of His strength. I do not wither. Everything I do with Him succeeds.",
+    category: "Confidence",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  },
+  {
+    id: "i-am-humble",
+    title: "I Am Humble",
+    scripture: "1 Peter 5:7",
+    text: "I humble myself before God. I give Him all my anxieties and fears. He lifts me up. He loves me.",
+    category: "Anxiety",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  },
+  {
+    id: "god-gives-me-strength-and-peace",
+    title: "God Gives Me Strength and Peace",
+    scripture: "Psalm 29:11",
+    text: "God gives me strength. God gives me peace. I do not worry. I am safe with Him.",
+    category: "Peace",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  },
+  {
+    id: "jesus-is-my-helper",
+    title: "Jesus Is My Helper",
+    scripture: "Hebrews 13:6",
+    text: "I am confident. Jesus is my helper. I will not be afraid. What can anyone do to me?",
+    category: "Confidence",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  },
+  {
+    id: "jesus-forgives-me",
+    title: "Jesus Forgives Me",
+    scripture: "Hebrews 4:15",
+    text: "Jesus understands me. He knows my experience. He loves me. I confidently come to God. Through Jesus, I receive grace.",
+    category: "Grief",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  },
+  {
+    id: "my-fortress",
+    title: "My Fortress",
+    scripture: "Proverbs 14:26",
+    text: "I worship God. He is my secure fortress. He is my refuge. He protects my family. He protects me always.",
+    category: "Confidence",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  },
+  {
+    id: "gods-gift-to-me",
+    title: "God's Gift to Me",
+    scripture: "2 Timothy 1:7",
+    text: "God has given me His Spirit. I do not fear. I have power. I have courage. His Spirit lives in me.",
+    category: "Confidence",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  },
+  {
+    id: "i-follow-christ",
+    title: "I Follow Christ",
+    scripture: "Matthew 11:28",
+    text: "I follow Christ. He gives me rest. I learn from Him. He is gentle. He is humble in heart. He gives my soul rest. He makes my path light.",
+    category: "Peace",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  },
+  {
+    id: "i-do-not-give-up",
+    title: "I Do Not Give Up",
+    scripture: "Galatians 6:9",
+    text: "I do good to all. Even when I feel like giving up. I know Christ is with me. I will reap the harvest.",
+    category: "Confidence",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  },
+  {
+    id: "seek-first-the-kingdom",
+    title: "Seek First the Kingdom",
+    scripture: "Matthew 6:33",
+    text: "I seek the kingdom of God and His righteousness. He gives me direction. He answers my questions. He calms my worries.",
+    category: "Anxiety",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  },
+  {
+    id: "poor-and-rich",
+    title: "Poor and Rich",
+    scripture: "Proverbs 15:17",
+    text: "I am surrounded by love. It is better to have little and be full of love than to be rich and full of hate.",
+    category: "Peace",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  },
+  {
+    id: "i-live-in-harmony",
+    title: "I Live in Harmony",
+    scripture: "1 Peter 3:8",
+    text: "I live in harmony. I am sympathetic. I am compassionate. I am humble. I repay evil with blessing. I am called to bless all people. I am called to inherit a blessing.",
+    category: "Peace",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  },
+  {
+    id: "i-answer-gently",
+    title: "I Answer Gently",
+    scripture: "Proverbs 15:18",
+    text: "I answer gently. I do not respond harshly. I am kind to everyone. I do not stir up anger. I bring peace.",
+    category: "Anxiety",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
   },
 ];
+
+// Active meditations only — soft-disabled entries (`isActive: false`) are
+// filtered out here so every read path (GET /, /generate lookup, /audio
+// lookup, MEDITATION_IDS membership) automatically excludes them.
+const MEDITATIONS: ServerMeditation[] = ALL_MEDITATIONS.filter(
+  (m) => m.isActive,
+);
 
 const MEDITATION_IDS = new Set(MEDITATIONS.map((m) => m.id));
 

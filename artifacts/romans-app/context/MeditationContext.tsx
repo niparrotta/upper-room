@@ -60,15 +60,23 @@ export interface Meditation {
   /**
    * Tier flags. `isFree` meditations are always visible to free users;
    * `isPremium` meditations are gated behind the premium check (see
-   * `services/meditationAccess.ts`). Today every meditation is
-   * `isFree: true, isPremium: false`. To add a premium-only meditation
-   * later, append it with `isFree: false, isPremium: true` — the
-   * visibility/lock helpers will hide it from free users automatically.
+   * `services/meditationAccess.ts`). The four bundled meditations all
+   * ship as `isFree: true, isPremium: false`. Premium-only meditations
+   * are flagged `isFree: false, isPremium: true` and hidden/locked for
+   * free users automatically by the visibility helpers.
    * Keep these flags in lockstep with the server's MEDITATIONS array
    * in artifacts/api-server/src/routes/meditations.ts.
    */
   isFree: boolean;
   isPremium: boolean;
+  /**
+   * Soft-disable switch. When `false`, the meditation is filtered out
+   * of every list/playback path (the exported `MEDITATIONS` array
+   * already excludes it), so a meditation can be retired without
+   * touching call sites. Defaults to `true` for every entry today.
+   * Mirrors the same flag on the server's ServerMeditation.
+   */
+  isActive: boolean;
 }
 
 interface MeditationContextType {
@@ -140,14 +148,20 @@ function buildMeditation(
   return { ...raw, textVersion: meditationVersion(raw.text) };
 }
 
-// All four bundled meditations ship in the free tier. To add a premium-only
-// meditation later: append a new buildMeditation({...}) with `isFree: false,
-// isPremium: true` and mirror the same entry in the server's MEDITATIONS
-// array. The visibility/lock helpers in services/meditationAccess.ts will
-// then hide it from free users in every screen that filters through them,
-// and the server's POST /api/meditations/generate will reject any free
-// user trying to render audio for it (premium_required error).
-export const MEDITATIONS: Meditation[] = [
+// The four bundled meditations ship in the free tier; the rest are premium
+// (`isFree: false, isPremium: true`). Free users only see the free four; the
+// premium entries are hidden/locked by the helpers in
+// services/meditationAccess.ts and the server's POST /api/meditations/generate
+// will reject a free user trying to render audio for them (premium_required).
+//
+// To add a premium-only meditation later: append a new buildMeditation({...})
+// with `isFree: false, isPremium: true, isActive: true` and mirror the same
+// entry (same id/order) in the server's MEDITATIONS array.
+//
+// `isActive: false` soft-disables a meditation everywhere it would otherwise
+// be listed/played — it is filtered out of the exported `MEDITATIONS` array
+// below so no call site needs to change.
+const ALL_MEDITATIONS: Meditation[] = [
   buildMeditation({
     id: "peace",
     title: "Peace Guards My Mind",
@@ -156,6 +170,7 @@ export const MEDITATIONS: Meditation[] = [
     category: "Peace",
     isFree: true,
     isPremium: false,
+    isActive: true,
   }),
   buildMeditation({
     id: "perfect-love",
@@ -165,6 +180,7 @@ export const MEDITATIONS: Meditation[] = [
     category: "Anxiety",
     isFree: true,
     isPremium: false,
+    isActive: true,
   }),
   buildMeditation({
     id: "yesterday",
@@ -174,6 +190,7 @@ export const MEDITATIONS: Meditation[] = [
     category: "Grief",
     isFree: true,
     isPremium: false,
+    isActive: true,
   }),
   buildMeditation({
     id: "strength",
@@ -183,8 +200,232 @@ export const MEDITATIONS: Meditation[] = [
     category: "Confidence",
     isFree: true,
     isPremium: false,
+    isActive: true,
+  }),
+  // ─── Premium library (paid) ────────────────────────────────────────────
+  buildMeditation({
+    id: "love-god-first",
+    title: "Love God First",
+    scripture: "Mark 12:30–31",
+    text: "I love the Lord my God with all my heart. With all my understanding. With all my soul. With all my strength. From that love, I love my neighbor as myself.",
+    category: "Confidence",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  }),
+  buildMeditation({
+    id: "gods-love-in-me",
+    title: "God's Love in Me",
+    scripture: "1 John 4:7",
+    text: "God and I love all people. We accept everyone as they are. We have compassion for all. We do not judge anyone. God's love flows through me to all people.",
+    category: "Peace",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  }),
+  buildMeditation({
+    id: "love-my-enemies",
+    title: "Love My Enemies",
+    scripture: "Matthew 5:44",
+    text: "God and I love my enemies. I bless those who curse me. I do good to those who hate me. I pray for those who use me and persecute me.",
+    category: "Grief",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  }),
+  buildMeditation({
+    id: "the-golden-rule",
+    title: "The Golden Rule",
+    scripture: "Matthew 7:12",
+    text: "I treat others the way I want to be treated. I choose kindness. I choose respect. I choose brotherly love. I give what I would want to receive. I serve with humility. I do not seek status.",
+    category: "Peace",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  }),
+  buildMeditation({
+    id: "i-forgive-everyone",
+    title: "I Forgive Everyone",
+    scripture: "Matthew 6:14–15",
+    text: "I forgive all. I forgive everyone for everything. I release every offense. My heart becomes light and free. Compassion fills me completely. I forgive all. I let it go.",
+    category: "Grief",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  }),
+  buildMeditation({
+    id: "i-am-slow-to-anger",
+    title: "I Am Slow to Anger",
+    scripture: "Proverbs 15:18",
+    text: "I am slow to anger. I do not stir up strife. I choose peace. I respond with wisdom. Calmness guides my reactions. I am slow to anger. Peace leads me.",
+    category: "Anxiety",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  }),
+  buildMeditation({
+    id: "love-is-of-god",
+    title: "Love Is of God",
+    scripture: "1 John 4:7",
+    text: "God and I love all people because love is of God. Everyone who loves is born of God and knows God. Love flows naturally through me to all people.",
+    category: "Peace",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  }),
+  buildMeditation({
+    id: "i-have-the-fruit-of-the-spirit",
+    title: "I Have the Fruit of the Spirit",
+    scripture: "Galatians 5:22–23",
+    text: "The fruit of the Spirit lives in me. Love. Joy. Peace. Gentleness. Goodness. Faith. Humility. Self control. It shapes who I am from the inside out. The fruit of the Spirit lives in me.",
+    category: "Confidence",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  }),
+  buildMeditation({
+    id: "delight-in-his-word",
+    title: "Delight in His Word",
+    scripture: "Psalm 1",
+    text: "I delight in His Word. I am strong, like a tree planted by the river. I am full of His strength. I do not wither. Everything I do with Him succeeds.",
+    category: "Confidence",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  }),
+  buildMeditation({
+    id: "i-am-humble",
+    title: "I Am Humble",
+    scripture: "1 Peter 5:7",
+    text: "I humble myself before God. I give Him all my anxieties and fears. He lifts me up. He loves me.",
+    category: "Anxiety",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  }),
+  buildMeditation({
+    id: "god-gives-me-strength-and-peace",
+    title: "God Gives Me Strength and Peace",
+    scripture: "Psalm 29:11",
+    text: "God gives me strength. God gives me peace. I do not worry. I am safe with Him.",
+    category: "Peace",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  }),
+  buildMeditation({
+    id: "jesus-is-my-helper",
+    title: "Jesus Is My Helper",
+    scripture: "Hebrews 13:6",
+    text: "I am confident. Jesus is my helper. I will not be afraid. What can anyone do to me?",
+    category: "Confidence",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  }),
+  buildMeditation({
+    id: "jesus-forgives-me",
+    title: "Jesus Forgives Me",
+    scripture: "Hebrews 4:15",
+    text: "Jesus understands me. He knows my experience. He loves me. I confidently come to God. Through Jesus, I receive grace.",
+    category: "Grief",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  }),
+  buildMeditation({
+    id: "my-fortress",
+    title: "My Fortress",
+    scripture: "Proverbs 14:26",
+    text: "I worship God. He is my secure fortress. He is my refuge. He protects my family. He protects me always.",
+    category: "Confidence",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  }),
+  buildMeditation({
+    id: "gods-gift-to-me",
+    title: "God's Gift to Me",
+    scripture: "2 Timothy 1:7",
+    text: "God has given me His Spirit. I do not fear. I have power. I have courage. His Spirit lives in me.",
+    category: "Confidence",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  }),
+  buildMeditation({
+    id: "i-follow-christ",
+    title: "I Follow Christ",
+    scripture: "Matthew 11:28",
+    text: "I follow Christ. He gives me rest. I learn from Him. He is gentle. He is humble in heart. He gives my soul rest. He makes my path light.",
+    category: "Peace",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  }),
+  buildMeditation({
+    id: "i-do-not-give-up",
+    title: "I Do Not Give Up",
+    scripture: "Galatians 6:9",
+    text: "I do good to all. Even when I feel like giving up. I know Christ is with me. I will reap the harvest.",
+    category: "Confidence",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  }),
+  buildMeditation({
+    id: "seek-first-the-kingdom",
+    title: "Seek First the Kingdom",
+    scripture: "Matthew 6:33",
+    text: "I seek the kingdom of God and His righteousness. He gives me direction. He answers my questions. He calms my worries.",
+    category: "Anxiety",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  }),
+  buildMeditation({
+    id: "poor-and-rich",
+    title: "Poor and Rich",
+    scripture: "Proverbs 15:17",
+    text: "I am surrounded by love. It is better to have little and be full of love than to be rich and full of hate.",
+    category: "Peace",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  }),
+  buildMeditation({
+    id: "i-live-in-harmony",
+    title: "I Live in Harmony",
+    scripture: "1 Peter 3:8",
+    text: "I live in harmony. I am sympathetic. I am compassionate. I am humble. I repay evil with blessing. I am called to bless all people. I am called to inherit a blessing.",
+    category: "Peace",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
+  }),
+  buildMeditation({
+    id: "i-answer-gently",
+    title: "I Answer Gently",
+    scripture: "Proverbs 15:18",
+    text: "I answer gently. I do not respond harshly. I am kind to everyone. I do not stir up anger. I bring peace.",
+    category: "Anxiety",
+    isFree: false,
+    isPremium: true,
+    isActive: true,
   }),
 ];
+
+/**
+ * Active meditations in display order. Inactive entries (`isActive: false`)
+ * are filtered out here so every consumer that imports `MEDITATIONS`
+ * automatically respects the soft-disable flag without needing to know
+ * about it. Index-based lookups (`MEDITATIONS[i]`) and
+ * `meditationIndexById` operate against this filtered view, so indices
+ * stay consistent across the app.
+ */
+export const MEDITATIONS: Meditation[] = ALL_MEDITATIONS.filter(
+  (m) => m.isActive,
+);
 
 /**
  * Display labels for each mood category. The underlying type still uses
