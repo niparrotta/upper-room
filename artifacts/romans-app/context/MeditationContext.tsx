@@ -33,7 +33,7 @@ import {
   generateAndSaveCustomAudio,
   getCustomVoiceUri,
   getDefaultVoiceUri,
-  hashText,
+  meditationVersion,
   purgeOldCustomAudio,
   _memCache,
 } from "@/services/audioGenerationService";
@@ -111,7 +111,11 @@ interface MeditationContextType {
 function buildMeditation(
   raw: Omit<Meditation, "textVersion">,
 ): Meditation {
-  return { ...raw, textVersion: hashText(raw.text) };
+  // `textVersion` is the cache-busting key used everywhere audio is read or
+  // saved. `meditationVersion` mixes in an `AUDIO_RENDER_VERSION` constant
+  // (kept in lockstep with the API server) so bumping that constant
+  // invalidates every cached render in one place.
+  return { ...raw, textVersion: meditationVersion(raw.text) };
 }
 
 export const MEDITATIONS: Meditation[] = [

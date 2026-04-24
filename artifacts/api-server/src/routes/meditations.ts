@@ -27,6 +27,21 @@ function hashText(text: string): string {
   return (h >>> 0).toString(16);
 }
 
+// Audio render version — bump this when the TTS voice_settings change so that
+// every previously-cached render is invalidated and re-fetched with the new
+// settings on the next play. Reused by both the custom-voice cache file path
+// and the default-voice cache file path so a single bump busts everything.
+//
+// History:
+//   v1 — initial render (no `speed` param; ElevenLabs default cadence).
+//   v2 — added `speed: 0.9` and slightly higher `stability` to the custom-
+//        voice path for a calmer, more meditative pacing (Task #66).
+const AUDIO_RENDER_VERSION = 2;
+
+function meditationVersion(text: string): string {
+  return `${hashText(text)}_v${AUDIO_RENDER_VERSION}`;
+}
+
 const MEDITATIONS = [
   {
     id: "peace",
@@ -123,10 +138,10 @@ router.post("/generate", requireAuth, async (req, res) => {
   }
 
   // Cache-first: if we already generated this exact (user, voice, meditation,
-  // text) tuple, serve the cached bytes. This makes a re-install / cache wipe
-  // re-fetch its existing audio without spending another ElevenLabs credit
-  // and without running into the lock below.
-  const textHash = hashText(meditation.text);
+  // text, render-version) tuple, serve the cached bytes. This makes a
+  // re-install / cache wipe re-fetch its existing audio without spending
+  // another ElevenLabs credit and without running into the lock below.
+  const textHash = meditationVersion(meditation.text);
   const cachePath = customAudioCachePath(
     user.id,
     user.customVoiceId,
@@ -142,10 +157,13 @@ router.post("/generate", requireAuth, async (req, res) => {
 
   // One-and-done lock: once a free user has had a successful generation,
   // no further generations are allowed — even for the same meditation.
-  // (If they're locked but the cache is missing for the requested tuple,
-  //  it means they're asking for a *different* meditation than the one
-  //  they originally generated — reject.)
-  if (hasUsedFreeGeneration(user)) {
+  // EXCEPTION: if the cache miss is for the user's already-chosen meditation,
+  // it means we bumped AUDIO_RENDER_VERSION (e.g. the pacing change in Task
+  // #66) and need to re-render the same meditation under the new key. Allow
+  // it through — the success path below will NOT advance any free-tier
+  // counters in this case, so the lock semantics are preserved.
+  const isLocked = hasUsedFreeGeneration(user);
+  if (isLocked && user.chosenMeditationId !== meditation.id) {
     res.status(403).json({
       error: "already_generated",
       message: ALREADY_GENERATED_MESSAGE,
@@ -180,11 +198,19 @@ router.post("/generate", requireAuth, async (req, res) => {
         body: JSON.stringify({
           text: meditation.text,
           model_id: "eleven_multilingual_v2",
+          // Custom-voice pacing (Task #66): a cloned voice inherits the
+          // cadence of its 30s sample, which is often a quick conversational
+          // read — too fast for meditation. `speed: 0.9` slows playback ~10%
+          // for a calmer feel without sounding unnatural; nudging
+          // `stability` up a little smooths out emphasis swings. Default-
+          // voice path below intentionally keeps the original settings —
+          // those bundled voices already sound calm enough.
           voice_settings: {
-            stability: 0.65,
+            stability: 0.75,
             similarity_boost: 0.9,
             style: 0.1,
             use_speaker_boost: true,
+            speed: 0.9,
           },
         }),
       },
@@ -200,11 +226,18 @@ router.post("/generate", requireAuth, async (req, res) => {
     // Persist chosen meditation (if not yet set) AND mark the free generation
     // as used. Same transaction so a successful TTS response always locks
     // the user — there is no path to a second free generation after this.
+    //
+    // EXCEPTION: when an already-locked user is re-rendering their existing
+    // chosen meditation (e.g. because we bumped AUDIO_RENDER_VERSION), we
+    // must NOT touch `meditationGeneratedAt` — they already spent their free
+    // generation on this meditation; this is a regenerate, not a new one.
     const now = new Date();
     const updates: Partial<typeof usersTable.$inferInsert> = {
-      meditationGeneratedAt: now,
       updatedAt: now,
     };
+    if (!isLocked) {
+      updates.meditationGeneratedAt = now;
+    }
     if (!user.chosenMeditationId) updates.chosenMeditationId = meditation.id;
     await db
       .update(usersTable)
@@ -247,7 +280,7 @@ router.get("/:id/audio/:voiceType", async (req, res) => {
     return;
   }
 
-  const textHash = hashText(meditation.text);
+  const textHash = meditationVersion(meditation.text);
   const cacheFile = path.join(SERVER_AUDIO_CACHE_DIR, `${id}_${voiceType}_${textHash}.mp3`);
 
   if (fs.existsSync(cacheFile)) {
@@ -271,6 +304,10 @@ router.get("/:id/audio/:voiceType", async (req, res) => {
         body: JSON.stringify({
           text: meditation.text,
           model_id: "eleven_multilingual_v2",
+          // Default-voice settings deliberately unchanged by Task #66 — the
+          // bundled Sarah/Josh voices already sound calm and meditative at
+          // ElevenLabs' default cadence, so we only slow the custom-voice
+          // path (which inherits the user's faster sample-recording pace).
           voice_settings: {
             stability: 0.65,
             similarity_boost: 0.9,

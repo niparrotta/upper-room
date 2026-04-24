@@ -43,6 +43,25 @@ export function hashText(text: string): string {
   return (h >>> 0).toString(16);
 }
 
+// Audio render version — must stay in lockstep with `AUDIO_RENDER_VERSION`
+// in the API server (see `artifacts/api-server/src/routes/meditations.ts`).
+// Bumping this changes the cache key for every meditation, which forces the
+// client to re-fetch (and the server to re-render) audio under the new key.
+//
+// History:
+//   v1 — initial render (no `speed` param; ElevenLabs default cadence).
+//   v2 — slower, calmer custom-voice pacing (Task #66).
+const AUDIO_RENDER_VERSION = 2;
+
+/**
+ * Versioned text hash used as the `textVersion` portion of every audio
+ * cache key. Same input → same output as the server, so client and server
+ * always agree on the cache key.
+ */
+export function meditationVersion(text: string): string {
+  return `${hashText(text)}_v${AUDIO_RENDER_VERSION}`;
+}
+
 export function audioCacheKey(
   meditationId: string,
   voiceType: VoiceType,

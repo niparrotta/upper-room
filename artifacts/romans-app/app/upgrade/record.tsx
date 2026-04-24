@@ -22,8 +22,11 @@ import { hasUsedFreeGeneration } from "@/services/api";
 
 const MIN_RECORDING_SECONDS = 30;
 
+// The cloned voice inherits the cadence of this sample, so the slower and
+// calmer the user reads it, the more meditative every generated meditation
+// will feel. Keep the script gentle and reflective for that reason.
 const VOICE_SAMPLE_SCRIPT =
-  "Hello, and thanks for taking a moment to record your voice. Try to speak the way you would in a relaxed conversation with a close friend, sitting somewhere quiet and comfortable. Picture a bright Saturday morning, a warm cup of coffee in your hand, and the soft sound of rain tapping against the window. Read these few sentences calmly and clearly, and let your natural rhythm come through. That is really all we need to capture exactly how you sound every day.";
+  "Hello. Take a slow breath, and read this gently — as if you were comforting yourself at the end of a long day. Picture a quiet morning, soft light through the window, a warm cup in your hand, and nothing at all you need to rush toward. Let each word land softly. Pause between sentences. Speak the way you would speak to someone you love who simply needs to feel safe. There is no hurry here. Your meditations will sound the way you sound right now, so let your voice be calm, steady, and unhurried.";
 
 export default function UpgradeRecordScreen() {
   const colors = useColors();
@@ -192,9 +195,9 @@ export default function UpgradeRecordScreen() {
           Record your voice
         </Text>
         <Text style={[styles.subtitle, { color: colors.creamMuted }]}>
-          Read the short script below clearly and naturally. Aim for at least
-          30 seconds in a quiet room — this sample is used only to clone your
-          voice.
+          Read the short script below slowly and calmly, as if you were
+          comforting yourself. Your meditations will inherit this exact pace,
+          so unhurried is best. Aim for at least 30 seconds in a quiet room.
         </Text>
 
         <View
