@@ -60,7 +60,6 @@ export default function LibraryScreen() {
     isPreparing,
     preparingTitle,
     playAll,
-    loopAll,
     stopPlayback,
     playMeditationsByIds,
     loopMeditationsByIds,
@@ -76,6 +75,11 @@ export default function LibraryScreen() {
     null,
   );
 
+  // Scroll target for the "Browse Library" affordance — jumps to the
+  // All Meditations section.
+  const scrollRef = React.useRef<ScrollView>(null);
+  const [allMeditationsY, setAllMeditationsY] = React.useState(0);
+
   const topPad = Platform.OS === "web" ? 67 + 16 : insets.top + 16;
   // Base padding clears the bottom tab bar with breathing room. When a
   // track is loaded the sticky mini player sits just above the tab bar,
@@ -86,8 +90,6 @@ export default function LibraryScreen() {
   const allIndices = MEDITATIONS.map((_, i) => i);
   const isPlayAllActive =
     isPlaying && queuesMatch(currentQueue, allIndices) && loopMode !== "queue";
-  const isLoopAllActive =
-    isPlaying && queuesMatch(currentQueue, allIndices) && loopMode === "queue";
 
   const handlePlayAll = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -98,13 +100,12 @@ export default function LibraryScreen() {
     playAll();
   };
 
-  const handleLoopAll = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    if (isLoopAllActive) {
-      stopPlayback();
-      return;
-    }
-    loopAll();
+  const handleBrowseLibrary = () => {
+    Haptics.selectionAsync();
+    scrollRef.current?.scrollTo({
+      y: Math.max(0, allMeditationsY - 8),
+      animated: true,
+    });
   };
 
   const handleCreatePlaylist = () => {
@@ -223,6 +224,7 @@ export default function LibraryScreen() {
       />
 
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={[
           styles.scroll,
           { paddingTop: topPad, paddingBottom: botPad },
@@ -253,7 +255,7 @@ export default function LibraryScreen() {
               { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
             ]}
           >
-            Choose a meditation, mood playlist, or your own playlist.
+            Press play or choose a meditation
           </Text>
         </View>
 
@@ -281,66 +283,57 @@ export default function LibraryScreen() {
               { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
             ]}
           >
-            Play everything or choose a path below
+            Press play to begin
           </Text>
-          <View style={styles.startActions}>
-            <Pressable
-              onPress={handlePlayAll}
-              style={({ pressed }) => [
-                styles.startBtnPrimary,
+          <Pressable
+            onPress={handlePlayAll}
+            accessibilityRole="button"
+            accessibilityLabel="Play Today"
+            accessibilityState={{ selected: isPlayAllActive }}
+            style={({ pressed }) => [
+              styles.startBtnPrimary,
+              {
+                backgroundColor: colors.gold,
+                opacity: pressed ? 0.85 : 1,
+              },
+            ]}
+          >
+            <Feather
+              name={isPlayAllActive ? "pause" : "play"}
+              size={15}
+              color={colors.deepNavy}
+            />
+            <Text
+              style={[
+                styles.startBtnPrimaryText,
+                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Play Today
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={handleBrowseLibrary}
+            accessibilityRole="button"
+            accessibilityLabel="Browse library"
+            hitSlop={8}
+            style={({ pressed }) => [
+              styles.browseBtn,
+              { opacity: pressed ? 0.6 : 1 },
+            ]}
+          >
+            <Text
+              style={[
+                styles.browseBtnText,
                 {
-                  backgroundColor: colors.gold,
-                  opacity: pressed ? 0.85 : 1,
+                  color: colors.creamMuted,
+                  fontFamily: "Inter_600SemiBold",
                 },
               ]}
             >
-              <Feather
-                name={isPlayAllActive ? "pause" : "play"}
-                size={15}
-                color={colors.deepNavy}
-              />
-              <Text
-                style={[
-                  styles.startBtnPrimaryText,
-                  { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-                ]}
-              >
-                {isPlayAllActive ? "Pause All" : "Play All"}
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={handleLoopAll}
-              style={({ pressed }) => [
-                styles.startBtnSecondary,
-                {
-                  backgroundColor: isLoopAllActive
-                    ? "rgba(212,175,55,0.20)"
-                    : "rgba(255,255,255,0.04)",
-                  borderColor: isLoopAllActive
-                    ? "rgba(212,175,55,0.55)"
-                    : "rgba(212,175,55,0.30)",
-                  opacity: pressed ? 0.85 : 1,
-                },
-              ]}
-            >
-              <Feather
-                name="repeat"
-                size={15}
-                color={isLoopAllActive ? colors.gold : colors.creamMuted}
-              />
-              <Text
-                style={[
-                  styles.startBtnSecondaryText,
-                  {
-                    color: isLoopAllActive ? colors.gold : colors.creamMuted,
-                    fontFamily: "Inter_600SemiBold",
-                  },
-                ]}
-              >
-                {isLoopAllActive ? "Looping" : "Loop All"}
-              </Text>
-            </Pressable>
-          </View>
+              Browse Library
+            </Text>
+          </Pressable>
         </View>
 
         {/* Preparing status */}
@@ -365,6 +358,40 @@ export default function LibraryScreen() {
             </Text>
           </View>
         )}
+
+        {/* ─── All Meditations section ───────────────────────────────── */}
+        <View
+          style={styles.sectionHeader}
+          onLayout={(e) => setAllMeditationsY(e.nativeEvent.layout.y)}
+        >
+          <Text
+            style={[
+              styles.sectionTitle,
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            All Meditations
+          </Text>
+          <Text
+            style={[
+              styles.sectionSubtitle,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            Tap to play any single meditation
+          </Text>
+        </View>
+
+        <View style={styles.list}>
+          {MEDITATIONS.map((meditation) => (
+            <MeditationRow
+              key={meditation.id}
+              meditation={meditation}
+              showMoodBadge
+              onAddToPlaylist={handleAddToPlaylist}
+            />
+          ))}
+        </View>
 
         {/* ─── Emotional Playlists section ───────────────────────────── */}
         <View style={styles.sectionHeader}>
@@ -820,37 +847,6 @@ export default function LibraryScreen() {
           </View>
         )}
 
-        {/* ─── All Meditations section ───────────────────────────────── */}
-        <View style={styles.sectionHeader}>
-          <Text
-            style={[
-              styles.sectionTitle,
-              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            All Meditations
-          </Text>
-          <Text
-            style={[
-              styles.sectionSubtitle,
-              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            Tap to play any single meditation
-          </Text>
-        </View>
-
-        <View style={styles.list}>
-          {MEDITATIONS.map((meditation) => (
-            <MeditationRow
-              key={meditation.id}
-              meditation={meditation}
-              showMoodBadge
-              onAddToPlaylist={handleAddToPlaylist}
-            />
-          ))}
-        </View>
-
       </ScrollView>
 
       {/* Add-to-playlist sheet */}
@@ -910,32 +906,26 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     marginTop: -6,
   },
-  startActions: {
+  startBtnPrimary: {
     flexDirection: "row",
-    gap: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 13,
+    borderRadius: 12,
     marginTop: 4,
   },
-  startBtnPrimary: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    paddingVertical: 13,
-    borderRadius: 12,
-  },
   startBtnPrimaryText: { fontSize: 14, letterSpacing: 0.2 },
-  startBtnSecondary: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    paddingVertical: 13,
-    borderRadius: 12,
-    borderWidth: 1,
+  browseBtn: {
+    alignSelf: "center",
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    marginTop: 2,
   },
-  startBtnSecondaryText: { fontSize: 13, letterSpacing: 0.2 },
+  browseBtnText: {
+    fontSize: 12,
+    letterSpacing: 0.4,
+  },
   statusBar: {
     flexDirection: "row",
     alignItems: "center",
