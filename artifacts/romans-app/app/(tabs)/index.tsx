@@ -61,6 +61,7 @@ export default function LibraryScreen() {
   const { user, token } = useAuth();
   const {
     currentMeditationIndex,
+    currentTrack,
     isPlaying,
     loopMode,
     currentQueue,
@@ -69,10 +70,7 @@ export default function LibraryScreen() {
     playAll,
     loopAll,
     playCategory,
-    loopCategory,
     playMeditation,
-    loopMeditation,
-    addToQueue,
     stopPlayback,
     voiceForMeditation,
   } = useMeditation();
@@ -192,18 +190,6 @@ export default function LibraryScreen() {
     playCategory(category);
   };
 
-  const handleLoopCategory = (category: MeditationCategory) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    const indices = categoryIndices(category);
-    const isActive =
-      isPlaying && queuesMatch(currentQueue, indices) && loopMode === "queue";
-    if (isActive) {
-      stopPlayback();
-      return;
-    }
-    loopCategory(category);
-  };
-
   const handleMeditationPress = (index: number) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     if (currentMeditationIndex === index && isPlaying) {
@@ -240,19 +226,19 @@ export default function LibraryScreen() {
         <View style={styles.header}>
           <Text
             style={[
+              styles.eyebrow,
+              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            LIBRARY
+          </Text>
+          <Text
+            style={[
               styles.title,
               { color: colors.cream, fontFamily: "Inter_600SemiBold" },
             ]}
           >
-            Library
-          </Text>
-          <Text
-            style={[
-              styles.subtitle,
-              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            Play what you need right now.
+            What do you need right now?
           </Text>
         </View>
 
@@ -425,28 +411,36 @@ export default function LibraryScreen() {
             style={({ pressed }) => [
               styles.upgradeCard,
               {
-                backgroundColor: colors.highlightStrong,
-                borderColor: colors.gold,
-                opacity: pressed ? 0.9 : 1,
+                backgroundColor: colors.highlight,
+                borderColor: "rgba(212,175,55,0.45)",
+                opacity: pressed ? 0.92 : 1,
               },
             ]}
           >
             <View
               style={[
                 styles.upgradeIcon,
-                { backgroundColor: colors.gold },
+                { backgroundColor: "rgba(212,175,55,0.18)", borderColor: colors.gold },
               ]}
             >
-              <Feather name="mic" size={18} color={colors.deepNavy} />
+              <Feather name="mic" size={16} color={colors.gold} />
             </View>
             <View style={styles.upgradeText}>
+              <Text
+                style={[
+                  styles.upgradeEyebrow,
+                  { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                FREE · ONE-TIME
+              </Text>
               <Text
                 style={[
                   styles.upgradeTitle,
                   { color: colors.cream, fontFamily: "Inter_600SemiBold" },
                 ]}
               >
-                Hear one in your own voice — free
+                Hear one in your own voice
               </Text>
               <Text
                 style={[
@@ -454,80 +448,72 @@ export default function LibraryScreen() {
                   { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
                 ]}
               >
-                Record once, choose a meditation, hear yourself meditate.
+                Record once, pick a meditation, hear yourself meditate.
               </Text>
             </View>
-            <Feather name="chevron-right" size={20} color={colors.gold} />
+            <Feather name="chevron-right" size={18} color={colors.gold} />
           </Pressable>
         )}
 
         {/* Now Playing card — sits above the global controls */}
         <NowPlayingCard />
 
-        {/* Global controls */}
-        <View style={styles.globalControls}>
-          <Pressable
-            onPress={handlePlayAll}
-            style={({ pressed }) => [
-              styles.controlBtn,
-              {
-                backgroundColor: isPlayAllActive
-                  ? colors.gold
-                  : colors.highlight,
-                borderColor: isPlayAllActive ? colors.gold : colors.border,
-                opacity: pressed ? 0.8 : 1,
-              },
-            ]}
-          >
-            <Feather
-              name={isPlayAllActive ? "square" : "play"}
-              size={16}
-              color={isPlayAllActive ? colors.deepNavy : colors.gold}
-            />
-            <Text
-              style={[
-                styles.controlBtnText,
+        {/* Global controls — hidden while a track is loaded in the Now
+            Playing card, since stop / pause / loop are operated from there.
+            When nothing is playing, surface clean Play All / Loop All. */}
+        {!currentTrack && (
+          <View style={styles.globalControls}>
+            <Pressable
+              onPress={handlePlayAll}
+              style={({ pressed }) => [
+                styles.controlBtn,
                 {
-                  color: isPlayAllActive ? colors.deepNavy : colors.gold,
-                  fontFamily: "Inter_600SemiBold",
+                  backgroundColor: colors.gold,
+                  borderColor: colors.gold,
+                  opacity: pressed ? 0.85 : 1,
                 },
               ]}
             >
-              {isPlayAllActive ? "Stop" : "Play All"}
-            </Text>
-          </Pressable>
+              <Feather name="play" size={16} color={colors.deepNavy} />
+              <Text
+                style={[
+                  styles.controlBtnText,
+                  {
+                    color: colors.deepNavy,
+                    fontFamily: "Inter_600SemiBold",
+                  },
+                ]}
+              >
+                Play All
+              </Text>
+            </Pressable>
 
-          <Pressable
-            onPress={handleLoopAll}
-            style={({ pressed }) => [
-              styles.controlBtn,
-              {
-                backgroundColor: isLoopAllActive
-                  ? colors.gold
-                  : colors.highlight,
-                borderColor: isLoopAllActive ? colors.gold : colors.border,
-                opacity: pressed ? 0.8 : 1,
-              },
-            ]}
-          >
-            <Feather
-              name={isLoopAllActive ? "square" : "repeat"}
-              size={16}
-              color={isLoopAllActive ? colors.deepNavy : colors.gold}
-            />
-            <Text
-              style={[
-                styles.controlBtnText,
+            <Pressable
+              onPress={handleLoopAll}
+              style={({ pressed }) => [
+                styles.controlBtn,
                 {
-                  color: isLoopAllActive ? colors.deepNavy : colors.gold,
-                  fontFamily: "Inter_600SemiBold",
+                  backgroundColor: colors.highlight,
+                  borderColor: colors.border,
+                  opacity: pressed ? 0.8 : 1,
                 },
               ]}
             >
-              {isLoopAllActive ? "Stop" : "Loop All"}
-            </Text>
-          </Pressable>
-        </View>
+              <Feather name="repeat" size={16} color={colors.gold} />
+              <Text
+                style={[
+                  styles.controlBtnText,
+                  {
+                    color: colors.gold,
+                    fontFamily: "Inter_600SemiBold",
+                  },
+                ]}
+              >
+                Loop All
+              </Text>
+            </Pressable>
+          </View>
+        )}
 
         {/* Category sections */}
         {CATEGORIES.map((category) => {
@@ -541,14 +527,12 @@ export default function LibraryScreen() {
             isPlaying &&
             queuesMatch(currentQueue, indices) &&
             loopMode !== "queue";
-          const isLoopCatActive =
-            isPlaying &&
-            queuesMatch(currentQueue, indices) &&
-            loopMode === "queue";
 
           return (
             <View key={category} style={styles.categorySection}>
-              {/* Category header */}
+              {/* Category header — single primary action (Play). The
+                  per-category Loop function is preserved in the context
+                  but no longer surfaced in the visible row. */}
               <View style={styles.categoryHeader}>
                 <View style={styles.categoryHeaderText}>
                   <Text
@@ -571,77 +555,41 @@ export default function LibraryScreen() {
                     {meta.subtitle}
                   </Text>
                 </View>
-                <View style={styles.categoryControls}>
-                  <Pressable
-                    onPress={() => handlePlayCategory(category)}
-                    style={({ pressed }) => [
-                      styles.categoryBtn,
+                <Pressable
+                  onPress={() => handlePlayCategory(category)}
+                  hitSlop={6}
+                  style={({ pressed }) => [
+                    styles.categoryBtn,
+                    {
+                      backgroundColor: isPlayCatActive
+                        ? colors.gold
+                        : "transparent",
+                      borderColor: isPlayCatActive
+                        ? colors.gold
+                        : "rgba(212,175,55,0.45)",
+                      opacity: pressed ? 0.8 : 1,
+                    },
+                  ]}
+                >
+                  <Feather
+                    name={isPlayCatActive ? "square" : "play"}
+                    size={13}
+                    color={isPlayCatActive ? colors.deepNavy : colors.gold}
+                  />
+                  <Text
+                    style={[
+                      styles.categoryBtnText,
                       {
-                        backgroundColor: isPlayCatActive
-                          ? colors.gold
-                          : colors.highlight,
-                        borderColor: isPlayCatActive
-                          ? colors.gold
-                          : colors.border,
-                        opacity: pressed ? 0.8 : 1,
+                        color: isPlayCatActive
+                          ? colors.deepNavy
+                          : colors.gold,
+                        fontFamily: "Inter_500Medium",
                       },
                     ]}
                   >
-                    <Feather
-                      name={isPlayCatActive ? "square" : "play"}
-                      size={13}
-                      color={isPlayCatActive ? colors.deepNavy : colors.gold}
-                    />
-                    <Text
-                      style={[
-                        styles.categoryBtnText,
-                        {
-                          color: isPlayCatActive
-                            ? colors.deepNavy
-                            : colors.gold,
-                          fontFamily: "Inter_500Medium",
-                        },
-                      ]}
-                    >
-                      {isPlayCatActive ? "Stop" : "Play"}
-                    </Text>
-                  </Pressable>
-
-                  <Pressable
-                    onPress={() => handleLoopCategory(category)}
-                    style={({ pressed }) => [
-                      styles.categoryBtn,
-                      {
-                        backgroundColor: isLoopCatActive
-                          ? colors.gold
-                          : colors.highlight,
-                        borderColor: isLoopCatActive
-                          ? colors.gold
-                          : colors.border,
-                        opacity: pressed ? 0.8 : 1,
-                      },
-                    ]}
-                  >
-                    <Feather
-                      name={isLoopCatActive ? "square" : "repeat"}
-                      size={13}
-                      color={isLoopCatActive ? colors.deepNavy : colors.gold}
-                    />
-                    <Text
-                      style={[
-                        styles.categoryBtnText,
-                        {
-                          color: isLoopCatActive
-                            ? colors.deepNavy
-                            : colors.gold,
-                          fontFamily: "Inter_500Medium",
-                        },
-                      ]}
-                    >
-                      {isLoopCatActive ? "Stop" : "Loop"}
-                    </Text>
-                  </Pressable>
-                </View>
+                    {isPlayCatActive ? "Stop" : "Play"}
+                  </Text>
+                </Pressable>
               </View>
 
               {/* Meditations */}
@@ -729,7 +677,11 @@ export default function LibraryScreen() {
                         </View>
 
                         <View style={styles.cardActions}>
-                          {/* Voice tag — show "Your voice" when applicable */}
+                          {/* Voice tag — show "Your voice" when applicable.
+                              Per-card Add-to-queue and Loop-one icons have
+                              been removed from the visible row to keep the
+                              card calm; their underlying functions remain
+                              in MeditationContext for future surfaces. */}
                           {voice === "custom" && (
                             <View
                               style={[
@@ -756,80 +708,22 @@ export default function LibraryScreen() {
                             </View>
                           )}
 
-                          {/* Add to queue */}
-                          <Pressable
-                            onPress={(e) => {
-                              e.stopPropagation();
-                              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                              addToQueue(index);
-                            }}
-                            style={({ pressed }) => [
-                              styles.cardQueueBtn,
-                              {
-                                backgroundColor: colors.highlight,
-                                borderColor: colors.border,
-                                opacity: pressed ? 0.7 : 1,
-                              },
-                            ]}
-                            hitSlop={8}
-                          >
-                            <Feather
-                              name="list"
-                              size={13}
-                              color={colors.creamMuted}
-                            />
-                          </Pressable>
-
-                          {/* Loop this meditation (loop-one mode) */}
-                          <Pressable
-                            onPress={(e) => {
-                              e.stopPropagation();
-                              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                              loopMeditation(index);
-                            }}
-                            style={({ pressed }) => [
-                              styles.cardQueueBtn,
-                              {
-                                backgroundColor:
-                                  isActive && loopMode === "one"
-                                    ? "rgba(212,175,55,0.18)"
-                                    : colors.highlight,
-                                borderColor:
-                                  isActive && loopMode === "one"
-                                    ? colors.gold
-                                    : colors.border,
-                                opacity: pressed ? 0.7 : 1,
-                              },
-                            ]}
-                            hitSlop={8}
-                          >
-                            <Feather
-                              name="repeat"
-                              size={13}
-                              color={
-                                isActive && loopMode === "one"
-                                  ? colors.gold
-                                  : colors.creamMuted
-                              }
-                            />
-                          </Pressable>
-
                           <View
                             style={[
                               styles.cardPlayIcon,
                               {
                                 backgroundColor: isActive
                                   ? colors.gold
-                                  : colors.highlight,
+                                  : "rgba(212,175,55,0.12)",
                                 borderColor: isActive
                                   ? colors.gold
-                                  : colors.border,
+                                  : "rgba(212,175,55,0.4)",
                               },
                             ]}
                           >
                             <Feather
                               name={isActive ? "pause" : "play"}
-                              size={15}
+                              size={16}
                               color={isActive ? colors.deepNavy : colors.gold}
                             />
                           </View>
@@ -868,16 +762,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   header: {
-    marginBottom: 20,
+    marginBottom: 28,
+    gap: 8,
+  },
+  eyebrow: {
+    fontSize: 11,
+    letterSpacing: 2,
+    textTransform: "uppercase",
   },
   title: {
-    fontSize: 30,
-    letterSpacing: 0.5,
-    marginBottom: 4,
-  },
-  subtitle: {
-    fontSize: 14,
-    lineHeight: 22,
+    fontSize: 28,
+    lineHeight: 36,
+    letterSpacing: -0.2,
   },
   statusBar: {
     flexDirection: "row",
@@ -896,22 +792,30 @@ const styles = StyleSheet.create({
   upgradeCard: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    padding: 14,
-    borderRadius: 14,
+    gap: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 14,
+    borderRadius: 16,
     borderWidth: 1,
     marginBottom: 20,
   },
   upgradeIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
-  upgradeText: { flex: 1 },
-  upgradeTitle: { fontSize: 14, marginBottom: 3 },
-  upgradeSubtitle: { fontSize: 12, lineHeight: 16 },
+  upgradeText: { flex: 1, gap: 2 },
+  upgradeEyebrow: {
+    fontSize: 10,
+    letterSpacing: 1.4,
+    textTransform: "uppercase",
+    marginBottom: 2,
+  },
+  upgradeTitle: { fontSize: 15, lineHeight: 20 },
+  upgradeSubtitle: { fontSize: 12, lineHeight: 17 },
   ownerCard: {
     padding: 14,
     borderRadius: 14,
@@ -1008,10 +912,6 @@ const styles = StyleSheet.create({
   categorySubtitle: {
     fontSize: 12,
   },
-  categoryControls: {
-    flexDirection: "row",
-    gap: 8,
-  },
   categoryBtn: {
     flexDirection: "row",
     alignItems: "center",
@@ -1093,18 +993,10 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontFamily: "Inter_500Medium",
   },
-  cardQueueBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   cardPlayIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
