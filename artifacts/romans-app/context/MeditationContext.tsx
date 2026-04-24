@@ -177,7 +177,7 @@ const TEXT_VERSIONS: Record<string, string> = Object.fromEntries(
   MEDITATIONS.map((m) => [m.id, m.textVersion])
 );
 
-function buildValidCacheKeySet(voiceType: VoiceType, customVoiceId?: string): Set<string> {
+function buildValidCacheKeySet(customVoiceId?: string): Set<string> {
   const keys = new Set<string>();
   for (const m of MEDITATIONS) {
     keys.add(audioCacheKey(m.id, "female", m.textVersion));
@@ -251,10 +251,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         } catch {}
       }
       // Purge AFTER voice is restored so the valid key set includes custom-voice files
-      const validKeys = buildValidCacheKeySet(
-        selectedVoiceTypeRef.current,
-        restoredVoiceId
-      );
+      const validKeys = buildValidCacheKeySet(restoredVoiceId);
       purgeStaleAudioCache(validKeys).then((stale) => {
         if (stale.length > 0) {
           console.log(`[AudioGen] Stale audio detected for: ${stale.join(", ")}`);
@@ -292,6 +289,20 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     setCustomVoiceState(v);
     if (v) AsyncStorage.setItem(STORAGE_KEY_VOICE, JSON.stringify(v));
     else AsyncStorage.removeItem(STORAGE_KEY_VOICE);
+
+    // Purge audio files cached for the old voice — they're now stale.
+    // The new voice (or absence of one) determines which keys remain valid:
+    // female + male entries are always kept; the new customVoiceId's entries
+    // are added too. Anything else (old custom voice files) gets deleted.
+    const validKeys = buildValidCacheKeySet(v?.voiceId);
+    purgeStaleAudioCache(validKeys).then((stale) => {
+      if (stale.length > 0) {
+        console.log(
+          `[AudioGen] Stale audio purged after voice change: ${stale.join(", ")}`
+        );
+        setStaleAudioIds(stale);
+      }
+    });
   }, []);
 
   const setSelectedVoiceType = useCallback((v: VoiceType) => {
