@@ -15,7 +15,9 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MeditationActionsMenu } from "@/components/MeditationActionsMenu";
 import { NowPlayingCard } from "@/components/NowPlayingCard";
+import { QueuePanel } from "@/components/QueuePanel";
 import { useAuth } from "@/context/AuthContext";
 import {
   CATEGORY_META,
@@ -31,6 +33,13 @@ import {
 } from "@/services/audioGenerationService";
 
 const CATEGORIES: MeditationCategory[] = ["Peace", "Anxiety", "Grief", "Confidence"];
+
+const MOOD_GRADIENTS: Record<MeditationCategory, [string, string]> = {
+  Peace: ["rgba(82, 117, 168, 0.55)", "rgba(28, 42, 78, 0.85)"],
+  Anxiety: ["rgba(108, 152, 168, 0.55)", "rgba(34, 56, 76, 0.85)"],
+  Grief: ["rgba(122, 102, 168, 0.55)", "rgba(38, 32, 68, 0.85)"],
+  Confidence: ["rgba(201, 169, 110, 0.50)", "rgba(98, 76, 42, 0.85)"],
+};
 
 function queuesMatch(a: number[], b: number[]) {
   return a.length === b.length && a.every((v, i) => v === b[i]);
@@ -71,6 +80,8 @@ export default function LibraryScreen() {
     playMeditation,
     stopPlayback,
     voiceForMeditation,
+    playCategory,
+    loopCategory,
   } = useMeditation();
 
   const hasCustomVoice = Boolean(user?.customVoiceId);
@@ -85,6 +96,12 @@ export default function LibraryScreen() {
   const [ownerGenResult, setOwnerGenResult] =
     React.useState<OwnerGenResult | null>(null);
   const ownerGenRunningRef = React.useRef(false);
+
+  // ─── UI state for queue + actions sheets ────────────────────────────────
+  const [queueOpen, setQueueOpen] = React.useState(false);
+  const [actionsForIndex, setActionsForIndex] = React.useState<number | null>(
+    null,
+  );
 
   const handleOwnerGenerateAll = React.useCallback(async () => {
     if (ownerGenRunningRef.current) return;
@@ -177,12 +194,47 @@ export default function LibraryScreen() {
     loopAll();
   };
 
+  const handleOpenQueue = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setQueueOpen(true);
+  };
+
   const handleMeditationPress = (index: number) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     if (currentMeditationIndex === index && isPlaying) {
       stopPlayback();
     } else {
       playMeditation(index);
+    }
+  };
+
+  const handleOpenActions = (index: number) => {
+    Haptics.selectionAsync();
+    setActionsForIndex(index);
+  };
+
+  const isCategoryPlaying = (category: MeditationCategory) => {
+    const indices = categoryIndices(category);
+    return isPlaying && queuesMatch(currentQueue, indices);
+  };
+
+  const handlePlayCategory = (category: MeditationCategory) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    const active = isCategoryPlaying(category) && loopMode !== "queue";
+    if (active) {
+      stopPlayback();
+    } else {
+      playCategory(category);
+    }
+  };
+
+  const handleLoopCategory = (category: MeditationCategory) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    const active = isCategoryPlaying(category) && loopMode === "queue";
+    if (active) {
+      stopPlayback();
+    } else {
+      loopCategory(category);
     }
   };
 
@@ -227,6 +279,100 @@ export default function LibraryScreen() {
           >
             What do you need right now?
           </Text>
+        </View>
+
+        {/* Hero Now Playing card — always visible, with empty-state copy
+            when nothing is loaded. Owns global playback controls (prev,
+            play/pause, next, loop, queue access). */}
+        <NowPlayingCard onOpenQueue={handleOpenQueue} />
+
+        {/* Quick Actions row — Play All, Loop All, Queue. The visual
+            treatment is intentionally static so the row reads as three
+            clean primary actions; the underlying handlers decide whether
+            each toggles the queue on or off. */}
+        <View style={styles.quickActions}>
+          <Pressable
+            onPress={handlePlayAll}
+            style={({ pressed }) => [
+              styles.quickBtnPrimary,
+              {
+                backgroundColor: colors.gold,
+                borderColor: colors.gold,
+                opacity: pressed ? 0.85 : 1,
+              },
+            ]}
+          >
+            <Feather name="play" size={15} color={colors.deepNavy} />
+            <Text
+              style={[
+                styles.quickBtnPrimaryText,
+                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Play All
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={handleLoopAll}
+            style={({ pressed }) => [
+              styles.quickBtnSecondary,
+              {
+                backgroundColor: "rgba(255,255,255,0.04)",
+                borderColor: "rgba(212,175,55,0.30)",
+                opacity: pressed ? 0.85 : 1,
+              },
+            ]}
+          >
+            <Feather name="repeat" size={15} color={colors.gold} />
+            <Text
+              style={[
+                styles.quickBtnSecondaryText,
+                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Loop All
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={handleOpenQueue}
+            style={({ pressed }) => [
+              styles.quickBtnSecondary,
+              {
+                backgroundColor: "rgba(255,255,255,0.04)",
+                borderColor: "rgba(212,175,55,0.30)",
+                opacity: pressed ? 0.85 : 1,
+              },
+            ]}
+          >
+            <Feather name="list" size={15} color={colors.gold} />
+            <Text
+              style={[
+                styles.quickBtnSecondaryText,
+                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Queue
+            </Text>
+            {currentQueue.length > 0 ? (
+              <View
+                style={[styles.queueCount, { backgroundColor: colors.gold }]}
+              >
+                <Text
+                  style={[
+                    styles.queueCountText,
+                    {
+                      color: colors.deepNavy,
+                      fontFamily: "Inter_600SemiBold",
+                    },
+                  ]}
+                >
+                  {currentQueue.length}
+                </Text>
+              </View>
+            ) : null}
+          </Pressable>
         </View>
 
         {/* Owner-only "Generate all in my voice" affordance.
@@ -445,106 +591,143 @@ export default function LibraryScreen() {
           </Pressable>
         )}
 
-        {/* Now Playing card — sits above the global controls */}
-        <NowPlayingCard />
-
-        {/* Top-level actions — always visible per the premium-pass spec
-            ("keep exactly two top-level actions in their current row").
-            Labels and icons stay constant; only the underlying handlers
-            decide whether the action toggles the queue on or off. The
-            visual treatment is intentionally static so the row reads as
-            two clean primary actions rather than mode switches. */}
-        <View style={styles.globalControls}>
-          <Pressable
-            onPress={handlePlayAll}
-            style={({ pressed }) => [
-              styles.controlBtn,
-              {
-                backgroundColor: colors.gold,
-                borderColor: colors.gold,
-                opacity: pressed ? 0.85 : 1,
-              },
-            ]}
-          >
-            <Feather name="play" size={15} color={colors.deepNavy} />
-            <Text
-              style={[
-                styles.controlBtnText,
-                {
-                  color: colors.deepNavy,
-                  fontFamily: "Inter_600SemiBold",
-                },
-              ]}
-            >
-              Play All
-            </Text>
-          </Pressable>
-
-          <Pressable
-            onPress={handleLoopAll}
-            style={({ pressed }) => [
-              styles.controlBtn,
-              {
-                backgroundColor: "rgba(255,255,255,0.04)",
-                borderColor: "rgba(212,175,55,0.30)",
-                opacity: pressed ? 0.85 : 1,
-              },
-            ]}
-          >
-            <Feather name="repeat" size={15} color={colors.gold} />
-            <Text
-              style={[
-                styles.controlBtnText,
-                {
-                  color: colors.gold,
-                  fontFamily: "Inter_600SemiBold",
-                },
-              ]}
-            >
-              Loop All
-            </Text>
-          </Pressable>
-        </View>
-
-        {/* Category sections.
-            Per-category Play / Stop button has been removed from the
-            visible header per the premium-pass spec. The
-            `playCategory` / `loopCategory` helpers in MeditationContext
-            remain untouched and can be surfaced elsewhere later. */}
+        {/* Mood rows — Spotify-style category sections. Each row owns its
+            own per-mood Play/Loop actions; cards inside own per-track
+            actions via the "more" affordance. */}
         {CATEGORIES.map((category) => {
           const meta = CATEGORY_META[category];
           const indices = categoryIndices(category);
-          const meditationsInCategory = indices.map((i) => ({
-            index: i,
-            meditation: MEDITATIONS[i],
-          }));
+          const categoryActive = isCategoryPlaying(category);
+          const playMoodActive = categoryActive && loopMode !== "queue";
+          const loopMoodActive = categoryActive && loopMode === "queue";
+          const gradient = MOOD_GRADIENTS[category];
+
           return (
-            <View key={category} style={styles.categorySection}>
-              <View style={styles.categoryHeader}>
-                <Text
+            <View key={category} style={styles.moodRow}>
+              <View style={styles.moodHeader}>
+                <View
                   style={[
-                    styles.categoryName,
-                    { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                    styles.moodSwatch,
+                    { borderColor: "rgba(212,175,55,0.30)" },
                   ]}
                 >
-                  {category}
-                </Text>
-                <Text
-                  style={[
-                    styles.categorySubtitle,
+                  <LinearGradient
+                    colors={gradient}
+                    style={StyleSheet.absoluteFillObject}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                  />
+                  <Text
+                    style={[
+                      styles.moodSwatchInitial,
+                      {
+                        color: colors.cream,
+                        fontFamily: "Inter_600SemiBold",
+                      },
+                    ]}
+                  >
+                    {category.slice(0, 1)}
+                  </Text>
+                </View>
+                <View style={styles.moodHeaderText}>
+                  <Text
+                    style={[
+                      styles.moodTitle,
+                      {
+                        color: colors.cream,
+                        fontFamily: "Inter_600SemiBold",
+                      },
+                    ]}
+                  >
+                    {category}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.moodSubtitle,
+                      {
+                        color: colors.creamMuted,
+                        fontFamily: "Inter_400Regular",
+                      },
+                    ]}
+                  >
+                    {meta.subtitle}
+                  </Text>
+                </View>
+              </View>
+
+              {/* Inline per-mood actions */}
+              <View style={styles.moodActions}>
+                <Pressable
+                  onPress={() => handlePlayCategory(category)}
+                  style={({ pressed }) => [
+                    styles.moodActionBtn,
                     {
-                      color: colors.creamMuted,
-                      fontFamily: "Inter_400Regular",
+                      backgroundColor: playMoodActive
+                        ? colors.gold
+                        : "rgba(212,175,55,0.10)",
+                      borderColor: playMoodActive
+                        ? colors.gold
+                        : "rgba(212,175,55,0.32)",
+                      opacity: pressed ? 0.85 : 1,
                     },
                   ]}
                 >
-                  {meta.subtitle}
-                </Text>
+                  <Feather
+                    name={playMoodActive ? "pause" : "play"}
+                    size={12}
+                    color={playMoodActive ? colors.deepNavy : colors.gold}
+                  />
+                  <Text
+                    style={[
+                      styles.moodActionText,
+                      {
+                        color: playMoodActive ? colors.deepNavy : colors.gold,
+                        fontFamily: "Inter_600SemiBold",
+                      },
+                    ]}
+                  >
+                    Play mood
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => handleLoopCategory(category)}
+                  style={({ pressed }) => [
+                    styles.moodActionBtn,
+                    {
+                      backgroundColor: loopMoodActive
+                        ? "rgba(212,175,55,0.20)"
+                        : "rgba(255,255,255,0.04)",
+                      borderColor: loopMoodActive
+                        ? "rgba(212,175,55,0.55)"
+                        : colors.border,
+                      opacity: pressed ? 0.85 : 1,
+                    },
+                  ]}
+                >
+                  <Feather
+                    name="repeat"
+                    size={12}
+                    color={loopMoodActive ? colors.gold : colors.creamMuted}
+                  />
+                  <Text
+                    style={[
+                      styles.moodActionText,
+                      {
+                        color: loopMoodActive ? colors.gold : colors.creamMuted,
+                        fontFamily: "Inter_600SemiBold",
+                      },
+                    ]}
+                  >
+                    Loop mood
+                  </Text>
+                </Pressable>
               </View>
 
-              {/* Meditations */}
+              {/* Meditation cards */}
               <View style={styles.cards}>
-                {meditationsInCategory.map(({ index, meditation }) => {
+                {indices.map((index) => {
+                  const meditation = MEDITATIONS[index];
                   const isActive =
                     currentMeditationIndex === index && isPlaying;
                   const voice = voiceForMeditation(meditation.id);
@@ -629,26 +812,45 @@ export default function LibraryScreen() {
                           </View>
                         </View>
 
-                        {/* Single play / pause action */}
-                        <View
-                          style={[
-                            styles.cardPlayIcon,
-                            {
-                              backgroundColor: isActive
-                                ? colors.gold
-                                : "rgba(212,175,55,0.10)",
-                              borderColor: isActive
-                                ? colors.gold
-                                : "rgba(212,175,55,0.30)",
-                            },
+                        {/* Active indicator (no duplicated play control —
+                            hero owns the global play action). */}
+                        {isActive ? (
+                          <View
+                            style={[
+                              styles.activeIndicator,
+                              {
+                                backgroundColor: colors.gold,
+                              },
+                            ]}
+                          >
+                            <Feather
+                              name="volume-2"
+                              size={14}
+                              color={colors.deepNavy}
+                            />
+                          </View>
+                        ) : null}
+
+                        {/* "More" affordance — opens the per-track menu */}
+                        <Pressable
+                          onPress={(e) => {
+                            // Stop propagation so tapping the more button
+                            // doesn't also fire the card's play action.
+                            e.stopPropagation();
+                            handleOpenActions(index);
+                          }}
+                          hitSlop={10}
+                          style={({ pressed }) => [
+                            styles.moreBtn,
+                            { opacity: pressed ? 0.5 : 1 },
                           ]}
                         >
                           <Feather
-                            name={isActive ? "pause" : "play"}
-                            size={16}
-                            color={isActive ? colors.deepNavy : colors.gold}
+                            name="more-horizontal"
+                            size={20}
+                            color={colors.creamMuted}
                           />
-                        </View>
+                        </Pressable>
                       </View>
                     </Pressable>
                   );
@@ -657,7 +859,85 @@ export default function LibraryScreen() {
             </View>
           );
         })}
+
+        {/* My Playlists — placeholder section reserving the space. */}
+        <View
+          style={[
+            styles.playlistsCard,
+            {
+              backgroundColor: "rgba(255,255,255,0.025)",
+              borderColor: "rgba(212,175,55,0.20)",
+            },
+          ]}
+        >
+          <View style={styles.playlistsHeader}>
+            <View
+              style={[
+                styles.playlistsIcon,
+                {
+                  backgroundColor: "rgba(212,175,55,0.12)",
+                  borderColor: "rgba(212,175,55,0.30)",
+                },
+              ]}
+            >
+              <Feather name="bookmark" size={16} color={colors.gold} />
+            </View>
+            <View style={styles.playlistsText}>
+              <Text
+                style={[
+                  styles.playlistsTitle,
+                  { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                My Playlists
+              </Text>
+              <Text
+                style={[
+                  styles.playlistsSubtitle,
+                  {
+                    color: colors.creamMuted,
+                    fontFamily: "Inter_400Regular",
+                  },
+                ]}
+              >
+                Create your own meditation sequence
+              </Text>
+            </View>
+          </View>
+          <View
+            style={[
+              styles.playlistsBtn,
+              {
+                backgroundColor: "rgba(255,255,255,0.04)",
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <Feather name="clock" size={13} color={colors.creamMuted} />
+            <Text
+              style={[
+                styles.playlistsBtnText,
+                {
+                  color: colors.creamMuted,
+                  fontFamily: "Inter_600SemiBold",
+                },
+              ]}
+            >
+              Coming soon
+            </Text>
+          </View>
+        </View>
       </ScrollView>
+
+      {/* Bottom-sheet style queue panel */}
+      <QueuePanel visible={queueOpen} onClose={() => setQueueOpen(false)} />
+
+      {/* Per-track actions menu */}
+      <MeditationActionsMenu
+        visible={actionsForIndex !== null}
+        meditationIndex={actionsForIndex}
+        onClose={() => setActionsForIndex(null)}
+      />
     </View>
   );
 }
@@ -705,7 +985,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     borderRadius: 16,
     borderWidth: 1,
-    marginBottom: 20,
+    marginBottom: 24,
   },
   upgradeIcon: {
     width: 38,
@@ -784,41 +1064,110 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 16,
   },
-  globalControls: {
+  quickActions: {
     flexDirection: "row",
-    gap: 12,
-    marginBottom: 32,
+    gap: 10,
+    marginBottom: 28,
   },
-  controlBtn: {
-    flex: 1,
+  quickBtnPrimary: {
+    flex: 1.2,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    paddingVertical: 14,
-    borderRadius: 16,
+    paddingVertical: 13,
+    borderRadius: 14,
     borderWidth: 1,
   },
-  controlBtnText: {
-    fontSize: 14,
-  },
-  categorySection: {
-    marginBottom: 56,
-  },
-  categoryHeader: {
-    marginTop: 12,
-    marginBottom: 6,
-    gap: 3,
-  },
-  categoryName: {
-    fontSize: 17,
-  },
-  categorySubtitle: {
-    fontSize: 12,
+  quickBtnPrimaryText: {
+    fontSize: 13,
     letterSpacing: 0.2,
   },
-  cards: {
+  quickBtnSecondary: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 13,
+    paddingHorizontal: 8,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  quickBtnSecondaryText: {
+    fontSize: 13,
+    letterSpacing: 0.2,
+  },
+  queueCount: {
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 5,
+    alignItems: "center",
+    justifyContent: "center",
+    marginLeft: 2,
+  },
+  queueCountText: {
+    fontSize: 10,
+    lineHeight: 12,
+  },
+  moodRow: {
+    marginBottom: 36,
+  },
+  moodHeader: {
+    flexDirection: "row",
+    alignItems: "center",
     gap: 12,
+    marginBottom: 10,
+  },
+  moodSwatch: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    borderWidth: 1,
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  moodSwatchInitial: {
+    fontSize: 20,
+    lineHeight: 24,
+    opacity: 0.9,
+  },
+  moodHeaderText: {
+    flex: 1,
+    gap: 2,
+  },
+  moodTitle: {
+    fontSize: 17,
+    lineHeight: 21,
+  },
+  moodSubtitle: {
+    fontSize: 12,
+    letterSpacing: 0.2,
+    lineHeight: 16,
+  },
+  moodActions: {
+    flexDirection: "row",
+    gap: 8,
+    marginBottom: 12,
+  },
+  moodActionBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  moodActionText: {
+    fontSize: 11,
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
+  },
+  cards: {
+    gap: 10,
   },
   card: {
     borderRadius: 16,
@@ -826,9 +1175,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 12,
     overflow: "hidden",
-    // Soft, premium elevation — barely there but lifts the card off the
-    // navy background. Combined with a faint light edge (borderColor on
-    // each card instance) this reads as a calm, intentional surface.
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.36,
@@ -879,12 +1225,66 @@ const styles = StyleSheet.create({
     letterSpacing: 0.4,
     textTransform: "uppercase",
   },
-  cardPlayIcon: {
+  activeIndicator: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  moreBtn: {
+    width: 32,
+    height: 32,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  playlistsCard: {
+    borderRadius: 18,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    gap: 14,
+    marginTop: 8,
+    marginBottom: 8,
+  },
+  playlistsHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  playlistsIcon: {
     width: 40,
     height: 40,
-    borderRadius: 20,
+    borderRadius: 12,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
+  },
+  playlistsText: {
+    flex: 1,
+    gap: 3,
+  },
+  playlistsTitle: {
+    fontSize: 16,
+    lineHeight: 21,
+  },
+  playlistsSubtitle: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  playlistsBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  playlistsBtnText: {
+    fontSize: 12,
+    letterSpacing: 1.2,
+    textTransform: "uppercase",
   },
 });

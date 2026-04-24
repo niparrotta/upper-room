@@ -4,22 +4,30 @@ import { LinearGradient } from "expo-linear-gradient";
 import React, { useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { useMeditation } from "@/context/MeditationContext";
+import { MeditationCategory, useMeditation } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
 
+const CATEGORY_GRADIENTS: Record<MeditationCategory, [string, string]> = {
+  Peace: ["rgba(82, 117, 168, 0.65)", "rgba(28, 42, 78, 0.95)"],
+  Anxiety: ["rgba(108, 152, 168, 0.65)", "rgba(34, 56, 76, 0.95)"],
+  Grief: ["rgba(122, 102, 168, 0.65)", "rgba(38, 32, 68, 0.95)"],
+  Confidence: ["rgba(201, 169, 110, 0.55)", "rgba(98, 76, 42, 0.95)"],
+};
+
+type Props = {
+  onOpenQueue?: () => void;
+};
+
 /**
- * NowPlayingCard
- * ──────────────
- * Compact, premium "now playing" surface that lives at the top of the
- * Library tab. Read-only view over `useMeditation` — buttons only call
- * existing playback helpers, no audio is generated here, no second
- * audio instance is created.
+ * NowPlayingCard (hero variant)
+ * ─────────────────────────────
+ * Spotify-style hero card that anchors the Library. Reads from
+ * `useMeditation` and only calls existing playback helpers — no
+ * additional audio is created here.
  *
- * When no track is loaded, the same slot renders a soft placeholder
- * card with the copy "Choose a meditation to begin" so the layout
- * never collapses.
+ * Empty state: a calm placeholder with "Choose a meditation to begin".
  */
-export function NowPlayingCard() {
+export function NowPlayingCard({ onOpenQueue }: Props) {
   const colors = useColors();
   const {
     currentTrack,
@@ -34,6 +42,8 @@ export function NowPlayingCard() {
     currentQueue,
     playbackPositionMs,
     playbackDurationMs,
+    nextTrack_action,
+    previousTrack,
   } = useMeditation();
 
   const progress = useMemo(() => {
@@ -43,21 +53,21 @@ export function NowPlayingCard() {
     return Math.max(0, Math.min(1, ratio));
   }, [playbackPositionMs, playbackDurationMs]);
 
-  // Placeholder: no track selected yet.
+  // ─── Empty state ────────────────────────────────────────────────────────
   if (!currentTrack || currentMeditationIndex < 0) {
     return (
       <View
         style={[
-          styles.placeholderCard,
+          styles.heroCard,
           {
-            backgroundColor: "rgba(255,255,255,0.025)",
-            borderColor: "rgba(212,175,55,0.18)",
+            backgroundColor: "rgba(255,255,255,0.03)",
+            borderColor: "rgba(212,175,55,0.20)",
           },
         ]}
       >
         <View
           style={[
-            styles.placeholderIcon,
+            styles.artwork,
             {
               backgroundColor: "rgba(255,255,255,0.04)",
               borderColor: "rgba(212,175,55,0.22)",
@@ -65,48 +75,48 @@ export function NowPlayingCard() {
           ]}
         >
           <LinearGradient
-            colors={["rgba(30,42,64,0.55)", "rgba(10,14,26,0.55)"]}
+            colors={["rgba(30,42,64,0.9)", "rgba(10,14,26,0.9)"]}
             style={StyleSheet.absoluteFillObject}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
           />
+          <Feather name="headphones" size={36} color={colors.gold} />
         </View>
-        <View style={styles.placeholderText}>
-          <Text
-            style={[
-              styles.placeholderEyebrow,
-              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            NOW PLAYING
-          </Text>
-          <Text
-            numberOfLines={1}
-            style={[
-              styles.placeholderTitle,
-              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            Press play to begin
-          </Text>
-          <Text
-            style={[
-              styles.placeholderHint,
-              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            Choose a meditation below to start
-          </Text>
-        </View>
+
+        <Text
+          style={[
+            styles.eyebrow,
+            { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+          ]}
+        >
+          NOW PLAYING
+        </Text>
+        <Text
+          style={[
+            styles.placeholderTitle,
+            { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+          ]}
+        >
+          Choose a meditation to begin
+        </Text>
+        <Text
+          style={[
+            styles.placeholderHint,
+            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+          ]}
+        >
+          Pick from a mood below or tap Play All
+        </Text>
       </View>
     );
   }
 
+  // ─── Active state ───────────────────────────────────────────────────────
   const queuePos = currentQueue.indexOf(currentMeditationIndex);
-  const positionLabel =
+  const queueLabel =
     currentQueue.length > 1 && queuePos >= 0
-      ? `${currentTrack.category} · ${queuePos + 1} of ${currentQueue.length}`
-      : currentTrack.category;
+      ? `${queuePos + 1} of ${currentQueue.length}`
+      : null;
 
   const handlePlayPause = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -115,22 +125,46 @@ export function NowPlayingCard() {
     } else if (isPlaying && isPaused) {
       resume();
     } else if (currentMeditationIndex >= 0) {
-      // Re-arm playback for the same track using the existing helper —
-      // this never triggers ElevenLabs generation; it only resolves
-      // already-cached audio (custom or bundled default).
       playMeditation(currentMeditationIndex);
     }
   };
 
+  const handlePrev = () => {
+    Haptics.selectionAsync();
+    previousTrack();
+  };
+
+  const handleNext = () => {
+    Haptics.selectionAsync();
+    nextTrack_action();
+  };
+
+  const handleLoop = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    toggleLoopMode();
+  };
+
+  const handleQueue = () => {
+    if (!onOpenQueue) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    onOpenQueue();
+  };
+
   const loopActive = loopMode !== "off";
   const loopOne = loopMode === "one";
-
   const showingPaused = isPlaying && isPaused;
+
+  const hasPrev = queuePos > 0 || loopMode === "queue";
+  const hasNext =
+    (queuePos >= 0 && queuePos < currentQueue.length - 1) ||
+    loopMode === "queue";
+
+  const gradient = CATEGORY_GRADIENTS[currentTrack.category];
 
   return (
     <View
       style={[
-        styles.card,
+        styles.heroCard,
         {
           backgroundColor: "rgba(212,175,55,0.10)",
           borderColor: "rgba(212,175,55,0.40)",
@@ -138,14 +172,39 @@ export function NowPlayingCard() {
       ]}
     >
       <LinearGradient
-        colors={["rgba(212,175,55,0.14)", "rgba(212,175,55,0.02)"]}
+        colors={["rgba(212,175,55,0.16)", "rgba(212,175,55,0.02)"]}
         style={StyleSheet.absoluteFillObject}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
       />
 
-      {/* Top row: status label + category meta */}
-      <View style={styles.topRow}>
+      {/* Artwork placeholder — gradient block with category initial */}
+      <View
+        style={[
+          styles.artwork,
+          {
+            borderColor: "rgba(212,175,55,0.32)",
+          },
+        ]}
+      >
+        <LinearGradient
+          colors={gradient}
+          style={StyleSheet.absoluteFillObject}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+        />
+        <Text
+          style={[
+            styles.artworkInitial,
+            { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+          ]}
+        >
+          {currentTrack.category.slice(0, 1)}
+        </Text>
+      </View>
+
+      {/* Status row */}
+      <View style={styles.statusRow}>
         <View style={styles.labelGroup}>
           <View
             style={[
@@ -158,52 +217,65 @@ export function NowPlayingCard() {
           />
           <Text
             style={[
-              styles.label,
+              styles.eyebrow,
               { color: colors.gold, fontFamily: "Inter_600SemiBold" },
             ]}
           >
-            {showingPaused ? "Paused" : "Now Playing"}
+            {showingPaused ? "PAUSED" : "NOW PLAYING"}
           </Text>
         </View>
-        <Text
-          numberOfLines={1}
+        {queueLabel ? (
+          <Text
+            style={[
+              styles.queueLabel,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            {queueLabel}
+          </Text>
+        ) : null}
+      </View>
+
+      {/* Title + scripture */}
+      <Text
+        numberOfLines={2}
+        style={[
+          styles.title,
+          { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+        ]}
+      >
+        {currentTrack.title}
+      </Text>
+      <Text
+        numberOfLines={1}
+        style={[
+          styles.scripture,
+          { color: colors.gold, fontFamily: "Inter_400Regular" },
+        ]}
+      >
+        {currentTrack.scripture}
+      </Text>
+
+      {/* Category chip */}
+      <View style={styles.chipRow}>
+        <View
           style={[
-            styles.metaLabel,
-            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            styles.categoryChip,
+            { backgroundColor: "rgba(212,175,55,0.16)" },
           ]}
         >
-          {positionLabel}
-        </Text>
-      </View>
-
-      {/* Track text */}
-      <View style={styles.trackRow}>
-        <View style={styles.trackText}>
-          {/* Track title */}
           <Text
-            numberOfLines={2}
             style={[
-              styles.title,
-              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+              styles.categoryChipText,
+              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
             ]}
           >
-            {currentTrack.title}
-          </Text>
-
-          {/* Scripture */}
-          <Text
-            numberOfLines={1}
-            style={[
-              styles.scripture,
-              { color: colors.gold, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            {currentTrack.scripture}
+            {currentTrack.category}
           </Text>
         </View>
       </View>
 
-      {/* Progress bar (display only) */}
+      {/* Progress */}
       <View style={styles.progressWrap}>
         <View
           style={[
@@ -223,17 +295,53 @@ export function NowPlayingCard() {
         </View>
       </View>
 
-      {/* Controls — loop indicator + play/pause only.
-          Prev / Next and the "Next: …" hint were intentionally removed
-          for a calmer, more premium look. The underlying helpers
-          (previousTrack, nextTrack_action) remain in MeditationContext
-          for other surfaces. */}
+      {/* Controls — prev | play/pause | next | loop | queue */}
       <View style={styles.controls}>
         <Pressable
-          onPress={() => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            toggleLoopMode();
-          }}
+          onPress={handlePrev}
+          disabled={!hasPrev}
+          hitSlop={8}
+          style={({ pressed }) => [
+            styles.iconBtnSmall,
+            {
+              opacity: !hasPrev ? 0.3 : pressed ? 0.7 : 1,
+            },
+          ]}
+        >
+          <Feather name="skip-back" size={20} color={colors.cream} />
+        </Pressable>
+
+        <Pressable
+          onPress={handlePlayPause}
+          hitSlop={8}
+          style={({ pressed }) => [
+            styles.playBtn,
+            { backgroundColor: colors.gold, opacity: pressed ? 0.85 : 1 },
+          ]}
+        >
+          <Feather
+            name={isPlaying && !isPaused ? "pause" : "play"}
+            size={24}
+            color={colors.deepNavy}
+          />
+        </Pressable>
+
+        <Pressable
+          onPress={handleNext}
+          disabled={!hasNext}
+          hitSlop={8}
+          style={({ pressed }) => [
+            styles.iconBtnSmall,
+            {
+              opacity: !hasNext ? 0.3 : pressed ? 0.7 : 1,
+            },
+          ]}
+        >
+          <Feather name="skip-forward" size={20} color={colors.cream} />
+        </Pressable>
+
+        <Pressable
+          onPress={handleLoop}
           hitSlop={8}
           style={({ pressed }) => [
             styles.iconBtn,
@@ -254,9 +362,7 @@ export function NowPlayingCard() {
             color={loopActive ? colors.gold : colors.creamMuted}
           />
           {loopOne && (
-            <View
-              style={[styles.loopBadge, { backgroundColor: colors.gold }]}
-            >
+            <View style={[styles.loopBadge, { backgroundColor: colors.gold }]}>
               <Text
                 style={[
                   styles.loopBadgeText,
@@ -269,85 +375,65 @@ export function NowPlayingCard() {
           )}
         </Pressable>
 
-        <Pressable
-          onPress={handlePlayPause}
-          hitSlop={8}
-          style={({ pressed }) => [
-            styles.playBtn,
-            { backgroundColor: colors.gold, opacity: pressed ? 0.85 : 1 },
-          ]}
-        >
-          <Feather
-            name={isPlaying && !isPaused ? "pause" : "play"}
-            size={22}
-            color={colors.deepNavy}
-          />
-        </Pressable>
+        {onOpenQueue ? (
+          <Pressable
+            onPress={handleQueue}
+            hitSlop={8}
+            style={({ pressed }) => [
+              styles.iconBtn,
+              {
+                backgroundColor: "rgba(255,255,255,0.04)",
+                borderColor: colors.border,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <Feather name="list" size={16} color={colors.creamMuted} />
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    borderRadius: 20,
+  heroCard: {
+    borderRadius: 22,
     borderWidth: 1,
     paddingHorizontal: 18,
-    paddingTop: 16,
-    paddingBottom: 16,
+    paddingTop: 18,
+    paddingBottom: 18,
     marginBottom: 24,
     overflow: "hidden",
-  },
-  placeholderCard: {
-    flexDirection: "column",
     alignItems: "center",
-    justifyContent: "center",
-    gap: 16,
-    borderRadius: 20,
-    borderWidth: 1,
-    paddingHorizontal: 24,
-    paddingVertical: 44,
-    marginBottom: 24,
-    minHeight: 168,
   },
-  placeholderIcon: {
-    width: 56,
-    height: 56,
-    borderRadius: 16,
+  artwork: {
+    width: 132,
+    height: 132,
+    borderRadius: 18,
     borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
     overflow: "hidden",
-  },
-  placeholderText: {
     alignItems: "center",
-    gap: 8,
+    justifyContent: "center",
+    marginBottom: 18,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.4,
+    shadowRadius: 12,
+    elevation: 6,
   },
-  placeholderEyebrow: {
-    fontSize: 10,
-    letterSpacing: 1.6,
-    textTransform: "uppercase",
-    textAlign: "center",
+  artworkInitial: {
+    fontSize: 56,
+    lineHeight: 64,
+    letterSpacing: -1,
+    opacity: 0.85,
   },
-  placeholderTitle: {
-    fontSize: 19,
-    lineHeight: 25,
-    textAlign: "center",
-    letterSpacing: -0.1,
-  },
-  placeholderHint: {
-    fontSize: 12,
-    lineHeight: 17,
-    letterSpacing: 0.2,
-    textAlign: "center",
-    marginTop: 2,
-  },
-  topRow: {
+  statusRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 12,
-    marginBottom: 10,
+    width: "100%",
+    marginBottom: 8,
   },
   labelGroup: {
     flexDirection: "row",
@@ -359,38 +445,62 @@ const styles = StyleSheet.create({
     height: 7,
     borderRadius: 4,
   },
-  label: {
+  eyebrow: {
     fontSize: 10,
-    letterSpacing: 1.4,
+    letterSpacing: 1.6,
     textTransform: "uppercase",
   },
-  metaLabel: {
+  queueLabel: {
     fontSize: 11,
     letterSpacing: 0.4,
-    flexShrink: 1,
-    textAlign: "right",
-  },
-  trackRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    marginBottom: 14,
-  },
-  trackText: {
-    flex: 1,
-    minWidth: 0,
   },
   title: {
-    fontSize: 19,
-    lineHeight: 25,
+    fontSize: 21,
+    lineHeight: 27,
+    letterSpacing: -0.2,
+    textAlign: "left",
+    width: "100%",
     marginBottom: 4,
   },
   scripture: {
     fontSize: 12,
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
+    textAlign: "left",
+    width: "100%",
+  },
+  chipRow: {
+    width: "100%",
+    flexDirection: "row",
+    marginTop: 10,
+    marginBottom: 14,
+  },
+  categoryChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  categoryChipText: {
+    fontSize: 10,
+    letterSpacing: 1,
+    textTransform: "uppercase",
+  },
+  placeholderTitle: {
+    fontSize: 18,
+    lineHeight: 24,
+    textAlign: "center",
+    letterSpacing: -0.1,
+    marginTop: 4,
+  },
+  placeholderHint: {
+    fontSize: 12,
+    lineHeight: 17,
+    letterSpacing: 0.2,
+    textAlign: "center",
+    marginTop: 6,
   },
   progressWrap: {
-    marginBottom: 14,
+    width: "100%",
+    marginBottom: 16,
   },
   progressTrack: {
     height: 3,
@@ -405,7 +515,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 12,
+    width: "100%",
+    gap: 8,
   },
   iconBtn: {
     width: 42,
@@ -416,17 +527,24 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     overflow: "hidden",
   },
+  iconBtnSmall: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   playBtn: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
     alignItems: "center",
     justifyContent: "center",
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.18,
-    shadowRadius: 6,
-    elevation: 4,
+    shadowOpacity: 0.22,
+    shadowRadius: 8,
+    elevation: 5,
   },
   loopBadge: {
     position: "absolute",
