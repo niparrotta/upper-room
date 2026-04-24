@@ -135,6 +135,7 @@ export const MEDITATIONS: Meditation[] = [
     scripture: "Psalm 46:10",
     text: "I am still because I know God is with me. I am anxious for nothing. My Father provides everything I need. I lack nothing. And my heart rests in peace. I am still. I know God is with me.",
     category: "Peace",
+    artwork: require("@/assets/images/peace.jpg"),
   }),
   buildMeditation({
     id: "perfect-love",
