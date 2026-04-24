@@ -16,10 +16,6 @@ function NativeTabLayout() {
         <Icon sf={{ default: "books.vertical", selected: "books.vertical.fill" }} />
         <Label>Library</Label>
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="voice">
-        <Icon sf={{ default: "mic", selected: "mic.fill" }} />
-        <Label>Voice</Label>
-      </NativeTabs.Trigger>
       <NativeTabs.Trigger name="about">
         <Icon sf={{ default: "book", selected: "book.fill" }} />
         <Label>About</Label>
@@ -79,18 +75,6 @@ function ClassicTabLayout() {
               <SymbolView name="books.vertical" tintColor={color} size={22} />
             ) : (
               <Feather name="book-open" size={22} color={color} />
-            ),
-        }}
-      />
-      <Tabs.Screen
-        name="voice"
-        options={{
-          title: "Voice",
-          tabBarIcon: ({ color }) =>
-            isIOS ? (
-              <SymbolView name="mic" tintColor={color} size={22} />
-            ) : (
-              <Feather name="mic" size={22} color={color} />
             ),
         }}
       />
