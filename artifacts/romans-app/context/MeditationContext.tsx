@@ -143,9 +143,9 @@ function buildMeditation(
 export const MEDITATIONS: Meditation[] = [
   buildMeditation({
     id: "peace",
-    title: "Peace Guards My Mind",
+    title: "Peace Guards My Heart",
     scripture: "Psalm 46:10",
-    text: "I am still because God is with me. I am anxious for nothing. My Father provides everything I need. I lack nothing. and my mind rests in peace.",
+    text: "I am still because I know God is with me. I am anxious for nothing. My Father provides everything I need. I lack nothing. And my heart rests in peace. I am still because I know God is with me.",
     category: "Peace",
     defaultAudioUrl: `${BASE_URL}/api/meditations/peace/audio/female`,
   }),
