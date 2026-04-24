@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import * as FS from "expo-file-system/legacy";
 import { useRouter } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -254,7 +255,6 @@ async function readRecordingAsBase64(uri: string): Promise<string> {
       reader.readAsDataURL(blob);
     });
   }
-  const FS = await import("expo-file-system/legacy");
   return FS.readAsStringAsync(uri, { encoding: "base64" });
 }
 
