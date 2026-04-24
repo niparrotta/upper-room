@@ -2,6 +2,7 @@ import { Feather } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React from "react";
 import {
+  InteractionManager,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -42,8 +43,18 @@ export default function UpgradePickMeditationScreen() {
     if (!lockedMeditation) return;
     const idx = MEDITATIONS.findIndex((m) => m.id === lockedMeditation.id);
     if (idx < 0) return;
+    // Smooth hand-off back to the Library tab — same pattern as the
+    // voice-generation success screen:
+    //   1. Switch the underlying tab to Library FIRST so it's the tab
+    //      revealed when the modal slides away.
+    //   2. Dismiss the upgrade modal stack.
+    //   3. Defer playback until after the dismissal animation settles
+    //      so audio doesn't begin while the modal is still visible.
+    router.navigate("/(tabs)");
     router.dismissAll();
-    playMeditation(idx);
+    InteractionManager.runAfterInteractions(() => {
+      playMeditation(idx);
+    });
   };
 
   if (isLocked && lockedMeditation) {

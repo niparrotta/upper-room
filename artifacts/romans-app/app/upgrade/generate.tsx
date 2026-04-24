@@ -3,6 +3,7 @@ import { useRouter } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  InteractionManager,
   Platform,
   Pressable,
   ScrollView,
@@ -88,14 +89,24 @@ export default function UpgradeGenerateScreen() {
   };
 
   const handleDone = () => {
-    // Dismiss back to the Library tab first so the queue starts playing
-    // with the Library visible. playAll() reads chosen meditation id and
-    // custom voice id from the meditation context refs (which were just
-    // set by the generation step) so it must run before reset() clears
-    // the upgrade context state.
+    // Smooth hand-off back to the Library tab:
+    //   1. Switch the underlying tab to Library FIRST so it's the tab
+    //      revealed when the modal slides away — regardless of which
+    //      tab the user was on when they entered the upgrade flow.
+    //   2. Dismiss the upgrade modal stack.
+    //   3. Clear upgrade context state. playAll() reads the chosen
+    //      meditation id and custom voice id from MeditationContext
+    //      refs (set during the generation step), not from upgrade
+    //      context, so reset() is safe to run before playback starts.
+    //   4. Defer playAll() until after the modal dismissal animation
+    //      and any pending interactions settle, so audio doesn't begin
+    //      while the modal is still visibly animating away.
+    router.navigate("/(tabs)");
     router.dismissAll();
-    playAll();
     reset();
+    InteractionManager.runAfterInteractions(() => {
+      playAll();
+    });
   };
 
   return (
