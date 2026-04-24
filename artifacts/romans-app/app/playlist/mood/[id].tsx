@@ -18,6 +18,7 @@ import { AddToPlaylistSheet } from "@/components/AddToPlaylistSheet";
 import { MeditationActionsMenu } from "@/components/MeditationActionsMenu";
 import { MeditationRow } from "@/components/MeditationRow";
 import { MINI_PLAYER_HEIGHT, MiniPlayer } from "@/components/MiniPlayer";
+import { MOOD_GRADIENTS } from "@/constants/moods";
 import {
   CATEGORY_LABEL,
   CATEGORY_META,
@@ -34,13 +35,6 @@ const VALID_MOODS: MeditationCategory[] = [
   "Grief",
   "Confidence",
 ];
-
-const MOOD_GRADIENTS: Record<MeditationCategory, [string, string]> = {
-  Peace: ["rgba(82, 117, 168, 0.55)", "rgba(28, 42, 78, 0.85)"],
-  Anxiety: ["rgba(108, 152, 168, 0.55)", "rgba(34, 56, 76, 0.85)"],
-  Grief: ["rgba(122, 102, 168, 0.55)", "rgba(38, 32, 68, 0.85)"],
-  Confidence: ["rgba(201, 169, 110, 0.50)", "rgba(98, 76, 42, 0.85)"],
-};
 
 export default function MoodPlaylistScreen() {
   const colors = useColors();

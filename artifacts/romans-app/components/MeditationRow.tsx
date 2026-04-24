@@ -1,11 +1,21 @@
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
-import React from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
-
+import { LinearGradient } from "expo-linear-gradient";
+import React, { useEffect, useRef } from "react";
 import {
-  CATEGORY_LABEL,
+  Animated,
+  Easing,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+
+import { MOOD_TILE_GRADIENTS } from "@/constants/moods";
+import {
   Meditation,
+  MeditationCategory,
   useMeditation,
 } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
@@ -31,7 +41,12 @@ type ReorderProps = {
 
 type Props = {
   meditation: Meditation;
-  /** Show the mood category badge inline (default: true). */
+  /**
+   * Kept for API compatibility — the mood badge is no longer rendered
+   * inline on the card (the artwork tile now carries mood identity), but
+   * callers continue to pass this prop and we honor the signature so the
+   * API doesn't shift under them.
+   */
   showMoodBadge?: boolean;
   /** Open the Add-to-Playlist sheet for this meditation. */
   onAddToPlaylist?: (meditationId: string) => void;
@@ -50,18 +65,84 @@ type Props = {
   onRemove?: (meditationId: string) => void;
 };
 
+// Subtle Feather symbol layered on top of each mood gradient tile.
+const MOOD_TILE_ICON: Record<
+  MeditationCategory,
+  React.ComponentProps<typeof Feather>["name"]
+> = {
+  Peace: "feather",
+  Anxiety: "wind",
+  Grief: "heart",
+  Confidence: "sun",
+};
+
+// Three-bar equalizer used as the "now playing" indicator next to an
+// active row's title. Stops cleanly on unmount.
+function NowPlayingBars({ color }: { color: string }) {
+  const a = useRef(new Animated.Value(0.45)).current;
+  const b = useRef(new Animated.Value(0.95)).current;
+  const c = useRef(new Animated.Value(0.65)).current;
+
+  useEffect(() => {
+    const make = (val: Animated.Value, dur: number, delay: number) =>
+      Animated.loop(
+        Animated.sequence([
+          Animated.timing(val, {
+            toValue: 1,
+            duration: dur,
+            delay,
+            useNativeDriver: false,
+            easing: Easing.inOut(Easing.ease),
+          }),
+          Animated.timing(val, {
+            toValue: 0.3,
+            duration: dur,
+            useNativeDriver: false,
+            easing: Easing.inOut(Easing.ease),
+          }),
+        ]),
+      );
+    const anims = [make(a, 420, 0), make(b, 540, 120), make(c, 380, 60)];
+    anims.forEach((x) => x.start());
+    return () => anims.forEach((x) => x.stop());
+  }, [a, b, c]);
+
+  const bar = (val: Animated.Value, key: string) => (
+    <Animated.View
+      key={key}
+      style={{
+        width: 2.5,
+        marginHorizontal: 1,
+        backgroundColor: color,
+        borderRadius: 1,
+        height: val.interpolate({ inputRange: [0, 1], outputRange: [3, 12] }),
+      }}
+    />
+  );
+
+  return (
+    <View style={styles.nowPlayingBars}>
+      {bar(a, "a")}
+      {bar(b, "b")}
+      {bar(c, "c")}
+    </View>
+  );
+}
+
 /**
- * MeditationRow
- * ─────────────
- * Compact, audio-first list row used in the All Meditations list, the
- * mood playlist screen, and inside user playlists. Shows Title +
- * Scripture + Emotion tag only — no body preview. The whole row is a
- * single press surface that toggles play/pause for the track; the Add
- * and More buttons stop the propagation so they keep their own action.
+ * MeditationRow — premium audio-track card used in the Library and
+ * playlist screens. The whole card is one tappable surface that toggles
+ * play/pause; the right-edge play icon is a visual primary-action
+ * affordance. Secondary controls (Add, drag handle, reorder, remove,
+ * more) sit quietly to the left and keep their own actions via nested
+ * Pressables.
  */
 export function MeditationRow({
   meditation,
-  showMoodBadge = true,
+  // showMoodBadge is intentionally accepted but unused — kept for caller
+  // API stability now that mood identity is carried by the artwork tile.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  showMoodBadge: _showMoodBadge = true,
   onAddToPlaylist,
   onMore,
   reorder,
@@ -75,7 +156,6 @@ export function MeditationRow({
     playMeditation,
     pause,
     resume,
-    voiceForMeditation,
     meditations,
   } = useMeditation();
 
@@ -83,7 +163,6 @@ export function MeditationRow({
   const isActive =
     myIndex >= 0 && currentMeditationIndex === myIndex && isPlaying;
   const showingPaused = isActive && isPaused;
-  const voice = voiceForMeditation(meditation.id);
 
   const handlePlay = () => {
     if (myIndex < 0) return;
@@ -177,51 +256,55 @@ export function MeditationRow({
         styles.row,
         {
           backgroundColor: isActive
-            ? "rgba(212,175,55,0.10)"
+            ? "rgba(212,175,55,0.09)"
             : colors.card,
           borderColor: isActive
-            ? "rgba(212,175,55,0.55)"
-            : "rgba(255,255,255,0.14)",
-          opacity: isBeingDragged ? 0.4 : pressed ? 0.92 : 1,
+            ? "rgba(212,175,55,0.50)"
+            : "rgba(255,255,255,0.10)",
+          opacity: isBeingDragged ? 0.4 : pressed ? 0.94 : 1,
         },
+        isActive && styles.rowActiveGlow,
       ]}
     >
-      {/* Left: circular play / pause indicator. The whole row is the
-          press target, so this is a visual badge only — no nested
-          button needed. */}
-      <View
-        style={[
-          styles.playBtn,
-          {
-            backgroundColor: isActive
-              ? colors.gold
-              : "rgba(212,175,55,0.14)",
-            borderColor: isActive
-              ? "rgba(212,175,55,0.85)"
-              : "rgba(212,175,55,0.45)",
-          },
-          isActive && styles.playBtnActiveGlow,
-        ]}
-      >
-        <Feather
-          name={playIconName}
-          size={16}
-          color={isActive ? colors.deepNavy : colors.gold}
-        />
+      {/* Left: mood-gradient artwork tile — visual anchor that carries
+          mood identity in place of the old inline badge. */}
+      <View style={styles.artworkWrap}>
+        <LinearGradient
+          colors={MOOD_TILE_GRADIENTS[meditation.category]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.artwork}
+        >
+          <Feather
+            name={MOOD_TILE_ICON[meditation.category]}
+            size={22}
+            color="rgba(245,230,211,0.55)"
+          />
+        </LinearGradient>
       </View>
 
-      {/* Middle: title + scripture + emotion pill, vertically centered.
-          pointerEvents:"none" so taps fall through to the row press. */}
+      {/* Middle: title + scripture only. pointerEvents:"none" lets taps
+          fall through to the row press. */}
       <View style={[styles.info, styles.infoNoPointer]}>
-        <Text
-          numberOfLines={1}
-          style={[
-            styles.title,
-            { color: colors.cream, fontFamily: "Inter_700Bold" },
-          ]}
-        >
-          {meditation.title}
-        </Text>
+        <View style={styles.titleRow}>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.title,
+              { color: colors.cream, fontFamily: "Inter_700Bold" },
+            ]}
+          >
+            {meditation.title}
+          </Text>
+          {isActive && !showingPaused && (
+            <NowPlayingBars color={colors.gold} />
+          )}
+          {isActive && showingPaused && (
+            <View
+              style={[styles.pausedDot, { backgroundColor: colors.gold }]}
+            />
+          )}
+        </View>
         <Text
           numberOfLines={1}
           style={[
@@ -231,68 +314,23 @@ export function MeditationRow({
         >
           {meditation.scripture}
         </Text>
-        <View style={styles.metaRow}>
-          {showMoodBadge && (
-            <View
-              style={[
-                styles.moodBadge,
-                { backgroundColor: "rgba(212,175,55,0.10)" },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.moodBadgeText,
-                  { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-                ]}
-              >
-                {CATEGORY_LABEL[meditation.category]}
-              </Text>
-            </View>
-          )}
-          {voice === "custom" && (
-            <View style={styles.voiceTag}>
-              <Feather name="mic" size={9} color={colors.gold} />
-              <Text
-                style={[
-                  styles.voiceTagText,
-                  { color: colors.gold, fontFamily: "Inter_500Medium" },
-                ]}
-              >
-                Your voice
-              </Text>
-            </View>
-          )}
-        </View>
       </View>
 
-      {/* Right: actions. Aligned to the title line so the Add button
-          reads as a title-level action rather than centered between
-          scripture and tag. */}
+      {/* Right: secondary controls (visually quiet) followed by the
+          dominant play / pause affordance on the outer edge. */}
       <View style={styles.actions}>
         {onAddToPlaylist && (
           <Pressable
             onPress={handleAdd}
-            hitSlop={6}
+            hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={`Add ${meditation.title} to a playlist`}
             style={({ pressed }) => [
-              styles.addBtn,
-              {
-                backgroundColor: "rgba(212,175,55,0.12)",
-                borderColor: "rgba(212,175,55,0.40)",
-                opacity: pressed ? 0.85 : 1,
-              },
+              styles.iconBtnQuiet,
+              { opacity: pressed ? 0.55 : 1 },
             ]}
           >
-            <Feather name="plus" size={11} color={colors.gold} />
-            <Text
-              style={[
-                styles.addBtnText,
-                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              Add
-            </Text>
+            <Feather name="plus" size={18} color={colors.creamMuted} />
           </Pressable>
         )}
         {reorder?.onDragStart && (
@@ -300,7 +338,7 @@ export function MeditationRow({
             onLongPress={handleDragStart}
             // Tapping (without holding) the handle nudges the row down by
             // one slot — a no-gesture fallback for web/mouse users where
-            // long-press-and-drag is finicky. Tapping the top item nudges
+            // long-press-and-drag is finicky. Tapping the bottom item nudges
             // it up instead so both ends of the list stay reachable.
             onPress={() => {
               if (reorder.isLast) {
@@ -315,7 +353,7 @@ export function MeditationRow({
             accessibilityLabel={`Reorder ${meditation.title}`}
             accessibilityHint="Long-press and drag to a new position, or tap to nudge."
             style={({ pressed }) => [
-              styles.dragHandle,
+              styles.iconBtnQuiet,
               {
                 opacity: pressed || isBeingDragged ? 0.55 : 1,
                 backgroundColor: isBeingDragged
@@ -337,9 +375,7 @@ export function MeditationRow({
               accessibilityLabel={`Move ${meditation.title} up`}
               style={({ pressed }) => [
                 styles.reorderBtn,
-                {
-                  opacity: reorder.isFirst ? 0.25 : pressed ? 0.5 : 1,
-                },
+                { opacity: reorder.isFirst ? 0.25 : pressed ? 0.5 : 1 },
               ]}
             >
               <Feather
@@ -356,9 +392,7 @@ export function MeditationRow({
               accessibilityLabel={`Move ${meditation.title} down`}
               style={({ pressed }) => [
                 styles.reorderBtn,
-                {
-                  opacity: reorder.isLast ? 0.25 : pressed ? 0.5 : 1,
-                },
+                { opacity: reorder.isLast ? 0.25 : pressed ? 0.5 : 1 },
               ]}
             >
               <Feather
@@ -376,13 +410,13 @@ export function MeditationRow({
             accessibilityRole="button"
             accessibilityLabel={`Remove ${meditation.title} from playlist`}
             style={({ pressed }) => [
-              styles.iconBtn,
-              { opacity: pressed ? 0.5 : 1 },
+              styles.iconBtnQuiet,
+              { opacity: pressed ? 0.55 : 1 },
             ]}
           >
             <Feather
               name="minus-circle"
-              size={20}
+              size={18}
               color={colors.creamMuted}
             />
           </Pressable>
@@ -394,17 +428,40 @@ export function MeditationRow({
             accessibilityRole="button"
             accessibilityLabel={`More options for ${meditation.title}`}
             style={({ pressed }) => [
-              styles.iconBtn,
-              { opacity: pressed ? 0.5 : 1 },
+              styles.iconBtnQuiet,
+              { opacity: pressed ? 0.55 : 1 },
             ]}
           >
             <Feather
               name="more-horizontal"
-              size={20}
+              size={18}
               color={colors.creamMuted}
             />
           </Pressable>
         )}
+
+        {/* Primary action — visual only. The row press handles play /
+            pause, so this stays a View to avoid nested-press conflicts. */}
+        <View
+          style={[
+            styles.playPrimary,
+            {
+              backgroundColor: isActive
+                ? colors.gold
+                : "rgba(212,175,55,0.14)",
+              borderColor: isActive
+                ? "rgba(212,175,55,0.85)"
+                : "rgba(212,175,55,0.45)",
+            },
+            isActive && styles.playPrimaryGlow,
+          ]}
+        >
+          <Feather
+            name={playIconName}
+            size={18}
+            color={isActive ? colors.deepNavy : colors.gold}
+          />
+        </View>
       </View>
     </Pressable>
   );
@@ -413,35 +470,37 @@ export function MeditationRow({
 const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 12,
-    paddingVertical: 9,
-    paddingHorizontal: 12,
-    borderRadius: 14,
-    borderWidth: 1,
-    minHeight: 68,
-  },
-  playBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: 1,
     alignItems: "center",
-    justifyContent: "center",
-    alignSelf: "center",
+    gap: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    minHeight: 80,
   },
-  playBtnActiveGlow: Platform.select({
+  rowActiveGlow: Platform.select({
     ios: {
       shadowColor: "#D4AF37",
-      shadowOpacity: 0.55,
-      shadowRadius: 8,
+      shadowOpacity: 0.22,
+      shadowRadius: 10,
       shadowOffset: { width: 0, height: 0 },
     },
     android: {
-      elevation: 4,
+      elevation: 2,
     },
     default: {},
   }) as object,
+  artworkWrap: {
+    width: 60,
+    height: 60,
+    borderRadius: 12,
+    overflow: "hidden",
+  },
+  artwork: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   info: {
     flex: 1,
     gap: 3,
@@ -450,55 +509,42 @@ const styles = StyleSheet.create({
   infoNoPointer: {
     pointerEvents: "none",
   },
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
   title: {
-    fontSize: 15,
-    lineHeight: 19,
-    letterSpacing: -0.1,
+    fontSize: 17,
+    lineHeight: 22,
+    letterSpacing: -0.2,
+    flexShrink: 1,
   },
   scripture: {
-    fontSize: 11,
-    lineHeight: 14,
+    fontSize: 12,
+    lineHeight: 16,
     letterSpacing: 0.2,
   },
-  metaRow: {
+  nowPlayingBars: {
     flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginTop: 3,
-    flexWrap: "wrap",
+    alignItems: "flex-end",
+    height: 12,
   },
-  moodBadge: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 999,
-  },
-  moodBadgeText: {
-    fontSize: 9,
-    letterSpacing: 1,
-    textTransform: "uppercase",
-  },
-  voiceTag: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 3,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 999,
-    backgroundColor: "rgba(212,175,55,0.10)",
-  },
-  voiceTagText: {
-    fontSize: 9,
-    letterSpacing: 0.5,
+  pausedDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    opacity: 0.85,
   },
   actions: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    marginTop: 1,
+    gap: 2,
   },
-  iconBtn: {
-    width: 26,
-    height: 26,
+  iconBtnQuiet: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -512,25 +558,25 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  dragHandle: {
-    width: 32,
-    height: 36,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  addBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 3,
-    paddingVertical: 5,
-    paddingHorizontal: 8,
-    borderRadius: 8,
+  playPrimary: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    marginLeft: 4,
   },
-  addBtnText: {
-    fontSize: 10,
-    letterSpacing: 0.2,
-  },
+  playPrimaryGlow: Platform.select({
+    ios: {
+      shadowColor: "#D4AF37",
+      shadowOpacity: 0.55,
+      shadowRadius: 8,
+      shadowOffset: { width: 0, height: 0 },
+    },
+    android: {
+      elevation: 4,
+    },
+    default: {},
+  }) as object,
 });
