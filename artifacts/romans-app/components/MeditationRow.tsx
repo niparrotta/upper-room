@@ -15,6 +15,18 @@ type ReorderProps = {
   isLast: boolean;
   onMoveUp: () => void;
   onMoveDown: () => void;
+  /**
+   * Long-press handler bound to a dedicated drag handle. When provided,
+   * the handle becomes the primary reorder affordance — long-press it and
+   * drag to a new position. Wired up by the user-playlist screen via
+   * react-native-draggable-flatlist's `drag()` callback.
+   */
+  onDragStart?: () => void;
+  /**
+   * True while THIS row is the one being dragged. Used to dim the row
+   * behind the floating drag overlay so it reads as "being moved".
+   */
+  isDragging?: boolean;
 };
 
 type Props = {
@@ -115,17 +127,52 @@ export function MeditationRow({
     reorder.onMoveDown();
   };
 
+  const handleDragStart = () => {
+    if (!reorder?.onDragStart) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    reorder.onDragStart();
+  };
+
+  const isBeingDragged = reorder?.isDragging === true;
+
   const playIconName = isActive && !showingPaused ? "pause" : "play";
   const accessibilityHint =
     isActive && !showingPaused
       ? `Pause ${meditation.title}`
       : `Play ${meditation.title}`;
 
+  // Screen-reader-friendly reorder. Drag gestures are unusable for assistive
+  // tech, so when reorder is enabled we expose "Move up" / "Move down" as
+  // accessibility actions on the row itself. The chevron buttons are hidden
+  // visually now that the drag handle is the primary affordance.
+  const accessibilityActions = reorder
+    ? [
+        ...(reorder.isFirst
+          ? []
+          : [{ name: "moveUp" as const, label: "Move up" }]),
+        ...(reorder.isLast
+          ? []
+          : [{ name: "moveDown" as const, label: "Move down" }]),
+      ]
+    : undefined;
+
   return (
     <Pressable
       onPress={handlePlay}
       accessibilityLabel={accessibilityHint}
       accessibilityHint="Tap to play or pause this meditation"
+      accessibilityActions={accessibilityActions}
+      onAccessibilityAction={
+        reorder
+          ? (event) => {
+              if (event.nativeEvent.actionName === "moveUp") {
+                reorder.onMoveUp();
+              } else if (event.nativeEvent.actionName === "moveDown") {
+                reorder.onMoveDown();
+              }
+            }
+          : undefined
+      }
       style={({ pressed }) => [
         styles.row,
         {
@@ -135,7 +182,7 @@ export function MeditationRow({
           borderColor: isActive
             ? "rgba(212,175,55,0.55)"
             : "rgba(255,255,255,0.14)",
-          opacity: pressed ? 0.92 : 1,
+          opacity: isBeingDragged ? 0.4 : pressed ? 0.92 : 1,
         },
       ]}
     >
@@ -248,7 +295,39 @@ export function MeditationRow({
             </Text>
           </Pressable>
         )}
-        {reorder && (
+        {reorder?.onDragStart && (
+          <Pressable
+            onLongPress={handleDragStart}
+            // Tapping (without holding) the handle nudges the row down by
+            // one slot — a no-gesture fallback for web/mouse users where
+            // long-press-and-drag is finicky. Tapping the top item nudges
+            // it up instead so both ends of the list stay reachable.
+            onPress={() => {
+              if (reorder.isLast) {
+                handleMoveUp();
+              } else {
+                handleMoveDown();
+              }
+            }}
+            delayLongPress={180}
+            hitSlop={6}
+            accessibilityRole="adjustable"
+            accessibilityLabel={`Reorder ${meditation.title}`}
+            accessibilityHint="Long-press and drag to a new position, or tap to nudge."
+            style={({ pressed }) => [
+              styles.dragHandle,
+              {
+                opacity: pressed || isBeingDragged ? 0.55 : 1,
+                backgroundColor: isBeingDragged
+                  ? "rgba(212,175,55,0.18)"
+                  : "transparent",
+              },
+            ]}
+          >
+            <Feather name="menu" size={18} color={colors.creamMuted} />
+          </Pressable>
+        )}
+        {reorder && !reorder.onDragStart && (
           <View style={styles.reorderCol}>
             <Pressable
               onPress={handleMoveUp}
@@ -430,6 +509,13 @@ const styles = StyleSheet.create({
   reorderBtn: {
     width: 24,
     height: 22,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dragHandle: {
+    width: 32,
+    height: 36,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
   },

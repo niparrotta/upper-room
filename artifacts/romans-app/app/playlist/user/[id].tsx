@@ -2,7 +2,7 @@ import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import {
   Alert,
   Image,
@@ -14,6 +14,11 @@ import {
   TextInput,
   View,
 } from "react-native";
+import DraggableFlatList, {
+  type RenderItemParams,
+  ScaleDecorator,
+  ShadowDecorator,
+} from "react-native-draggable-flatlist";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AddToPlaylistSheet } from "@/components/AddToPlaylistSheet";
@@ -22,6 +27,7 @@ import { MeditationRow } from "@/components/MeditationRow";
 import { MINI_PLAYER_HEIGHT, MiniPlayer } from "@/components/MiniPlayer";
 import {
   MEDITATIONS,
+  Meditation,
   meditationIndexById,
   meditationIndicesByIds,
   useMeditation,
@@ -45,6 +51,7 @@ export default function UserPlaylistScreen() {
     deletePlaylist,
     removeMeditationFromPlaylist,
     reorderMeditationInPlaylist,
+    setPlaylistOrder,
   } = usePlaylists();
   const {
     currentTrack,
@@ -77,6 +84,145 @@ export default function UserPlaylistScreen() {
   const topPad = Platform.OS === "web" ? 67 + 12 : insets.top + 12;
   const botPad =
     bottomSafe + 24 + (hasActiveTrack ? MINI_PLAYER_HEIGHT + 12 : 0);
+
+  const items = useMemo<Meditation[]>(() => {
+    if (!playlist) return [];
+    return playlist.meditationIds
+      .map((mid) => MEDITATIONS.find((m) => m.id === mid))
+      .filter((m): m is Meditation => Boolean(m));
+  }, [playlist]);
+
+  const handleBack = useCallback(() => {
+    Haptics.selectionAsync();
+    if (router.canGoBack()) router.back();
+    else router.replace("/(tabs)");
+  }, [router]);
+
+  // Hooks that depend on `playlist` need stable references even on the
+  // not-found render path, so we declare them before any early return.
+  const handlePlay = useCallback(() => {
+    if (!playlist) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    playMeditationsByIds(playlist.meditationIds);
+  }, [playlist, playMeditationsByIds]);
+
+  const handleLoop = useCallback(() => {
+    if (!playlist) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    loopMeditationsByIds(playlist.meditationIds);
+  }, [playlist, loopMeditationsByIds]);
+
+  const handleSaveName = useCallback(async () => {
+    if (!playlist) return;
+    const trimmed = name.trim();
+    if (!trimmed || trimmed === playlist.name) {
+      setName(playlist.name);
+      setEditing(false);
+      return;
+    }
+    await renamePlaylist(playlist.id, trimmed);
+    setEditing(false);
+  }, [name, playlist, renamePlaylist]);
+
+  const runDelete = useCallback(async () => {
+    if (!playlist) return;
+    await deletePlaylist(playlist.id);
+    if (router.canGoBack()) router.back();
+    else router.replace("/(tabs)");
+  }, [playlist, deletePlaylist, router]);
+
+  const confirmDelete = useCallback(() => {
+    if (!playlist) return;
+    if (Platform.OS === "web") {
+      // eslint-disable-next-line no-alert
+      if (window.confirm(`Delete "${playlist.name}"?`)) {
+        void runDelete();
+      }
+      return;
+    }
+    Alert.alert(
+      "Delete playlist",
+      `"${playlist.name}" will be removed permanently.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: () => void runDelete(),
+        },
+      ],
+    );
+  }, [playlist, runDelete]);
+
+  const handleMoveUp = useCallback(
+    async (idx: number) => {
+      if (!playlist || idx <= 0) return;
+      await reorderMeditationInPlaylist(playlist.id, idx, idx - 1);
+    },
+    [playlist, reorderMeditationInPlaylist],
+  );
+
+  const handleMoveDown = useCallback(
+    async (idx: number) => {
+      if (!playlist) return;
+      if (idx >= playlist.meditationIds.length - 1) return;
+      await reorderMeditationInPlaylist(playlist.id, idx, idx + 1);
+    },
+    [playlist, reorderMeditationInPlaylist],
+  );
+
+  const handleRemove = useCallback(
+    async (mid: string) => {
+      if (!playlist) return;
+      await removeMeditationFromPlaylist(playlist.id, mid);
+    },
+    [playlist, removeMeditationFromPlaylist],
+  );
+
+  const handleDragEnd = useCallback(
+    async ({ data, from, to }: { data: Meditation[]; from: number; to: number }) => {
+      if (!playlist) return;
+      if (from === to) return;
+      // A subtle confirmation buzz at the end of a successful drop.
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      await setPlaylistOrder(
+        playlist.id,
+        data.map((m) => m.id),
+      );
+    },
+    [playlist, setPlaylistOrder],
+  );
+
+  const isSingleItem = items.length === 1;
+
+  const renderDraggableItem = useCallback(
+    ({ item, drag, isActive, getIndex }: RenderItemParams<Meditation>) => (
+      <ScaleDecorator activeScale={1.03}>
+        <ShadowDecorator>
+          <View style={styles.rowSpacer}>
+            <MeditationRow
+              meditation={item}
+              onMore={(mid) => setMoreFor(mid)}
+              reorder={
+                isSingleItem
+                  ? undefined
+                  : {
+                      isFirst: (getIndex() ?? 0) === 0,
+                      isLast: (getIndex() ?? 0) === items.length - 1,
+                      onMoveUp: () => void handleMoveUp(getIndex() ?? 0),
+                      onMoveDown: () => void handleMoveDown(getIndex() ?? 0),
+                      onDragStart: drag,
+                      isDragging: isActive,
+                    }
+              }
+              onRemove={(mid) => void handleRemove(mid)}
+            />
+          </View>
+        </ShadowDecorator>
+      </ScaleDecorator>
+    ),
+    [handleMoveDown, handleMoveUp, handleRemove, isSingleItem, items.length],
+  );
 
   if (!playlist) {
     return (
@@ -127,10 +273,6 @@ export default function UserPlaylistScreen() {
     );
   }
 
-  const items = playlist.meditationIds
-    .map((mid) => MEDITATIONS.find((m) => m.id === mid))
-    .filter((m): m is (typeof MEDITATIONS)[number] => Boolean(m));
-
   const playlistIndices = meditationIndicesByIds(playlist.meditationIds);
   // Loop button still reflects whether THIS playlist is currently looping,
   // so the active-state highlight reads correctly. Play button intentionally
@@ -141,80 +283,218 @@ export default function UserPlaylistScreen() {
     queuesMatch(currentQueue, playlistIndices) &&
     loopMode === "queue";
 
-  const isSingleItem = items.length === 1;
+  const header = (
+    <>
+      <View style={styles.headerRow}>
+        <Pressable
+          onPress={handleBack}
+          hitSlop={10}
+          style={({ pressed }) => [
+            styles.backBtn,
+            {
+              backgroundColor: "rgba(255,255,255,0.06)",
+              borderColor: colors.border,
+              opacity: pressed ? 0.7 : 1,
+            },
+          ]}
+        >
+          <Feather name="chevron-left" size={20} color={colors.cream} />
+        </Pressable>
+        <View style={styles.headerSpacer} />
+        <Pressable
+          onPress={confirmDelete}
+          hitSlop={10}
+          style={({ pressed }) => [
+            styles.deleteBtn,
+            {
+              borderColor: colors.destructive,
+              backgroundColor: "rgba(192,57,43,0.10)",
+              opacity: pressed ? 0.7 : 1,
+            },
+          ]}
+        >
+          <Feather name="trash-2" size={14} color={colors.destructive} />
+          <Text
+            style={[
+              styles.deleteBtnText,
+              {
+                color: colors.destructive,
+                fontFamily: "Inter_600SemiBold",
+              },
+            ]}
+          >
+            Delete
+          </Text>
+        </Pressable>
+      </View>
 
-  const handleBack = () => {
-    Haptics.selectionAsync();
-    if (router.canGoBack()) router.back();
-    else router.replace("/(tabs)");
-  };
+      <View
+        style={[
+          styles.heroCard,
+          {
+            backgroundColor: "rgba(212,175,55,0.08)",
+            borderColor: "rgba(212,175,55,0.40)",
+          },
+        ]}
+      >
+        <Text
+          style={[
+            styles.eyebrow,
+            { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+          ]}
+        >
+          YOUR PLAYLIST
+        </Text>
+        {editing ? (
+          <View style={styles.nameEditWrap}>
+            <TextInput
+              value={name}
+              onChangeText={setName}
+              autoFocus
+              returnKeyType="done"
+              onSubmitEditing={handleSaveName}
+              onBlur={handleSaveName}
+              maxLength={40}
+              placeholderTextColor={colors.creamMuted}
+              style={[
+                styles.nameInput,
+                {
+                  color: colors.cream,
+                  borderColor: colors.border,
+                  backgroundColor: "rgba(255,255,255,0.04)",
+                  fontFamily: "Inter_600SemiBold",
+                },
+              ]}
+            />
+            <Pressable
+              onPress={handleSaveName}
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.saveNameBtn,
+                {
+                  backgroundColor: colors.gold,
+                  opacity: pressed ? 0.85 : 1,
+                },
+              ]}
+            >
+              <Feather name="check" size={14} color={colors.deepNavy} />
+            </Pressable>
+          </View>
+        ) : (
+          <Pressable
+            onPress={() => {
+              Haptics.selectionAsync();
+              setEditing(true);
+            }}
+            style={styles.nameDisplay}
+            hitSlop={4}
+          >
+            <Text
+              numberOfLines={2}
+              style={[
+                styles.heroTitle,
+                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              {playlist.name}
+            </Text>
+            <Feather name="edit-2" size={14} color={colors.creamMuted} />
+          </Pressable>
+        )}
+        <Text
+          style={[
+            styles.heroMeta,
+            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+          ]}
+        >
+          {items.length}{" "}
+          {items.length === 1 ? "meditation" : "meditations"}
+        </Text>
+      </View>
 
-  const handlePlay = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    // Always (re-)start the playlist. The label never flips to "Pause" on
-    // this screen — pausing is done from the mini-player at the bottom.
-    playMeditationsByIds(playlist.meditationIds);
-  };
+      {/* Single-item playlists drop the playlist framing — no Play/Loop
+          buttons, the lone meditation is presented as a standalone track.
+          Matches the emotional playlist screens. */}
+      {!isSingleItem && items.length > 0 && (
+        <View style={styles.playRow}>
+          <Pressable
+            onPress={handlePlay}
+            accessibilityRole="button"
+            accessibilityLabel={`Play ${playlist.name} playlist`}
+            style={({ pressed }) => [
+              styles.playBtn,
+              {
+                backgroundColor: colors.gold,
+                opacity: pressed ? 0.85 : 1,
+              },
+            ]}
+          >
+            <Feather name="play" size={15} color={colors.deepNavy} />
+            <Text
+              style={[
+                styles.playBtnText,
+                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Play Playlist
+            </Text>
+          </Pressable>
 
-  const handleLoop = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    // Toggle loop on/off for this playlist. The label stays "Loop Playlist";
-    // only the visual active state changes.
-    loopMeditationsByIds(playlist.meditationIds);
-  };
+          <Pressable
+            onPress={handleLoop}
+            accessibilityRole="button"
+            accessibilityLabel={`${
+              loopActive ? "Stop looping" : "Loop"
+            } ${playlist.name} playlist`}
+            style={({ pressed }) => [
+              styles.loopBtn,
+              {
+                backgroundColor: loopActive
+                  ? "rgba(212,175,55,0.20)"
+                  : "rgba(255,255,255,0.04)",
+                borderColor: loopActive
+                  ? "rgba(212,175,55,0.55)"
+                  : "rgba(212,175,55,0.30)",
+                opacity: pressed ? 0.85 : 1,
+              },
+            ]}
+          >
+            <Feather
+              name="repeat"
+              size={15}
+              color={loopActive ? colors.gold : colors.creamMuted}
+            />
+            <Text
+              style={[
+                styles.loopBtnText,
+                {
+                  color: loopActive ? colors.gold : colors.creamMuted,
+                  fontFamily: "Inter_600SemiBold",
+                },
+              ]}
+            >
+              Loop Playlist
+            </Text>
+          </Pressable>
+        </View>
+      )}
 
-  const handleSaveName = async () => {
-    const trimmed = name.trim();
-    if (!trimmed || trimmed === playlist.name) {
-      setName(playlist.name);
-      setEditing(false);
-      return;
-    }
-    await renamePlaylist(playlist.id, trimmed);
-    setEditing(false);
-  };
-
-  const confirmDelete = () => {
-    if (Platform.OS === "web") {
-      // eslint-disable-next-line no-alert
-      if (window.confirm(`Delete "${playlist.name}"?`)) {
-        void runDelete();
-      }
-      return;
-    }
-    Alert.alert(
-      "Delete playlist",
-      `"${playlist.name}" will be removed permanently.`,
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: () => void runDelete(),
-        },
-      ],
-    );
-  };
-
-  const runDelete = async () => {
-    await deletePlaylist(playlist.id);
-    if (router.canGoBack()) router.back();
-    else router.replace("/(tabs)");
-  };
-
-  const handleMoveUp = async (idx: number) => {
-    if (idx <= 0) return;
-    await reorderMeditationInPlaylist(playlist.id, idx, idx - 1);
-  };
-
-  const handleMoveDown = async (idx: number) => {
-    if (idx >= playlist.meditationIds.length - 1) return;
-    await reorderMeditationInPlaylist(playlist.id, idx, idx + 1);
-  };
-
-  const handleRemove = async (mid: string) => {
-    await removeMeditationFromPlaylist(playlist.id, mid);
-  };
+      {/* Reorder hint shown above the list when there's something to reorder. */}
+      {!isSingleItem && items.length > 1 && (
+        <View style={styles.reorderHint}>
+          <Feather name="menu" size={12} color={colors.creamMuted} />
+          <Text
+            style={[
+              styles.reorderHintText,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            Long-press the handle to drag. Tap to nudge.
+          </Text>
+        </View>
+      )}
+    </>
+  );
 
   return (
     <View style={[styles.container, { backgroundColor: colors.deepNavy }]}>
@@ -232,209 +512,19 @@ export default function UserPlaylistScreen() {
         style={StyleSheet.absoluteFillObject}
       />
 
-      <ScrollView
-        contentContainerStyle={[
-          styles.scroll,
-          { paddingTop: topPad, paddingBottom: botPad },
-        ]}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-      >
-        <View style={styles.headerRow}>
-          <Pressable
-            onPress={handleBack}
-            hitSlop={10}
-            style={({ pressed }) => [
-              styles.backBtn,
-              {
-                backgroundColor: "rgba(255,255,255,0.06)",
-                borderColor: colors.border,
-                opacity: pressed ? 0.7 : 1,
-              },
-            ]}
-          >
-            <Feather name="chevron-left" size={20} color={colors.cream} />
-          </Pressable>
-          <View style={styles.headerSpacer} />
-          <Pressable
-            onPress={confirmDelete}
-            hitSlop={10}
-            style={({ pressed }) => [
-              styles.deleteBtn,
-              {
-                borderColor: colors.destructive,
-                backgroundColor: "rgba(192,57,43,0.10)",
-                opacity: pressed ? 0.7 : 1,
-              },
-            ]}
-          >
-            <Feather name="trash-2" size={14} color={colors.destructive} />
-            <Text
-              style={[
-                styles.deleteBtnText,
-                {
-                  color: colors.destructive,
-                  fontFamily: "Inter_600SemiBold",
-                },
-              ]}
-            >
-              Delete
-            </Text>
-          </Pressable>
-        </View>
-
-        <View
-          style={[
-            styles.heroCard,
-            {
-              backgroundColor: "rgba(212,175,55,0.08)",
-              borderColor: "rgba(212,175,55,0.40)",
-            },
+      {items.length === 0 ? (
+        // Empty state: keep the original ScrollView layout — there's nothing
+        // to drag, so the draggable list isn't needed and the empty card
+        // looks better as static content.
+        <ScrollView
+          contentContainerStyle={[
+            styles.scroll,
+            { paddingTop: topPad, paddingBottom: botPad },
           ]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
         >
-          <Text
-            style={[
-              styles.eyebrow,
-              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            YOUR PLAYLIST
-          </Text>
-          {editing ? (
-            <View style={styles.nameEditWrap}>
-              <TextInput
-                value={name}
-                onChangeText={setName}
-                autoFocus
-                returnKeyType="done"
-                onSubmitEditing={handleSaveName}
-                onBlur={handleSaveName}
-                maxLength={40}
-                placeholderTextColor={colors.creamMuted}
-                style={[
-                  styles.nameInput,
-                  {
-                    color: colors.cream,
-                    borderColor: colors.border,
-                    backgroundColor: "rgba(255,255,255,0.04)",
-                    fontFamily: "Inter_600SemiBold",
-                  },
-                ]}
-              />
-              <Pressable
-                onPress={handleSaveName}
-                hitSlop={8}
-                style={({ pressed }) => [
-                  styles.saveNameBtn,
-                  {
-                    backgroundColor: colors.gold,
-                    opacity: pressed ? 0.85 : 1,
-                  },
-                ]}
-              >
-                <Feather name="check" size={14} color={colors.deepNavy} />
-              </Pressable>
-            </View>
-          ) : (
-            <Pressable
-              onPress={() => {
-                Haptics.selectionAsync();
-                setEditing(true);
-              }}
-              style={styles.nameDisplay}
-              hitSlop={4}
-            >
-              <Text
-                numberOfLines={2}
-                style={[
-                  styles.heroTitle,
-                  { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-                ]}
-              >
-                {playlist.name}
-              </Text>
-              <Feather name="edit-2" size={14} color={colors.creamMuted} />
-            </Pressable>
-          )}
-          <Text
-            style={[
-              styles.heroMeta,
-              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            {items.length}{" "}
-            {items.length === 1 ? "meditation" : "meditations"}
-          </Text>
-        </View>
-
-        {/* Single-item playlists drop the playlist framing — no Play/Loop
-            buttons, the lone meditation is presented as a standalone track.
-            Matches the emotional playlist screens. */}
-        {!isSingleItem && items.length > 0 && (
-          <View style={styles.playRow}>
-            <Pressable
-              onPress={handlePlay}
-              accessibilityRole="button"
-              accessibilityLabel={`Play ${playlist.name} playlist`}
-              style={({ pressed }) => [
-                styles.playBtn,
-                {
-                  backgroundColor: colors.gold,
-                  opacity: pressed ? 0.85 : 1,
-                },
-              ]}
-            >
-              <Feather name="play" size={15} color={colors.deepNavy} />
-              <Text
-                style={[
-                  styles.playBtnText,
-                  { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-                ]}
-              >
-                Play Playlist
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={handleLoop}
-              accessibilityRole="button"
-              accessibilityLabel={`${
-                loopActive ? "Stop looping" : "Loop"
-              } ${playlist.name} playlist`}
-              style={({ pressed }) => [
-                styles.loopBtn,
-                {
-                  backgroundColor: loopActive
-                    ? "rgba(212,175,55,0.20)"
-                    : "rgba(255,255,255,0.04)",
-                  borderColor: loopActive
-                    ? "rgba(212,175,55,0.55)"
-                    : "rgba(212,175,55,0.30)",
-                  opacity: pressed ? 0.85 : 1,
-                },
-              ]}
-            >
-              <Feather
-                name="repeat"
-                size={15}
-                color={loopActive ? colors.gold : colors.creamMuted}
-              />
-              <Text
-                style={[
-                  styles.loopBtnText,
-                  {
-                    color: loopActive ? colors.gold : colors.creamMuted,
-                    fontFamily: "Inter_600SemiBold",
-                  },
-                ]}
-              >
-                Loop Playlist
-              </Text>
-            </Pressable>
-          </View>
-        )}
-
-        {items.length === 0 ? (
+          {header}
           <View
             style={[
               styles.emptyList,
@@ -484,29 +574,28 @@ export default function UserPlaylistScreen() {
               </Text>
             </Pressable>
           </View>
-        ) : (
-          <View style={styles.list}>
-            {items.map((meditation, idx) => (
-              <MeditationRow
-                key={meditation.id}
-                meditation={meditation}
-                onMore={(mid) => setMoreFor(mid)}
-                reorder={
-                  isSingleItem
-                    ? undefined
-                    : {
-                        isFirst: idx === 0,
-                        isLast: idx === items.length - 1,
-                        onMoveUp: () => void handleMoveUp(idx),
-                        onMoveDown: () => void handleMoveDown(idx),
-                      }
-                }
-                onRemove={(mid) => void handleRemove(mid)}
-              />
-            ))}
-          </View>
-        )}
-      </ScrollView>
+        </ScrollView>
+      ) : (
+        <DraggableFlatList
+          data={items}
+          keyExtractor={(item) => item.id}
+          renderItem={renderDraggableItem}
+          onDragEnd={({ data, from, to }) =>
+            void handleDragEnd({ data, from, to })
+          }
+          ListHeaderComponent={header}
+          contentContainerStyle={[
+            styles.scroll,
+            { paddingTop: topPad, paddingBottom: botPad },
+          ]}
+          showsVerticalScrollIndicator={false}
+          activationDistance={Platform.OS === "web" ? 5 : 8}
+          dragItemOverflow
+          onDragBegin={() =>
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
+          }
+        />
+      )}
 
       {/* Sticky mini-player. MiniPlayer renders null while nothing is
           playing, so this is invisible until audio is loaded. The user
@@ -636,6 +725,20 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   loopBtnText: { fontSize: 13, letterSpacing: 0.2 },
+  reorderHint: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 4,
+    marginBottom: 8,
+  },
+  reorderHintText: {
+    fontSize: 11,
+    letterSpacing: 0.2,
+  },
+  rowSpacer: {
+    paddingBottom: 10,
+  },
   emptyList: {
     paddingVertical: 32,
     paddingHorizontal: 20,
@@ -668,5 +771,4 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   backToLibText: { fontSize: 13, letterSpacing: 0.2 },
-  list: { gap: 10 },
 });

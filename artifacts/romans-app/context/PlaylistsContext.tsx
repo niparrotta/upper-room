@@ -50,6 +50,16 @@ interface PlaylistsContextType {
     fromIndex: number,
     toIndex: number,
   ) => Promise<void>;
+  /**
+   * Replace the playlist's ordered ID list wholesale. Used by the drag-to-
+   * reorder UI which already knows the full new order after a drop. Ignored
+   * if the new array doesn't contain exactly the same IDs as the current
+   * one (i.e. it's a pure reordering, not an add/remove).
+   */
+  setPlaylistOrder: (
+    playlistId: string,
+    meditationIds: string[],
+  ) => Promise<void>;
 }
 
 const PlaylistsContext = createContext<PlaylistsContextType | null>(null);
@@ -220,6 +230,38 @@ export function PlaylistsProvider({ children }: { children: React.ReactNode }) {
     [update],
   );
 
+  const setPlaylistOrder = useCallback(
+    async (playlistId: string, meditationIds: string[]) => {
+      await update((prev) =>
+        prev.map((p) => {
+          if (p.id !== playlistId) return p;
+          // Guard: only accept a pure reordering of the existing IDs.
+          if (meditationIds.length !== p.meditationIds.length) return p;
+          const before = [...p.meditationIds].sort();
+          const after = [...meditationIds].sort();
+          for (let i = 0; i < before.length; i++) {
+            if (before[i] !== after[i]) return p;
+          }
+          // No-op if the order didn't actually change.
+          let changed = false;
+          for (let i = 0; i < meditationIds.length; i++) {
+            if (meditationIds[i] !== p.meditationIds[i]) {
+              changed = true;
+              break;
+            }
+          }
+          if (!changed) return p;
+          return {
+            ...p,
+            meditationIds: [...meditationIds],
+            updatedAt: Date.now(),
+          };
+        }),
+      );
+    },
+    [update],
+  );
+
   const value = useMemo<PlaylistsContextType>(
     () => ({
       playlists,
@@ -231,6 +273,7 @@ export function PlaylistsProvider({ children }: { children: React.ReactNode }) {
       addMeditationToPlaylist,
       removeMeditationFromPlaylist,
       reorderMeditationInPlaylist,
+      setPlaylistOrder,
     }),
     [
       playlists,
@@ -242,6 +285,7 @@ export function PlaylistsProvider({ children }: { children: React.ReactNode }) {
       addMeditationToPlaylist,
       removeMeditationFromPlaylist,
       reorderMeditationInPlaylist,
+      setPlaylistOrder,
     ],
   );
 
