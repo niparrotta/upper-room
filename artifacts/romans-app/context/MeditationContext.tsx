@@ -27,6 +27,7 @@ import { Animated, Platform, StyleSheet, Text, View } from "react-native";
 
 import { useAuth } from "@/context/AuthContext";
 import { useOnboarding } from "@/context/OnboardingContext";
+import { isUnlimitedEmail } from "@/services/access";
 import {
   audioCacheKey,
   generateAndSaveCustomAudio,
@@ -188,6 +189,11 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   const chosenMeditationIdRef = useRef<string | null>(
     user?.chosenMeditationId ?? null,
   );
+  // Owner allowlist (mirrors the server's unlimited-email rule). When true,
+  // any cached custom-voice file for the current customVoiceId is preferred
+  // over the bundled default for ALL meditations, not just the chosen one.
+  // For every other user this stays false → playback behavior is unchanged.
+  const isOwnerRef = useRef<boolean>(isUnlimitedEmail(user?.email));
 
   useEffect(() => {
     loopModeRef.current = loopMode;
@@ -199,6 +205,9 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     customVoiceIdRef.current = user?.customVoiceId ?? null;
     chosenMeditationIdRef.current = user?.chosenMeditationId ?? null;
   }, [user?.customVoiceId, user?.chosenMeditationId]);
+  useEffect(() => {
+    isOwnerRef.current = isUnlimitedEmail(user?.email);
+  }, [user?.email]);
 
   // Pre-warm the bundled MP3 cache so first-tap playback is instant.
   useEffect(() => {
@@ -346,9 +355,13 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
 
   const voiceForMeditation = useCallback(
     (meditationId: string): "default" | "custom" => {
+      // Owner can have custom audio cached for any meditation, not just the
+      // chosen one (see the Library "Generate all in my voice" affordance).
+      // Reflect that in the badge so all 4 cards show "Your voice" once
+      // generated. For every other user the chosen-only rule is unchanged.
       if (
         customVoiceIdRef.current &&
-        chosenMeditationIdRef.current === meditationId
+        (chosenMeditationIdRef.current === meditationId || isOwnerRef.current)
       ) {
         return "custom";
       }
@@ -374,15 +387,22 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       const customVoiceId = customVoiceIdRef.current;
       const chosen = chosenMeditationIdRef.current;
       const dv = defaultVoiceRef.current;
+      const isOwner = isOwnerRef.current;
 
-      if (customVoiceId && chosen === meditation.id) {
+      // For non-owners, only the user's chosen meditation may resolve to
+      // custom voice (matches free-tier "one and done" semantics). For the
+      // owner, prefer ANY cached custom file regardless of chosen — but
+      // still fall back to the bundled default if none exists, so the
+      // resolver never auto-generates on the playback path.
+      if (customVoiceId && (chosen === meditation.id || isOwner)) {
         const customUri = await getCustomVoiceUri(
           meditation.id,
           customVoiceId,
           meditation.textVersion,
         ).catch(() => null);
         if (customUri) return { kind: "ready", uri: customUri };
-        // The user expects to hear THEIR voice for this meditation. Do NOT
+        // The user expects to hear THEIR voice for this meditation (either
+        // their chosen track or, for the owner, any of the four). Do NOT
         // silently fall back to the default narrator — let the caller show
         // a clear message and offer a retry.
         return { kind: "missing_custom" };
@@ -552,8 +572,11 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       const customVoiceId = customVoiceIdRef.current;
       const chosen = chosenMeditationIdRef.current;
       const dv = defaultVoiceRef.current;
+      const isOwner = isOwnerRef.current;
+      // Mirror the same chosen-or-owner rule the resolver uses so the
+      // in-memory cache lookup hits the right key.
       const cacheKey =
-        customVoiceId && chosen === meditation.id
+        customVoiceId && (chosen === meditation.id || isOwner)
           ? audioCacheKey(meditation.id, "custom", meditation.textVersion, customVoiceId)
           : audioCacheKey(meditation.id, dv, meditation.textVersion);
 
@@ -710,8 +733,10 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       const customVoiceId = customVoiceIdRef.current;
       const chosen = chosenMeditationIdRef.current;
       const dv = defaultVoiceRef.current;
+      const isOwner = isOwnerRef.current;
+      // Mirror the same chosen-or-owner rule the resolver uses.
       const cacheKey =
-        customVoiceId && chosen === meditation.id
+        customVoiceId && (chosen === meditation.id || isOwner)
           ? audioCacheKey(meditation.id, "custom", meditation.textVersion, customVoiceId)
           : audioCacheKey(meditation.id, dv, meditation.textVersion);
 

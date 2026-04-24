@@ -4,6 +4,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import React from "react";
 import {
+  ActivityIndicator,
   Image,
   Platform,
   Pressable,
@@ -23,6 +24,11 @@ import {
   useMeditation,
 } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
+import { isUnlimitedEmail } from "@/services/access";
+import {
+  generateAndSaveCustomAudio,
+  getCustomVoiceUri,
+} from "@/services/audioGenerationService";
 
 const CATEGORIES: MeditationCategory[] = ["Peace", "Anxiety", "Grief", "Confidence"];
 
@@ -36,11 +42,23 @@ function categoryIndices(category: MeditationCategory): number[] {
   );
 }
 
+type OwnerGenStatus = {
+  current: number;
+  total: number;
+  title: string;
+};
+
+type OwnerGenResult = {
+  generated: string[];
+  skipped: string[];
+  failed: { title: string; message: string }[];
+};
+
 export default function LibraryScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, token } = useAuth();
   const {
     currentMeditationIndex,
     isPlaying,
@@ -60,6 +78,79 @@ export default function LibraryScreen() {
   } = useMeditation();
 
   const hasCustomVoice = Boolean(user?.customVoiceId);
+  // Owner-only affordance gate: must be the unlimited-email account AND
+  // already have a custom voice on file. The server will also reject
+  // generation if either condition fails — this is purely UI-gating.
+  const isOwner = isUnlimitedEmail(user?.email);
+  const showOwnerGenerateAll = isOwner && hasCustomVoice;
+
+  const [ownerGenStatus, setOwnerGenStatus] =
+    React.useState<OwnerGenStatus | null>(null);
+  const [ownerGenResult, setOwnerGenResult] =
+    React.useState<OwnerGenResult | null>(null);
+  const ownerGenRunningRef = React.useRef(false);
+
+  const handleOwnerGenerateAll = React.useCallback(async () => {
+    if (ownerGenRunningRef.current) return;
+    if (!token || !user?.customVoiceId) return;
+    ownerGenRunningRef.current = true;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+
+    const customVoiceId = user.customVoiceId;
+    const total = MEDITATIONS.length;
+    const generated: string[] = [];
+    const skipped: string[] = [];
+    const failed: { title: string; message: string }[] = [];
+
+    setOwnerGenResult(null);
+
+    for (let i = 0; i < MEDITATIONS.length; i++) {
+      const meditation = MEDITATIONS[i];
+      setOwnerGenStatus({
+        current: i + 1,
+        total,
+        title: meditation.title,
+      });
+
+      // Skip-if-cached: don't burn ElevenLabs credits on meditations the
+      // owner has already generated for the current voice.
+      try {
+        const existing = await getCustomVoiceUri(
+          meditation.id,
+          customVoiceId,
+          meditation.textVersion,
+        );
+        if (existing) {
+          skipped.push(meditation.title);
+          continue;
+        }
+      } catch {
+        // Treat as not-cached and try to generate.
+      }
+
+      try {
+        await generateAndSaveCustomAudio(
+          meditation.id,
+          customVoiceId,
+          meditation.textVersion,
+          token,
+        );
+        generated.push(meditation.title);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Unknown error";
+        console.warn(
+          `[OwnerGenerateAll] "${meditation.title}" failed:`,
+          message,
+        );
+        failed.push({ title: meditation.title, message });
+        // Continue with the rest — one failure must not abort the loop.
+      }
+    }
+
+    setOwnerGenStatus(null);
+    setOwnerGenResult({ generated, skipped, failed });
+    ownerGenRunningRef.current = false;
+  }, [token, user?.customVoiceId]);
 
   const topPad = Platform.OS === "web" ? 67 + 16 : insets.top + 16;
   // Tab bar is ~84pt; leave breathing room so nothing hides behind it.
@@ -164,6 +255,142 @@ export default function LibraryScreen() {
             Play what you need right now.
           </Text>
         </View>
+
+        {/* Owner-only "Generate all in my voice" affordance.
+            Hidden for every other account. Marked clearly as an owner/dev
+            tool so it's obvious it isn't a normal user feature. */}
+        {showOwnerGenerateAll && (
+          <View
+            style={[
+              styles.ownerCard,
+              {
+                backgroundColor: colors.highlight,
+                borderColor: colors.gold,
+              },
+            ]}
+          >
+            <View style={styles.ownerHeaderRow}>
+              <View
+                style={[
+                  styles.ownerBadge,
+                  { backgroundColor: colors.gold },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.ownerBadgeText,
+                    { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+                  ]}
+                >
+                  OWNER
+                </Text>
+              </View>
+              <Text
+                style={[
+                  styles.ownerCardTitle,
+                  { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                Generate all in my voice
+              </Text>
+            </View>
+
+            <Text
+              style={[
+                styles.ownerCardSubtitle,
+                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+              ]}
+            >
+              Generates every meditation in your custom voice. Already-generated
+              tracks are skipped automatically.
+            </Text>
+
+            <Pressable
+              onPress={handleOwnerGenerateAll}
+              disabled={ownerGenStatus !== null}
+              style={({ pressed }) => [
+                styles.ownerBtn,
+                {
+                  backgroundColor:
+                    ownerGenStatus !== null ? colors.highlightStrong : colors.gold,
+                  opacity: pressed ? 0.85 : 1,
+                },
+              ]}
+            >
+              {ownerGenStatus !== null ? (
+                <>
+                  <ActivityIndicator color={colors.gold} size="small" />
+                  <Text
+                    style={[
+                      styles.ownerBtnText,
+                      { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+                    ]}
+                  >
+                    Generating {ownerGenStatus.current} of {ownerGenStatus.total}
+                    …
+                  </Text>
+                </>
+              ) : (
+                <>
+                  <Feather name="zap" size={15} color={colors.deepNavy} />
+                  <Text
+                    style={[
+                      styles.ownerBtnText,
+                      {
+                        color: colors.deepNavy,
+                        fontFamily: "Inter_600SemiBold",
+                      },
+                    ]}
+                  >
+                    {ownerGenResult && ownerGenResult.failed.length > 0
+                      ? "Retry generation"
+                      : "Generate all 4 in my voice"}
+                  </Text>
+                </>
+              )}
+            </Pressable>
+
+            {ownerGenStatus !== null && (
+              <Text
+                style={[
+                  styles.ownerProgressDetail,
+                  { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+                ]}
+              >
+                Working on “{ownerGenStatus.title}”…
+              </Text>
+            )}
+
+            {ownerGenStatus === null && ownerGenResult && (
+              <View style={styles.ownerSummary}>
+                <Text
+                  style={[
+                    styles.ownerSummaryLine,
+                    { color: colors.cream, fontFamily: "Inter_500Medium" },
+                  ]}
+                >
+                  Done — {ownerGenResult.generated.length} generated,{" "}
+                  {ownerGenResult.skipped.length} already cached,{" "}
+                  {ownerGenResult.failed.length} failed
+                </Text>
+                {ownerGenResult.failed.map((f) => (
+                  <Text
+                    key={f.title}
+                    style={[
+                      styles.ownerSummaryFailure,
+                      {
+                        color: colors.destructive,
+                        fontFamily: "Inter_400Regular",
+                      },
+                    ]}
+                  >
+                    • {f.title}: {f.message}
+                  </Text>
+                ))}
+              </View>
+            )}
+          </View>
+        )}
 
         {/* Preparing status */}
         {isPreparing && (
@@ -685,6 +912,63 @@ const styles = StyleSheet.create({
   upgradeText: { flex: 1 },
   upgradeTitle: { fontSize: 14, marginBottom: 3 },
   upgradeSubtitle: { fontSize: 12, lineHeight: 16 },
+  ownerCard: {
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    marginBottom: 16,
+    gap: 10,
+  },
+  ownerHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  ownerBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  ownerBadgeText: {
+    fontSize: 9,
+    letterSpacing: 0.8,
+  },
+  ownerCardTitle: {
+    fontSize: 14,
+    flex: 1,
+  },
+  ownerCardSubtitle: {
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  ownerBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: 10,
+  },
+  ownerBtnText: {
+    fontSize: 14,
+  },
+  ownerProgressDetail: {
+    fontSize: 12,
+    lineHeight: 17,
+    fontStyle: "italic",
+  },
+  ownerSummary: {
+    gap: 4,
+  },
+  ownerSummaryLine: {
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  ownerSummaryFailure: {
+    fontSize: 11,
+    lineHeight: 16,
+  },
   globalControls: {
     flexDirection: "row",
     gap: 12,
