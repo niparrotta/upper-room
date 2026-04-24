@@ -1,0 +1,134 @@
+Redesign the Library screen as a clear audio library, not a vague meditation home page.
+
+Do not break playback, saved data, translations, routing, audio files, user recordings, playlists, or database fields. UI and organization only.
+
+The Library must support four clear actions:
+
+1. Play one meditation
+2. Loop all meditations
+3. Play or loop an emotional playlist
+4. Create a custom playlist
+
+New screen structure:
+
+Header:
+Library
+Choose a meditation, mood playlist, or your own playlist.
+
+Top action card:
+Title: Start Listening
+Buttons:
+Play All
+Loop All
+Create Playlist
+
+Make these three actions very clear.
+
+Section 1:
+Emotional Playlists
+
+Show mood playlist cards:
+Peace
+Anxiety
+Fear
+Sleep
+Identity
+Healing
+Gratitude
+
+Each mood card must show:
+Mood name
+Short description
+Number of meditations
+Play button
+Loop button
+Chevron to open playlist
+
+When a user taps the mood card, open that emotional playlist.
+
+Inside emotional playlist:
+Title: Peace Playlist
+Subtitle: Meditations for stillness and rest
+Buttons:
+Play Playlist
+Loop Playlist
+
+Below that, list every meditation in that playlist. Each meditation row must have:
+Title
+Scripture reference
+Short preview
+Play button
+Add to Playlist button
+More menu
+
+Section 2:
+All Meditations
+
+Show every meditation in a clean list.
+
+Each meditation row must show:
+Title
+Emotion category
+Scripture reference
+Short preview
+Play button
+Add to Playlist button
+More menu
+
+Section 3:
+My Playlists
+
+Show user created playlists.
+
+Each playlist card must show:
+Playlist name
+Number of meditations
+Play button
+Loop button
+Edit button
+
+Users must be able to:
+Create a playlist
+Name a playlist
+Add meditations to playlist
+Remove meditations from playlist
+Reorder meditations in playlist
+Play playlist
+Loop playlist
+Delete playlist
+
+Important UI rules:
+Do not show “Now Playing” at the top unless audio is actually playing.
+Do not make Queue a main button.
+Do not hide the main actions behind three dots.
+Do not make the voice recording feature the main focus.
+Move “Hear in your own voice” into settings or a small optional card near the bottom.
+
+Playback behavior:
+Play button on one meditation plays only that meditation.
+Play All plays all meditations in order.
+Loop All repeats all meditations continuously.
+Play Playlist plays that playlist once.
+Loop Playlist repeats that playlist continuously.
+A meditation inside a playlist can be played individually.
+Add to Playlist lets the user choose an existing playlist or create a new one.
+
+Design:
+Make this feel like Spotify or Apple Music, but peaceful and premium.
+Clear sections.
+Clear buttons.
+Large readable titles.
+Consistent card spacing.
+No confusing empty player card.
+No duplicated controls.
+No clutter.
+
+Mobile:
+Content must scroll fully.
+Bottom nav must never cover the last item.
+Respect iPhone safe areas.
+No white gaps at top or bottom.
+
+Translations:
+All new labels must use the existing translation system for all supported languages.
+Do not hardcode English only.
