@@ -1,0 +1,14 @@
+uploads = []
+outputs = []
+
+[[generated]]
+id = "heXywg3Enn4ULfNSagdCn"
+uri = "file://artifacts/romans-app/assets/images/icon.png"
+type = "image"
+title = "romans_app_icon"
+
+[[generated]]
+id = "RbTXWtLpKlNglOJVfniDF"
+uri = "file://artifacts/romans-app/assets/images/meditation_bg.png"
+type = "image"
+title = "meditation_background"
