@@ -27,19 +27,24 @@ const queryClient = new QueryClient();
 
 function GatedNav() {
   const { ready: onboardingReady, selectedDefaultVoice } = useOnboarding();
-  const { ready: authReady } = useAuth();
+  const { ready: authReady, user } = useAuth();
   const router = useRouter();
   const segments = useSegments();
 
   useEffect(() => {
     if (!onboardingReady || !authReady) return;
     const inOnboarding = segments[0] === "onboarding";
-    if (!selectedDefaultVoice && !inOnboarding) {
+    // A signed-in user is by definition a returning user — skip the voice
+    // picker and drop them straight into the Library, even on a fresh
+    // install where the local "did you pick a voice" flag is missing.
+    // Only first-time anonymous users should ever see onboarding.
+    const needsOnboarding = !user && !selectedDefaultVoice;
+    if (needsOnboarding && !inOnboarding) {
       router.replace("/onboarding/voice-picker");
-    } else if (selectedDefaultVoice && inOnboarding) {
+    } else if (!needsOnboarding && inOnboarding) {
       router.replace("/(tabs)");
     }
-  }, [onboardingReady, authReady, selectedDefaultVoice, segments, router]);
+  }, [onboardingReady, authReady, user, selectedDefaultVoice, segments, router]);
 
   return (
     <Stack screenOptions={{ headerShown: false }}>
