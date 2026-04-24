@@ -2,10 +2,11 @@ import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import React, { useMemo } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useMeditation } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
+import { getMeditationArtwork } from "@/services/meditationArtwork";
 
 /**
  * NowPlayingCard
@@ -169,9 +170,9 @@ export function NowPlayingCard() {
       </View>
 
       {/* Artwork + text row.
-          The square on the left is an empty placeholder reserved for
-          future artwork — no image or icon inside, soft navy block to
-          match the calm palette. */}
+          The square on the left renders the meditation's bundled
+          artwork when its scripture book has one registered; otherwise
+          the original soft navy gradient placeholder is used. */}
       <View style={styles.trackRow}>
         <View
           style={[
@@ -182,12 +183,26 @@ export function NowPlayingCard() {
             },
           ]}
         >
-          <LinearGradient
-            colors={["rgba(30,42,64,0.55)", "rgba(10,14,26,0.55)"]}
-            style={StyleSheet.absoluteFillObject}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-          />
+          {(() => {
+            const artwork = getMeditationArtwork(currentTrack.scripture);
+            if (artwork) {
+              return (
+                <Image
+                  source={artwork}
+                  style={StyleSheet.absoluteFillObject}
+                  resizeMode="cover"
+                />
+              );
+            }
+            return (
+              <LinearGradient
+                colors={["rgba(30,42,64,0.55)", "rgba(10,14,26,0.55)"]}
+                style={StyleSheet.absoluteFillObject}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+              />
+            );
+          })()}
         </View>
 
         <View style={styles.trackText}>

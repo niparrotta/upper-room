@@ -29,6 +29,7 @@ import {
   generateAndSaveCustomAudio,
   getCustomVoiceUri,
 } from "@/services/audioGenerationService";
+import { getMeditationArtwork } from "@/services/meditationArtwork";
 
 const CATEGORIES: MeditationCategory[] = ["Peace", "Anxiety", "Grief", "Confidence"];
 
@@ -545,6 +546,7 @@ export default function LibraryScreen() {
                   const isActive =
                     currentMeditationIndex === index && isPlaying;
                   const voice = voiceForMeditation(meditation.id);
+                  const artwork = getMeditationArtwork(meditation.scripture);
 
                   return (
                     <Pressable
@@ -564,13 +566,16 @@ export default function LibraryScreen() {
                       ]}
                     >
                       <View style={styles.cardRow}>
-                        {/* Artwork thumbnail — reserved square area. When
-                            the meditation has an `artwork` asset (e.g. the
-                            Psalms image for "Peace Guards My Mind"), render
-                            it cover-cropped inside the existing rounded
-                            gold-bordered square. Otherwise keep the original
-                            empty gradient placeholder so unstyled cards look
-                            identical to before. */}
+                        {/* Artwork slot. Resolution order:
+                            1. Per-meditation `artwork` field if set
+                               (used for the Psalms image on the Peace
+                               meditation).
+                            2. Scripture-driven lookup so any meditation
+                               whose book has bundled artwork registered
+                               (e.g. 1 John) automatically picks it up
+                               with no per-meditation wiring.
+                            3. The original gradient placeholder so
+                               untouched meditations don't regress. */}
                         <View
                           style={[
                             styles.cardThumb,
@@ -580,9 +585,9 @@ export default function LibraryScreen() {
                             },
                           ]}
                         >
-                          {meditation.artwork ? (
+                          {(meditation.artwork ?? artwork) ? (
                             <Image
-                              source={meditation.artwork}
+                              source={meditation.artwork ?? artwork!}
                               style={StyleSheet.absoluteFillObject}
                               resizeMode="cover"
                             />
