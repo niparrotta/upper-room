@@ -27,8 +27,10 @@ import {
   meditationIndicesByIds,
   useMeditation,
 } from "@/context/MeditationContext";
+import { useAuth } from "@/context/AuthContext";
 import { usePlaylists } from "@/context/PlaylistsContext";
 import { useColors } from "@/hooks/useColors";
+import { isUnlimitedEmail } from "@/services/access";
 
 const CATEGORIES: MeditationCategory[] = ["Peace", "Anxiety", "Grief", "Confidence"];
 
@@ -59,6 +61,19 @@ export default function LibraryScreen() {
     loopMeditationsByIds,
   } = useMeditation();
   const { playlists } = usePlaylists();
+  const { user } = useAuth();
+
+  // "Engaged" users are signed in AND show at least one signal that they
+  // already know the app — a recorded custom voice, at least one custom
+  // playlist, or an unlimited-access account. For them, playlists become
+  // the primary entry point so the Library leads with Emotional Playlists
+  // and My Playlists. New / signed-out / free users instead see the
+  // shorter All Meditations list first so they can press play and scan.
+  const isEngagedUser =
+    !!user &&
+    (!!user.customVoiceId ||
+      playlists.length > 0 ||
+      isUnlimitedEmail(user.email));
 
   // Add-to-playlist sheet (per meditation)
   const [addToPlaylistFor, setAddToPlaylistFor] = React.useState<string | null>(
@@ -200,6 +215,518 @@ export default function LibraryScreen() {
     Haptics.selectionAsync();
     setAddToPlaylistFor(meditationId);
   };
+
+  // ─── Section JSX (declared once, reordered below) ────────────────
+  // Three Library sections — All Meditations, Emotional Playlists, and
+  // My Playlists — are declared as JSX constants so we can place them
+  // in different orders without duplicating their bodies. The All
+  // Meditations header keeps its `onLayout` so the "Browse Library"
+  // affordance still scrolls to it regardless of where it sits.
+
+  const allMeditationsSection = (
+    <React.Fragment key="all-meditations">
+      <View
+        style={styles.sectionHeader}
+        onLayout={(e) => setAllMeditationsY(e.nativeEvent.layout.y)}
+      >
+        <Text
+          style={[
+            styles.sectionTitle,
+            { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+          ]}
+        >
+          All Meditations
+        </Text>
+        <Text
+          style={[
+            styles.sectionSubtitle,
+            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+          ]}
+        >
+          Tap to play any single meditation
+        </Text>
+      </View>
+
+      <View style={styles.list}>
+        {MEDITATIONS.map((meditation) => (
+          <MeditationRow
+            key={meditation.id}
+            meditation={meditation}
+            showMoodBadge
+            onAddToPlaylist={handleAddToPlaylist}
+          />
+        ))}
+      </View>
+    </React.Fragment>
+  );
+
+  const emotionalPlaylistsSection = (
+    <React.Fragment key="emotional-playlists">
+      <View style={styles.sectionHeader}>
+        <Text
+          style={[
+            styles.sectionTitle,
+            { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+          ]}
+        >
+          Emotional Playlists
+        </Text>
+        <Text
+          style={[
+            styles.sectionSubtitle,
+            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+          ]}
+        >
+          Curated meditations for what you're feeling
+        </Text>
+      </View>
+
+      <View style={styles.moodGrid}>
+        {CATEGORIES.map((category) => {
+          const meta = CATEGORY_META[category];
+          const label = CATEGORY_LABEL[category];
+          const gradient = MOOD_GRADIENTS[category];
+          const playActive = isMoodPlayActive(category);
+          const loopActive = isMoodLoopActive(category);
+
+          return (
+            <Pressable
+              key={category}
+              onPress={() => handleOpenMood(category)}
+              accessibilityRole="button"
+              accessibilityLabel={`Open ${label} playlist`}
+              style={({ pressed }) => [
+                styles.moodCard,
+                {
+                  borderColor: "rgba(212,175,55,0.30)",
+                  opacity: pressed ? 0.92 : 1,
+                },
+              ]}
+            >
+              <LinearGradient
+                colors={gradient}
+                style={StyleSheet.absoluteFillObject}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+              />
+              <Text
+                style={[
+                  styles.moodCardEyebrow,
+                  {
+                    color: "rgba(255,255,255,0.78)",
+                    fontFamily: "Inter_600SemiBold",
+                  },
+                ]}
+              >
+                PLAYLIST
+              </Text>
+              <Text
+                style={[
+                  styles.moodCardLabel,
+                  { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                {label}
+              </Text>
+              <Text
+                numberOfLines={3}
+                style={[
+                  styles.moodCardSubtitle,
+                  { color: colors.cream, fontFamily: "Inter_400Regular" },
+                ]}
+              >
+                {meta.description}
+              </Text>
+              <View style={styles.moodCardActions}>
+                <Pressable
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    handlePlayMood(category);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${
+                    playActive ? "Stop" : "Play"
+                  } ${label} playlist`}
+                  style={({ pressed }) => [
+                    styles.moodActionBtn,
+                    {
+                      backgroundColor: playActive
+                        ? colors.gold
+                        : "rgba(255,255,255,0.16)",
+                      borderColor: playActive
+                        ? colors.gold
+                        : "rgba(255,255,255,0.22)",
+                      opacity: pressed ? 0.85 : 1,
+                    },
+                  ]}
+                >
+                  <Feather
+                    name={playActive ? "pause" : "play"}
+                    size={12}
+                    color={playActive ? colors.deepNavy : colors.cream}
+                  />
+                  <Text
+                    style={[
+                      styles.moodActionText,
+                      {
+                        color: playActive ? colors.deepNavy : colors.cream,
+                        fontFamily: "Inter_600SemiBold",
+                      },
+                    ]}
+                  >
+                    Play
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    handleLoopMood(category);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${
+                    loopActive ? "Stop looping" : "Loop"
+                  } ${label} playlist`}
+                  style={({ pressed }) => [
+                    styles.moodActionBtn,
+                    {
+                      backgroundColor: loopActive
+                        ? colors.gold
+                        : "rgba(255,255,255,0.10)",
+                      borderColor: loopActive
+                        ? colors.gold
+                        : "rgba(255,255,255,0.22)",
+                      opacity: pressed ? 0.85 : 1,
+                    },
+                  ]}
+                >
+                  <Feather
+                    name="repeat"
+                    size={12}
+                    color={loopActive ? colors.deepNavy : colors.cream}
+                  />
+                  <Text
+                    style={[
+                      styles.moodActionText,
+                      {
+                        color: loopActive ? colors.deepNavy : colors.cream,
+                        fontFamily: "Inter_600SemiBold",
+                      },
+                    ]}
+                  >
+                    Loop
+                  </Text>
+                </Pressable>
+              </View>
+            </Pressable>
+          );
+        })}
+      </View>
+    </React.Fragment>
+  );
+
+  const myPlaylistsSection = (
+    <React.Fragment key="my-playlists">
+      <View style={styles.sectionHeaderWithAction}>
+        <View style={styles.sectionHeaderTitleRow}>
+          <Text
+            style={[
+              styles.sectionTitle,
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            My Playlists
+          </Text>
+          <Pressable
+            onPress={handleCreatePlaylist}
+            hitSlop={8}
+            style={({ pressed }) => [
+              styles.sectionAddBtn,
+              {
+                backgroundColor: "rgba(212,175,55,0.14)",
+                borderColor: "rgba(212,175,55,0.40)",
+                opacity: pressed ? 0.7 : 1,
+              },
+            ]}
+          >
+            <Feather name="plus" size={14} color={colors.gold} />
+          </Pressable>
+        </View>
+        <Text
+          style={[
+            styles.sectionSubtitle,
+            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+          ]}
+        >
+          Your custom meditation sequences
+        </Text>
+      </View>
+
+      {playlists.length === 0 ? (
+        <Pressable
+          onPress={handleCreatePlaylist}
+          style={({ pressed }) => [
+            styles.emptyPlaylistsCard,
+            {
+              backgroundColor: "rgba(255,255,255,0.025)",
+              borderColor: "rgba(212,175,55,0.28)",
+              opacity: pressed ? 0.9 : 1,
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.emptyPlaylistsIcon,
+              {
+                backgroundColor: "rgba(212,175,55,0.14)",
+                borderColor: "rgba(212,175,55,0.30)",
+              },
+            ]}
+          >
+            <Feather name="bookmark" size={20} color={colors.gold} />
+          </View>
+          <Text
+            style={[
+              styles.emptyPlaylistsTitle,
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            Create your first playlist
+          </Text>
+          <Text
+            style={[
+              styles.emptyPlaylistsHint,
+              {
+                color: colors.creamMuted,
+                fontFamily: "Inter_400Regular",
+              },
+            ]}
+          >
+            Build your own sequence for morning, night, or focus.
+          </Text>
+          <View
+            style={[
+              styles.emptyPlaylistsBtn,
+              { backgroundColor: colors.gold },
+            ]}
+          >
+            <Feather name="plus" size={13} color={colors.deepNavy} />
+            <Text
+              style={[
+                styles.emptyPlaylistsBtnText,
+                {
+                  color: colors.deepNavy,
+                  fontFamily: "Inter_600SemiBold",
+                },
+              ]}
+            >
+              Create your first playlist
+            </Text>
+          </View>
+        </Pressable>
+      ) : (
+        <View style={styles.playlistList}>
+          {playlists.map((playlist) => {
+            const ids = playlist.meditationIds;
+            const playActive = isPlaylistPlayActive(ids);
+            const loopActive = isPlaylistLoopActive(ids);
+            const isEmpty = ids.length === 0;
+
+            return (
+              <Pressable
+                key={playlist.id}
+                onPress={() => handleOpenUserPlaylist(playlist.id)}
+                accessibilityRole="button"
+                accessibilityLabel={`Open ${playlist.name} playlist`}
+                style={({ pressed }) => [
+                  styles.playlistCard,
+                  {
+                    backgroundColor: colors.card,
+                    borderColor: "rgba(255,255,255,0.10)",
+                    opacity: pressed ? 0.92 : 1,
+                  },
+                ]}
+              >
+                <View style={styles.playlistCardHeader}>
+                  <View
+                    style={[
+                      styles.playlistThumb,
+                      {
+                        backgroundColor: "rgba(212,175,55,0.16)",
+                        borderColor: "rgba(212,175,55,0.40)",
+                      },
+                    ]}
+                  >
+                    <Feather name="music" size={18} color={colors.gold} />
+                  </View>
+                  <View style={styles.playlistInfo}>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.playlistName,
+                        {
+                          color: colors.cream,
+                          fontFamily: "Inter_600SemiBold",
+                        },
+                      ]}
+                    >
+                      {playlist.name}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.playlistMeta,
+                        {
+                          color: colors.creamMuted,
+                          fontFamily: "Inter_400Regular",
+                        },
+                      ]}
+                    >
+                      {ids.length}{" "}
+                      {ids.length === 1 ? "meditation" : "meditations"}
+                    </Text>
+                  </View>
+                  <Feather
+                    name="chevron-right"
+                    size={18}
+                    color={colors.creamMuted}
+                  />
+                </View>
+
+                <View style={styles.playlistCardActions}>
+                  <Pressable
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      handlePlayPlaylist(ids);
+                    }}
+                    disabled={isEmpty}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${
+                      playActive ? "Stop" : "Play"
+                    } ${playlist.name}`}
+                    style={({ pressed }) => [
+                      styles.playlistActionBtn,
+                      {
+                        backgroundColor: isEmpty
+                          ? "rgba(255,255,255,0.04)"
+                          : playActive
+                          ? colors.gold
+                          : "rgba(212,175,55,0.14)",
+                        borderColor: isEmpty
+                          ? "rgba(255,255,255,0.10)"
+                          : playActive
+                          ? colors.gold
+                          : "rgba(212,175,55,0.34)",
+                        opacity: isEmpty ? 0.5 : pressed ? 0.85 : 1,
+                      },
+                    ]}
+                  >
+                    <Feather
+                      name={playActive ? "pause" : "play"}
+                      size={12}
+                      color={playActive ? colors.deepNavy : colors.gold}
+                    />
+                    <Text
+                      style={[
+                        styles.playlistActionText,
+                        {
+                          color: playActive ? colors.deepNavy : colors.gold,
+                          fontFamily: "Inter_600SemiBold",
+                        },
+                      ]}
+                    >
+                      Play
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      handleLoopPlaylist(ids);
+                    }}
+                    disabled={isEmpty}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${
+                      loopActive ? "Stop looping" : "Loop"
+                    } ${playlist.name}`}
+                    style={({ pressed }) => [
+                      styles.playlistActionBtn,
+                      {
+                        backgroundColor: isEmpty
+                          ? "rgba(255,255,255,0.04)"
+                          : loopActive
+                          ? colors.gold
+                          : "rgba(255,255,255,0.05)",
+                        borderColor: isEmpty
+                          ? "rgba(255,255,255,0.10)"
+                          : loopActive
+                          ? colors.gold
+                          : "rgba(255,255,255,0.18)",
+                        opacity: isEmpty ? 0.5 : pressed ? 0.85 : 1,
+                      },
+                    ]}
+                  >
+                    <Feather
+                      name="repeat"
+                      size={12}
+                      color={loopActive ? colors.deepNavy : colors.cream}
+                    />
+                    <Text
+                      style={[
+                        styles.playlistActionText,
+                        {
+                          color: loopActive ? colors.deepNavy : colors.cream,
+                          fontFamily: "Inter_600SemiBold",
+                        },
+                      ]}
+                    >
+                      Loop
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      handleEditPlaylist(playlist.id);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Edit ${playlist.name}`}
+                    style={({ pressed }) => [
+                      styles.playlistActionBtn,
+                      {
+                        backgroundColor: "rgba(255,255,255,0.05)",
+                        borderColor: "rgba(255,255,255,0.18)",
+                        opacity: pressed ? 0.85 : 1,
+                      },
+                    ]}
+                  >
+                    <Feather name="edit-2" size={12} color={colors.cream} />
+                    <Text
+                      style={[
+                        styles.playlistActionText,
+                        {
+                          color: colors.cream,
+                          fontFamily: "Inter_600SemiBold",
+                        },
+                      ]}
+                    >
+                      Edit
+                    </Text>
+                  </Pressable>
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+    </React.Fragment>
+  );
+
+  // Engaged users lead with playlists (Emotional → My Playlists →
+  // All Meditations); everyone else sees the shorter All Meditations
+  // list first so they can press play and scan without playlists in
+  // the way. See task-151.
+  const orderedSections = isEngagedUser
+    ? [emotionalPlaylistsSection, myPlaylistsSection, allMeditationsSection]
+    : [allMeditationsSection, emotionalPlaylistsSection, myPlaylistsSection];
 
   return (
     <View style={[styles.container, { backgroundColor: colors.deepNavy }]}>
@@ -353,498 +880,14 @@ export default function LibraryScreen() {
           </View>
         )}
 
-        {/* ─── All Meditations section ───────────────────────────────── */}
-        <View
-          style={styles.sectionHeader}
-          onLayout={(e) => setAllMeditationsY(e.nativeEvent.layout.y)}
-        >
-          <Text
-            style={[
-              styles.sectionTitle,
-              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            All Meditations
-          </Text>
-          <Text
-            style={[
-              styles.sectionSubtitle,
-              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            Tap to play any single meditation
-          </Text>
-        </View>
-
-        <View style={styles.list}>
-          {MEDITATIONS.map((meditation) => (
-            <MeditationRow
-              key={meditation.id}
-              meditation={meditation}
-              showMoodBadge
-              onAddToPlaylist={handleAddToPlaylist}
-            />
-          ))}
-        </View>
-
-        {/* ─── Emotional Playlists section ───────────────────────────── */}
-        {/*
-          Visible to everyone (signed-out, free, paid). Sits directly
-          beneath All Meditations and flows into My Playlists below — see
-          task-144.
-        */}
-        <View style={styles.sectionHeader}>
-          <Text
-            style={[
-              styles.sectionTitle,
-              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            Emotional Playlists
-          </Text>
-          <Text
-            style={[
-              styles.sectionSubtitle,
-              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            Curated meditations for what you're feeling
-          </Text>
-        </View>
-
-        <View style={styles.moodGrid}>
-          {CATEGORIES.map((category) => {
-            const meta = CATEGORY_META[category];
-            const label = CATEGORY_LABEL[category];
-            const gradient = MOOD_GRADIENTS[category];
-            const playActive = isMoodPlayActive(category);
-            const loopActive = isMoodLoopActive(category);
-
-            return (
-              <Pressable
-                key={category}
-                onPress={() => handleOpenMood(category)}
-                accessibilityRole="button"
-                accessibilityLabel={`Open ${label} playlist`}
-                style={({ pressed }) => [
-                  styles.moodCard,
-                  {
-                    borderColor: "rgba(212,175,55,0.30)",
-                    opacity: pressed ? 0.92 : 1,
-                  },
-                ]}
-              >
-                <LinearGradient
-                  colors={gradient}
-                  style={StyleSheet.absoluteFillObject}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                />
-                <Text
-                  style={[
-                    styles.moodCardEyebrow,
-                    {
-                      color: "rgba(255,255,255,0.78)",
-                      fontFamily: "Inter_600SemiBold",
-                    },
-                  ]}
-                >
-                  PLAYLIST
-                </Text>
-                <Text
-                  style={[
-                    styles.moodCardLabel,
-                    { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-                  ]}
-                >
-                  {label}
-                </Text>
-                <Text
-                  numberOfLines={3}
-                  style={[
-                    styles.moodCardSubtitle,
-                    { color: colors.cream, fontFamily: "Inter_400Regular" },
-                  ]}
-                >
-                  {meta.description}
-                </Text>
-                <View style={styles.moodCardActions}>
-                  <Pressable
-                    onPress={(e) => {
-                      e.stopPropagation();
-                      handlePlayMood(category);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${
-                      playActive ? "Stop" : "Play"
-                    } ${label} playlist`}
-                    style={({ pressed }) => [
-                      styles.moodActionBtn,
-                      {
-                        backgroundColor: playActive
-                          ? colors.gold
-                          : "rgba(255,255,255,0.16)",
-                        borderColor: playActive
-                          ? colors.gold
-                          : "rgba(255,255,255,0.22)",
-                        opacity: pressed ? 0.85 : 1,
-                      },
-                    ]}
-                  >
-                    <Feather
-                      name={playActive ? "pause" : "play"}
-                      size={12}
-                      color={playActive ? colors.deepNavy : colors.cream}
-                    />
-                    <Text
-                      style={[
-                        styles.moodActionText,
-                        {
-                          color: playActive ? colors.deepNavy : colors.cream,
-                          fontFamily: "Inter_600SemiBold",
-                        },
-                      ]}
-                    >
-                      Play
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={(e) => {
-                      e.stopPropagation();
-                      handleLoopMood(category);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${
-                      loopActive ? "Stop looping" : "Loop"
-                    } ${label} playlist`}
-                    style={({ pressed }) => [
-                      styles.moodActionBtn,
-                      {
-                        backgroundColor: loopActive
-                          ? colors.gold
-                          : "rgba(255,255,255,0.10)",
-                        borderColor: loopActive
-                          ? colors.gold
-                          : "rgba(255,255,255,0.22)",
-                        opacity: pressed ? 0.85 : 1,
-                      },
-                    ]}
-                  >
-                    <Feather
-                      name="repeat"
-                      size={12}
-                      color={loopActive ? colors.deepNavy : colors.cream}
-                    />
-                    <Text
-                      style={[
-                        styles.moodActionText,
-                        {
-                          color: loopActive ? colors.deepNavy : colors.cream,
-                          fontFamily: "Inter_600SemiBold",
-                        },
-                      ]}
-                    >
-                      Loop
-                    </Text>
-                  </Pressable>
-                </View>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        {/* ─── My Playlists section ──────────────────────────────────── */}
-        <View style={styles.sectionHeaderWithAction}>
-          <View style={styles.sectionHeaderTitleRow}>
-            <Text
-              style={[
-                styles.sectionTitle,
-                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              My Playlists
-            </Text>
-            <Pressable
-              onPress={handleCreatePlaylist}
-              hitSlop={8}
-              style={({ pressed }) => [
-                styles.sectionAddBtn,
-                {
-                  backgroundColor: "rgba(212,175,55,0.14)",
-                  borderColor: "rgba(212,175,55,0.40)",
-                  opacity: pressed ? 0.7 : 1,
-                },
-              ]}
-            >
-              <Feather name="plus" size={14} color={colors.gold} />
-            </Pressable>
-          </View>
-          <Text
-            style={[
-              styles.sectionSubtitle,
-              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            Your custom meditation sequences
-          </Text>
-        </View>
-
-        {playlists.length === 0 ? (
-          <Pressable
-            onPress={handleCreatePlaylist}
-            style={({ pressed }) => [
-              styles.emptyPlaylistsCard,
-              {
-                backgroundColor: "rgba(255,255,255,0.025)",
-                borderColor: "rgba(212,175,55,0.28)",
-                opacity: pressed ? 0.9 : 1,
-              },
-            ]}
-          >
-            <View
-              style={[
-                styles.emptyPlaylistsIcon,
-                {
-                  backgroundColor: "rgba(212,175,55,0.14)",
-                  borderColor: "rgba(212,175,55,0.30)",
-                },
-              ]}
-            >
-              <Feather name="bookmark" size={20} color={colors.gold} />
-            </View>
-            <Text
-              style={[
-                styles.emptyPlaylistsTitle,
-                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              Create your first playlist
-            </Text>
-            <Text
-              style={[
-                styles.emptyPlaylistsHint,
-                {
-                  color: colors.creamMuted,
-                  fontFamily: "Inter_400Regular",
-                },
-              ]}
-            >
-              Build your own sequence for morning, night, or focus.
-            </Text>
-            <View
-              style={[
-                styles.emptyPlaylistsBtn,
-                { backgroundColor: colors.gold },
-              ]}
-            >
-              <Feather name="plus" size={13} color={colors.deepNavy} />
-              <Text
-                style={[
-                  styles.emptyPlaylistsBtnText,
-                  {
-                    color: colors.deepNavy,
-                    fontFamily: "Inter_600SemiBold",
-                  },
-                ]}
-              >
-                Create your first playlist
-              </Text>
-            </View>
-          </Pressable>
-        ) : (
-          <View style={styles.playlistList}>
-            {playlists.map((playlist) => {
-              const ids = playlist.meditationIds;
-              const playActive = isPlaylistPlayActive(ids);
-              const loopActive = isPlaylistLoopActive(ids);
-              const isEmpty = ids.length === 0;
-
-              return (
-                <Pressable
-                  key={playlist.id}
-                  onPress={() => handleOpenUserPlaylist(playlist.id)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Open ${playlist.name} playlist`}
-                  style={({ pressed }) => [
-                    styles.playlistCard,
-                    {
-                      backgroundColor: colors.card,
-                      borderColor: "rgba(255,255,255,0.10)",
-                      opacity: pressed ? 0.92 : 1,
-                    },
-                  ]}
-                >
-                  <View style={styles.playlistCardHeader}>
-                    <View
-                      style={[
-                        styles.playlistThumb,
-                        {
-                          backgroundColor: "rgba(212,175,55,0.16)",
-                          borderColor: "rgba(212,175,55,0.40)",
-                        },
-                      ]}
-                    >
-                      <Feather name="music" size={18} color={colors.gold} />
-                    </View>
-                    <View style={styles.playlistInfo}>
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.playlistName,
-                          {
-                            color: colors.cream,
-                            fontFamily: "Inter_600SemiBold",
-                          },
-                        ]}
-                      >
-                        {playlist.name}
-                      </Text>
-                      <Text
-                        style={[
-                          styles.playlistMeta,
-                          {
-                            color: colors.creamMuted,
-                            fontFamily: "Inter_400Regular",
-                          },
-                        ]}
-                      >
-                        {ids.length}{" "}
-                        {ids.length === 1 ? "meditation" : "meditations"}
-                      </Text>
-                    </View>
-                    <Feather
-                      name="chevron-right"
-                      size={18}
-                      color={colors.creamMuted}
-                    />
-                  </View>
-
-                  <View style={styles.playlistCardActions}>
-                    <Pressable
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        handlePlayPlaylist(ids);
-                      }}
-                      disabled={isEmpty}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${
-                        playActive ? "Stop" : "Play"
-                      } ${playlist.name}`}
-                      style={({ pressed }) => [
-                        styles.playlistActionBtn,
-                        {
-                          backgroundColor: isEmpty
-                            ? "rgba(255,255,255,0.04)"
-                            : playActive
-                            ? colors.gold
-                            : "rgba(212,175,55,0.14)",
-                          borderColor: isEmpty
-                            ? "rgba(255,255,255,0.10)"
-                            : playActive
-                            ? colors.gold
-                            : "rgba(212,175,55,0.34)",
-                          opacity: isEmpty ? 0.5 : pressed ? 0.85 : 1,
-                        },
-                      ]}
-                    >
-                      <Feather
-                        name={playActive ? "pause" : "play"}
-                        size={12}
-                        color={playActive ? colors.deepNavy : colors.gold}
-                      />
-                      <Text
-                        style={[
-                          styles.playlistActionText,
-                          {
-                            color: playActive ? colors.deepNavy : colors.gold,
-                            fontFamily: "Inter_600SemiBold",
-                          },
-                        ]}
-                      >
-                        Play
-                      </Text>
-                    </Pressable>
-
-                    <Pressable
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        handleLoopPlaylist(ids);
-                      }}
-                      disabled={isEmpty}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${
-                        loopActive ? "Stop looping" : "Loop"
-                      } ${playlist.name}`}
-                      style={({ pressed }) => [
-                        styles.playlistActionBtn,
-                        {
-                          backgroundColor: isEmpty
-                            ? "rgba(255,255,255,0.04)"
-                            : loopActive
-                            ? colors.gold
-                            : "rgba(255,255,255,0.05)",
-                          borderColor: isEmpty
-                            ? "rgba(255,255,255,0.10)"
-                            : loopActive
-                            ? colors.gold
-                            : "rgba(255,255,255,0.18)",
-                          opacity: isEmpty ? 0.5 : pressed ? 0.85 : 1,
-                        },
-                      ]}
-                    >
-                      <Feather
-                        name="repeat"
-                        size={12}
-                        color={loopActive ? colors.deepNavy : colors.cream}
-                      />
-                      <Text
-                        style={[
-                          styles.playlistActionText,
-                          {
-                            color: loopActive ? colors.deepNavy : colors.cream,
-                            fontFamily: "Inter_600SemiBold",
-                          },
-                        ]}
-                      >
-                        Loop
-                      </Text>
-                    </Pressable>
-
-                    <Pressable
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        handleEditPlaylist(playlist.id);
-                      }}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Edit ${playlist.name}`}
-                      style={({ pressed }) => [
-                        styles.playlistActionBtn,
-                        {
-                          backgroundColor: "rgba(255,255,255,0.05)",
-                          borderColor: "rgba(255,255,255,0.18)",
-                          opacity: pressed ? 0.85 : 1,
-                        },
-                      ]}
-                    >
-                      <Feather name="edit-2" size={12} color={colors.cream} />
-                      <Text
-                        style={[
-                          styles.playlistActionText,
-                          {
-                            color: colors.cream,
-                            fontFamily: "Inter_600SemiBold",
-                          },
-                        ]}
-                      >
-                        Edit
-                      </Text>
-                    </Pressable>
-                  </View>
-                </Pressable>
-              );
-            })}
-          </View>
-        )}
+        {/* ─── Reorderable sections (see task-151) ───────────────────────
+            Order depends on `isEngagedUser`:
+              • Engaged: Emotional Playlists → My Playlists → All Meditations.
+              • Otherwise: All Meditations → Emotional Playlists → My Playlists.
+            The All Meditations header keeps its `onLayout` so the
+            "Browse Library" affordance still scrolls to it regardless
+            of which slot it sits in. */}
+        {orderedSections}
 
       </ScrollView>
 
