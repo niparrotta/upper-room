@@ -1,7 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import {
   CATEGORY_LABEL,
@@ -41,10 +41,11 @@ type Props = {
 /**
  * MeditationRow
  * ─────────────
- * Compact list row used in the mood playlist screen, the All Meditations
- * section, and inside user playlists. Title + scripture + short preview,
- * with Play (toggles play/pause for this single track), Add-to-Playlist,
- * and a More menu.
+ * Compact, audio-first list row used in the All Meditations list, the
+ * mood playlist screen, and inside user playlists. Shows Title +
+ * Scripture + Emotion tag only — no body preview. The whole row is a
+ * single press surface that toggles play/pause for the track; the Add
+ * and More buttons stop the propagation so they keep their own action.
  */
 export function MeditationRow({
   meditation,
@@ -114,55 +115,62 @@ export function MeditationRow({
     reorder.onMoveDown();
   };
 
+  const playIconName = isActive && !showingPaused ? "pause" : "play";
+  const accessibilityHint =
+    isActive && !showingPaused
+      ? `Pause ${meditation.title}`
+      : `Play ${meditation.title}`;
+
   return (
-    <View
-      style={[
+    <Pressable
+      onPress={handlePlay}
+      accessibilityLabel={accessibilityHint}
+      accessibilityHint="Tap to play or pause this meditation"
+      style={({ pressed }) => [
         styles.row,
         {
           backgroundColor: isActive
             ? "rgba(212,175,55,0.10)"
             : colors.card,
           borderColor: isActive
-            ? "rgba(212,175,55,0.45)"
-            : "rgba(255,255,255,0.10)",
+            ? "rgba(212,175,55,0.55)"
+            : "rgba(255,255,255,0.14)",
+          opacity: pressed ? 0.92 : 1,
         },
       ]}
     >
-      <Pressable
-        onPress={handlePlay}
-        hitSlop={6}
-        style={({ pressed }) => [
+      {/* Left: circular play / pause indicator. The whole row is the
+          press target, so this is a visual badge only — no nested
+          button needed. */}
+      <View
+        style={[
           styles.playBtn,
           {
             backgroundColor: isActive
               ? colors.gold
               : "rgba(212,175,55,0.14)",
-            borderColor: "rgba(212,175,55,0.45)",
-            opacity: pressed ? 0.85 : 1,
+            borderColor: isActive
+              ? "rgba(212,175,55,0.85)"
+              : "rgba(212,175,55,0.45)",
           },
+          isActive && styles.playBtnActiveGlow,
         ]}
       >
         <Feather
-          name={isActive && !showingPaused ? "pause" : "play"}
+          name={playIconName}
           size={16}
           color={isActive ? colors.deepNavy : colors.gold}
         />
-      </Pressable>
+      </View>
 
-      <Pressable
-        onPress={handlePlay}
-        accessibilityRole="button"
-        accessibilityLabel={`Play ${meditation.title}`}
-        style={({ pressed }) => [
-          styles.info,
-          { opacity: pressed ? 0.7 : 1 },
-        ]}
-      >
+      {/* Middle: title + scripture + emotion pill, vertically centered.
+          pointerEvents:"none" so taps fall through to the row press. */}
+      <View style={[styles.info, styles.infoNoPointer]}>
         <Text
           numberOfLines={1}
           style={[
             styles.title,
-            { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            { color: colors.cream, fontFamily: "Inter_700Bold" },
           ]}
         >
           {meditation.title}
@@ -171,26 +179,17 @@ export function MeditationRow({
           numberOfLines={1}
           style={[
             styles.scripture,
-            { color: colors.gold, fontFamily: "Inter_400Regular" },
-          ]}
-        >
-          {meditation.scripture}
-        </Text>
-        <Text
-          numberOfLines={1}
-          style={[
-            styles.preview,
             { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
           ]}
         >
-          {meditation.text}
+          {meditation.scripture}
         </Text>
         <View style={styles.metaRow}>
           {showMoodBadge && (
             <View
               style={[
                 styles.moodBadge,
-                { backgroundColor: "rgba(212,175,55,0.14)" },
+                { backgroundColor: "rgba(212,175,55,0.10)" },
               ]}
             >
               <Text
@@ -217,8 +216,11 @@ export function MeditationRow({
             </View>
           )}
         </View>
-      </Pressable>
+      </View>
 
+      {/* Right: actions. Aligned to the title line so the Add button
+          reads as a title-level action rather than centered between
+          scripture and tag. */}
       <View style={styles.actions}>
         {onAddToPlaylist && (
           <Pressable
@@ -229,13 +231,13 @@ export function MeditationRow({
             style={({ pressed }) => [
               styles.addBtn,
               {
-                backgroundColor: "rgba(212,175,55,0.14)",
+                backgroundColor: "rgba(212,175,55,0.12)",
                 borderColor: "rgba(212,175,55,0.40)",
                 opacity: pressed ? 0.85 : 1,
               },
             ]}
           >
-            <Feather name="plus" size={12} color={colors.gold} />
+            <Feather name="plus" size={11} color={colors.gold} />
             <Text
               style={[
                 styles.addBtnText,
@@ -310,6 +312,8 @@ export function MeditationRow({
           <Pressable
             onPress={handleMore}
             hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={`More options for ${meditation.title}`}
             style={({ pressed }) => [
               styles.iconBtn,
               { opacity: pressed ? 0.5 : 1 },
@@ -323,19 +327,20 @@ export function MeditationRow({
           </Pressable>
         )}
       </View>
-    </View>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     gap: 12,
-    paddingVertical: 12,
+    paddingVertical: 9,
     paddingHorizontal: 12,
     borderRadius: 14,
     borderWidth: 1,
+    minHeight: 68,
   },
   playBtn: {
     width: 36,
@@ -344,14 +349,31 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
+    alignSelf: "center",
   },
+  playBtnActiveGlow: Platform.select({
+    ios: {
+      shadowColor: "#D4AF37",
+      shadowOpacity: 0.55,
+      shadowRadius: 8,
+      shadowOffset: { width: 0, height: 0 },
+    },
+    android: {
+      elevation: 4,
+    },
+    default: {},
+  }) as object,
   info: {
     flex: 1,
-    gap: 2,
+    gap: 3,
+    alignSelf: "center",
+  },
+  infoNoPointer: {
+    pointerEvents: "none",
   },
   title: {
-    fontSize: 14,
-    lineHeight: 18,
+    fontSize: 15,
+    lineHeight: 19,
     letterSpacing: -0.1,
   },
   scripture: {
@@ -359,21 +381,16 @@ const styles = StyleSheet.create({
     lineHeight: 14,
     letterSpacing: 0.2,
   },
-  preview: {
-    fontSize: 11,
-    lineHeight: 15,
-    marginTop: 2,
-  },
   metaRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    marginTop: 6,
+    marginTop: 3,
     flexWrap: "wrap",
   },
   moodBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
     borderRadius: 999,
   },
   moodBadgeText: {
@@ -386,7 +403,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 3,
     paddingHorizontal: 6,
-    paddingVertical: 3,
+    paddingVertical: 2,
     borderRadius: 999,
     backgroundColor: "rgba(212,175,55,0.10)",
   },
@@ -398,10 +415,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
+    marginTop: 1,
   },
   iconBtn: {
-    width: 28,
-    height: 28,
+    width: 26,
+    height: 26,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -419,14 +437,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 4,
-    paddingVertical: 7,
-    paddingHorizontal: 10,
+    gap: 3,
+    paddingVertical: 5,
+    paddingHorizontal: 8,
     borderRadius: 8,
     borderWidth: 1,
   },
   addBtnText: {
-    fontSize: 11,
+    fontSize: 10,
     letterSpacing: 0.2,
   },
 });

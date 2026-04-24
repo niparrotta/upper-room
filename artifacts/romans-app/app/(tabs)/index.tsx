@@ -1019,7 +1019,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 0.2,
   },
-  list: { gap: 14 },
+  list: { gap: 16 },
   emptyPlaylistsCard: {
     borderRadius: 18,
     borderWidth: 1,
