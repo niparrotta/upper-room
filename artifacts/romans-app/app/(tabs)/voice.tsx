@@ -22,7 +22,7 @@ import { useMeditation } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
 
 // ─── Recording script (~90 seconds of reading) ─────────────────────────────
-const RECORDING_SCRIPT = `I am still because I know God is with me. I am anxious for nothing, and my mind rests in perfect peace. I forgive everyone who has wronged me, I release every offense, and my heart becomes light and free. I am slow to anger, I choose peace, and calmness guides everything I do.`;
+const RECORDING_SCRIPT = `I am still because I know God is with me. I am anxious for nothing, and my mind rests in perfect peace. I forgive everyone who has wronged me, I release every offense, and my heart becomes light and free. I am slow to anger, I choose peace, and calmness guides everything I do. I trust that all things are working together for my good, and I move forward with faith, knowing I am loved, known, and never alone.`;
 
 const BASE_URL = `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
 
@@ -457,7 +457,7 @@ export default function VoiceScreen() {
               {RECORDING_SCRIPT}
             </Text>
             <Text style={[styles.scriptHint, { color: colors.mutedForeground, fontFamily: "Inter_400Regular" }]}>
-              ~10 seconds · Speak naturally · Find a quiet space
+              ~30 seconds · Speak naturally · Find a quiet space
             </Text>
           </View>
 
