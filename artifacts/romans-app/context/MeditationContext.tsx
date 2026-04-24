@@ -212,7 +212,10 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
 
   const errorClearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const singleErrorClearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pauseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastOpacity = useRef(new Animated.Value(0)).current;
+
+  const BETWEEN_TRACK_PAUSE_MS = 4000;
 
   const audioRef = useRef<any>(null);
   const stoppedRef = useRef(false);
@@ -231,6 +234,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     return () => {
       if (errorClearTimer.current) clearTimeout(errorClearTimer.current);
       if (singleErrorClearTimer.current) clearTimeout(singleErrorClearTimer.current);
+      if (pauseTimerRef.current) clearTimeout(pauseTimerRef.current);
     };
   }, []);
 
@@ -457,6 +461,11 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     currentIndexRef.current = -1;
     queuePosRef.current = -1;
 
+    if (pauseTimerRef.current) {
+      clearTimeout(pauseTimerRef.current);
+      pauseTimerRef.current = null;
+    }
+
     if (Platform.OS === "web" && audioRef.current instanceof Audio) {
       audioRef.current.pause();
       audioRef.current = null;
@@ -490,6 +499,15 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   }, [isPlaying, isPaused]);
 
   // ─── Queue engine ─────────────────────────────────────────────────────────
+
+  const sleepGuarded = useCallback((ms: number): Promise<void> => {
+    return new Promise((resolve) => {
+      pauseTimerRef.current = setTimeout(() => {
+        pauseTimerRef.current = null;
+        resolve();
+      }, ms);
+    });
+  }, []);
 
   const runQueueFrom = useCallback(
     async (queuePos: number, consecutiveFailures = 0) => {
@@ -574,11 +592,17 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       } else if (nextPos < queue.length) {
         const nextMeditation = MEDITATIONS[queue[nextPos]];
         console.log(
-          `[Player] Track ended. Playing next: "${nextMeditation?.title ?? "unknown"}"`
+          `[Player] Track ended. Pausing before next: "${nextMeditation?.title ?? "unknown"}"`
         );
+        await sleepGuarded(BETWEEN_TRACK_PAUSE_MS);
+        if (stoppedRef.current) return;
+        console.log(`[Player] Playing next: "${nextMeditation?.title ?? "unknown"}"`);
         runQueueFrom(nextPos, 0);
       } else if (mode === "queue") {
-        console.log(`[Player] Track ended. Looping queue from start`);
+        console.log(`[Player] Track ended. Pausing before looping queue from start`);
+        await sleepGuarded(BETWEEN_TRACK_PAUSE_MS);
+        if (stoppedRef.current) return;
+        console.log(`[Player] Looping queue from start`);
         runQueueFrom(0, 0);
       } else {
         console.log(`[Player] Track ended. Queue complete.`);
@@ -588,7 +612,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         queuePosRef.current = -1;
       }
     },
-    [generateAudio, playAudioUrl, showPlaybackError]
+    [generateAudio, playAudioUrl, showPlaybackError, sleepGuarded]
   );
 
   const startQueue = useCallback(
