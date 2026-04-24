@@ -27,3 +27,7 @@ channel = "stable-25_05"
 
 [userenv.shared]
 ELEVEN_API_KEY = "sk_3c0329da30591a5cfebf61b7a3c6c48156f142dc67db33f4"
+
+[[ports]]
+localPort = 21226
+externalPort = 80
