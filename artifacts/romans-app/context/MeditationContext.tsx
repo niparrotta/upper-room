@@ -66,6 +66,11 @@ interface MeditationContextType {
   isPreparing: boolean;
   preparingTitle: string;
 
+  /** Read-only playback position of the current track, in ms. */
+  playbackPositionMs: number;
+  /** Read-only duration of the current track, in ms. 0 until known. */
+  playbackDurationMs: number;
+
   currentQueue: number[];
 
   startQueue: (indices: number[], loop: boolean) => void;
@@ -165,6 +170,8 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   const [preparingTitle, setPreparingTitle] = useState("");
   const [currentQueue, setCurrentQueue] = useState<number[]>([]);
   const [playbackError, setPlaybackError] = useState("");
+  const [playbackPositionMs, setPlaybackPositionMs] = useState(0);
+  const [playbackDurationMs, setPlaybackDurationMs] = useState(0);
 
   const errorClearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pauseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -247,6 +254,59 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       if (pauseTimerRef.current) clearTimeout(pauseTimerRef.current);
     };
   }, []);
+
+  // Reset progress whenever the active track changes.
+  useEffect(() => {
+    setPlaybackPositionMs(0);
+    setPlaybackDurationMs(0);
+  }, [currentMeditationIndex]);
+
+  // Read-only progress observer. Polls the existing audio object so the
+  // Now Playing card can show a progress bar without changing any of the
+  // playback / queue logic above.
+  useEffect(() => {
+    if (!isPlaying) return;
+    let cancelled = false;
+    const interval = setInterval(async () => {
+      if (cancelled) return;
+      const audio = audioRef.current;
+      if (!audio) return;
+      try {
+        if (Platform.OS === "web") {
+          if (typeof audio.currentTime === "number") {
+            setPlaybackPositionMs(audio.currentTime * 1000);
+          }
+          if (
+            typeof audio.duration === "number" &&
+            isFinite(audio.duration) &&
+            audio.duration > 0
+          ) {
+            setPlaybackDurationMs(audio.duration * 1000);
+          }
+        } else if (audio.getStatusAsync) {
+          const status = await audio.getStatusAsync();
+          if (cancelled) return;
+          if (status?.isLoaded) {
+            if (typeof status.positionMillis === "number") {
+              setPlaybackPositionMs(status.positionMillis);
+            }
+            if (
+              typeof status.durationMillis === "number" &&
+              status.durationMillis > 0
+            ) {
+              setPlaybackDurationMs(status.durationMillis);
+            }
+          }
+        }
+      } catch {
+        // Ignore polling errors — they don't affect playback.
+      }
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [isPlaying, currentMeditationIndex]);
 
   // ─── Toast helpers ────────────────────────────────────────────────────────
 
@@ -797,6 +857,8 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         setLoopMode,
         isPreparing,
         preparingTitle,
+        playbackPositionMs,
+        playbackDurationMs,
         currentQueue,
         startQueue,
         stopPlayback,

@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { NowPlayingCard } from "@/components/NowPlayingCard";
 import { useAuth } from "@/context/AuthContext";
 import {
   CATEGORY_META,
@@ -42,16 +43,8 @@ export default function LibraryScreen() {
   const { user } = useAuth();
   const {
     currentMeditationIndex,
-    currentTrack,
-    nextTrack,
     isPlaying,
-    isPaused,
-    pause,
-    resume,
     loopMode,
-    toggleLoopMode,
-    nextTrack_action,
-    previousTrack,
     currentQueue,
     isPreparing,
     preparingTitle,
@@ -69,8 +62,8 @@ export default function LibraryScreen() {
   const hasCustomVoice = Boolean(user?.customVoiceId);
 
   const topPad = Platform.OS === "web" ? 67 + 16 : insets.top + 16;
-  const botPad = Platform.OS === "web" ? 34 + 160 : insets.bottom + 160;
-  const miniPlayerBottom = Platform.OS === "web" ? 34 + 56 : insets.bottom + 56;
+  // Tab bar is ~84pt; leave breathing room so nothing hides behind it.
+  const botPad = Platform.OS === "web" ? 34 + 110 : insets.bottom + 110;
 
   const allIndices = MEDITATIONS.map((_, i) => i);
   const isPlayAllActive =
@@ -128,8 +121,6 @@ export default function LibraryScreen() {
       playMeditation(index);
     }
   };
-
-  const showMiniPlayer = currentMeditationIndex >= 0 || isPlaying;
 
   return (
     <View style={[styles.container, { backgroundColor: colors.deepNavy }]}>
@@ -243,6 +234,9 @@ export default function LibraryScreen() {
           </Pressable>
         )}
 
+        {/* Now Playing card — sits above the global controls */}
+        <NowPlayingCard />
+
         {/* Global controls */}
         <View style={styles.globalControls}>
           <Pressable
@@ -329,7 +323,7 @@ export default function LibraryScreen() {
             <View key={category} style={styles.categorySection}>
               {/* Category header */}
               <View style={styles.categoryHeader}>
-                <View>
+                <View style={styles.categoryHeaderText}>
                   <Text
                     style={[
                       styles.categoryName,
@@ -456,17 +450,44 @@ export default function LibraryScreen() {
 
                       <View style={styles.cardTop}>
                         <View style={styles.cardInfo}>
-                          <Text
-                            style={[
-                              styles.cardTitle,
-                              {
-                                color: colors.cream,
-                                fontFamily: "Inter_600SemiBold",
-                              },
-                            ]}
-                          >
-                            {meditation.title}
-                          </Text>
+                          <View style={styles.cardTitleRow}>
+                            {isActive && (
+                              <View
+                                style={[
+                                  styles.activePill,
+                                  { backgroundColor: colors.gold },
+                                ]}
+                              >
+                                <Feather
+                                  name="volume-2"
+                                  size={9}
+                                  color={colors.deepNavy}
+                                />
+                                <Text
+                                  style={[
+                                    styles.activePillText,
+                                    {
+                                      color: colors.deepNavy,
+                                      fontFamily: "Inter_600SemiBold",
+                                    },
+                                  ]}
+                                >
+                                  Playing
+                                </Text>
+                              </View>
+                            )}
+                            <Text
+                              style={[
+                                styles.cardTitle,
+                                {
+                                  color: colors.cream,
+                                  fontFamily: "Inter_600SemiBold",
+                                },
+                              ]}
+                            >
+                              {meditation.title}
+                            </Text>
+                          </View>
                           <Text
                             style={[
                               styles.cardScripture,
@@ -580,7 +601,7 @@ export default function LibraryScreen() {
                             ]}
                           >
                             <Feather
-                              name={isActive ? "volume-2" : "play"}
+                              name={isActive ? "pause" : "play"}
                               size={15}
                               color={isActive ? colors.deepNavy : colors.gold}
                             />
@@ -608,159 +629,6 @@ export default function LibraryScreen() {
           );
         })}
       </ScrollView>
-
-      {/* ── Mini-player ─────────────────────────────────────────────────────── */}
-      {showMiniPlayer && (
-        <View
-          style={[
-            styles.miniPlayer,
-            {
-              bottom: miniPlayerBottom,
-              backgroundColor: "rgba(10,14,26,0.97)",
-              borderColor: colors.border,
-            },
-          ]}
-        >
-          <LinearGradient
-            colors={["rgba(212,175,55,0.08)", "transparent"]}
-            style={StyleSheet.absoluteFillObject}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-          />
-
-          {/* Track info */}
-          <View style={styles.miniPlayerInfo}>
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.miniPlayerTitle,
-                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              {currentTrack?.title ?? "—"}
-            </Text>
-            {nextTrack ? (
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.miniPlayerNext,
-                  { color: colors.mutedForeground, fontFamily: "Inter_400Regular" },
-                ]}
-              >
-                Next: {nextTrack.title}
-              </Text>
-            ) : (
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.miniPlayerNext,
-                  { color: colors.mutedForeground, fontFamily: "Inter_400Regular" },
-                ]}
-              >
-                {currentQueue.length > 1
-                  ? `${currentQueue.length} tracks`
-                  : currentTrack?.scripture ?? ""}
-              </Text>
-            )}
-          </View>
-
-          {/* Controls */}
-          <View style={styles.miniPlayerControls}>
-            {/* Loop mode toggle */}
-            <Pressable
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                toggleLoopMode();
-              }}
-              style={[
-                styles.miniBtn,
-                {
-                  backgroundColor:
-                    loopMode !== "off"
-                      ? "rgba(212,175,55,0.18)"
-                      : "transparent",
-                },
-              ]}
-            >
-              <Feather
-                name="repeat"
-                size={15}
-                color={loopMode !== "off" ? colors.gold : colors.mutedForeground}
-              />
-              {loopMode === "one" && (
-                <Text style={[styles.loopOneBadge, { color: colors.gold }]}>
-                  1
-                </Text>
-              )}
-            </Pressable>
-
-            {/* Previous */}
-            <Pressable
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                previousTrack();
-              }}
-              style={styles.miniBtn}
-            >
-              <Feather
-                name="skip-back"
-                size={18}
-                color={colors.creamMuted}
-              />
-            </Pressable>
-
-            {/* Play / Pause / Resume */}
-            <Pressable
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                if (isPlaying && !isPaused) {
-                  pause();
-                } else if (isPlaying && isPaused) {
-                  resume();
-                } else if (currentMeditationIndex >= 0) {
-                  playMeditation(currentMeditationIndex);
-                }
-              }}
-              style={[
-                styles.miniPlayBtn,
-                { backgroundColor: colors.gold },
-              ]}
-            >
-              <Feather
-                name={isPlaying && !isPaused ? "pause" : "play"}
-                size={18}
-                color={colors.deepNavy}
-              />
-            </Pressable>
-
-            {/* Next */}
-            <Pressable
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                nextTrack_action();
-              }}
-              style={styles.miniBtn}
-            >
-              <Feather
-                name="skip-forward"
-                size={18}
-                color={colors.creamMuted}
-              />
-            </Pressable>
-
-            {/* Close */}
-            <Pressable
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                stopPlayback();
-              }}
-              style={styles.miniBtn}
-            >
-              <Feather name="x" size={15} color={colors.mutedForeground} />
-            </Pressable>
-          </View>
-        </View>
-      )}
     </View>
   );
 }
@@ -843,6 +711,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     marginBottom: 12,
+    gap: 12,
+  },
+  categoryHeaderText: {
+    flex: 1,
+    minWidth: 0,
   },
   categoryName: {
     fontSize: 18,
@@ -890,13 +763,33 @@ const styles = StyleSheet.create({
     flex: 1,
     marginRight: 12,
   },
+  cardTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 6,
+    marginBottom: 3,
+  },
   cardTitle: {
     fontSize: 15,
-    marginBottom: 3,
+    flexShrink: 1,
   },
   cardScripture: {
     fontSize: 12,
     letterSpacing: 0.4,
+  },
+  activePill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  activePillText: {
+    fontSize: 9,
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
   },
   cardActions: {
     flexDirection: "row",
@@ -935,63 +828,5 @@ const styles = StyleSheet.create({
   cardText: {
     fontSize: 13,
     lineHeight: 19,
-  },
-
-  // ── Mini-player ────────────────────────────────────────────────────────────
-  miniPlayer: {
-    position: "absolute",
-    left: 12,
-    right: 12,
-    borderRadius: 16,
-    borderWidth: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    gap: 10,
-    overflow: "hidden",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
-    shadowRadius: 12,
-    elevation: 12,
-  },
-  miniPlayerInfo: {
-    flex: 1,
-    minWidth: 0,
-  },
-  miniPlayerTitle: {
-    fontSize: 14,
-    marginBottom: 2,
-  },
-  miniPlayerNext: {
-    fontSize: 11,
-  },
-  miniPlayerControls: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-  miniBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  miniPlayBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  loopOneBadge: {
-    position: "absolute",
-    bottom: 2,
-    right: 2,
-    fontSize: 8,
-    fontFamily: "Inter_600SemiBold",
-    lineHeight: 10,
   },
 });
