@@ -1,8 +1,10 @@
 import { Router } from "express";
-import { ReplitConnectors } from "@replit/connectors-sdk";
 import { logger } from "../lib/logger";
 
 const router = Router();
+
+const ELEVENLABS_API_KEY = process.env.ELEVENLABS_API_KEY!;
+const ELEVENLABS_BASE = "https://api.elevenlabs.io";
 
 // ElevenLabs default voice IDs
 const DEFAULT_VOICES = {
@@ -38,7 +40,6 @@ router.get("/", (req, res) => {
 });
 
 // POST /api/meditations/generate — generate TTS audio for a meditation
-// Body: { meditationId, voiceId?, voiceType? }
 router.post("/generate", async (req, res) => {
   const { meditationId, voiceId, voiceType = "female" } = req.body;
 
@@ -48,18 +49,16 @@ router.post("/generate", async (req, res) => {
     return;
   }
 
-  const targetVoiceId = voiceId || DEFAULT_VOICES[voiceType as "female" | "male"] || DEFAULT_VOICES.female;
+  const targetVoiceId =
+    voiceId || DEFAULT_VOICES[voiceType as "female" | "male"] || DEFAULT_VOICES.female;
 
   try {
-    const connectors = new ReplitConnectors();
-
-    // ElevenLabs TTS via proxy
-    const response = await connectors.proxy(
-      "elevenlabs",
-      `/v1/text-to-speech/${targetVoiceId}`,
+    const response = await fetch(
+      `${ELEVENLABS_BASE}/v1/text-to-speech/${targetVoiceId}`,
       {
         method: "POST",
         headers: {
+          "xi-api-key": ELEVENLABS_API_KEY,
           "Content-Type": "application/json",
           Accept: "audio/mpeg",
         },
@@ -78,12 +77,11 @@ router.post("/generate", async (req, res) => {
 
     if (!response.ok) {
       const errText = await response.text();
-      req.log.error({ status: response.status, errText }, "ElevenLabs error");
+      req.log.error({ status: response.status, errText }, "ElevenLabs TTS error");
       res.status(502).json({ error: "Voice generation failed", details: errText });
       return;
     }
 
-    // Stream audio back to the client
     const audioBuffer = await response.arrayBuffer();
     res.setHeader("Content-Type", "audio/mpeg");
     res.setHeader("Content-Length", audioBuffer.byteLength);
@@ -97,9 +95,8 @@ router.post("/generate", async (req, res) => {
 // GET /api/meditations/voices — list available ElevenLabs voices
 router.get("/voices", async (req, res) => {
   try {
-    const connectors = new ReplitConnectors();
-    const response = await connectors.proxy("elevenlabs", "/v1/voices", {
-      method: "GET",
+    const response = await fetch(`${ELEVENLABS_BASE}/v1/voices`, {
+      headers: { "xi-api-key": ELEVENLABS_API_KEY },
     });
     const data = await response.json();
     res.json(data);
@@ -110,7 +107,6 @@ router.get("/voices", async (req, res) => {
 });
 
 // POST /api/meditations/clone-voice — clone a voice from uploaded audio
-// Body: { name, description, files: base64[] }
 router.post("/clone-voice", async (req, res) => {
   const { name, description, audioBase64 } = req.body;
 
@@ -120,19 +116,16 @@ router.post("/clone-voice", async (req, res) => {
   }
 
   try {
-    const connectors = new ReplitConnectors();
-
-    // Build multipart form data
     const boundary = "----FormBoundary" + Date.now().toString(36);
     const audioBuffer = Buffer.from(audioBase64, "base64");
 
     const parts: Buffer[] = [];
     const nl = "\r\n";
 
-    const addField = (name: string, value: string) => {
+    const addField = (fieldName: string, value: string) => {
       parts.push(
         Buffer.from(
-          `--${boundary}${nl}Content-Disposition: form-data; name="${name}"${nl}${nl}${value}${nl}`
+          `--${boundary}${nl}Content-Disposition: form-data; name="${fieldName}"${nl}${nl}${value}${nl}`
         )
       );
     };
@@ -142,7 +135,7 @@ router.post("/clone-voice", async (req, res) => {
 
     parts.push(
       Buffer.from(
-        `--${boundary}${nl}Content-Disposition: form-data; name="files"; filename="voice_sample.mp3"${nl}Content-Type: audio/mpeg${nl}${nl}`
+        `--${boundary}${nl}Content-Disposition: form-data; name="files"; filename="voice_sample.webm"${nl}Content-Type: audio/webm${nl}${nl}`
       )
     );
     parts.push(audioBuffer);
@@ -150,9 +143,10 @@ router.post("/clone-voice", async (req, res) => {
 
     const body = Buffer.concat(parts);
 
-    const response = await connectors.proxy("elevenlabs", "/v1/voices/add", {
+    const response = await fetch(`${ELEVENLABS_BASE}/v1/voices/add`, {
       method: "POST",
       headers: {
+        "xi-api-key": ELEVENLABS_API_KEY,
         "Content-Type": `multipart/form-data; boundary=${boundary}`,
         "Content-Length": body.length.toString(),
       },
@@ -163,11 +157,18 @@ router.post("/clone-voice", async (req, res) => {
       const errText = await response.text();
       req.log.error({ status: response.status, errText }, "Voice clone error");
 
-      // Detect paid-plan-required error and return a clear message
       if (errText.includes("paid_plan_required") || errText.includes("can_not_use_instant_voice_cloning")) {
         res.status(402).json({
           error: "upgrade_required",
-          message: "Voice cloning requires an ElevenLabs paid plan (Starter, $5/mo). Please upgrade your ElevenLabs account at elevenlabs.io, then reconnect and try again.",
+          message: "Voice cloning requires an ElevenLabs paid plan.",
+        });
+        return;
+      }
+
+      if (errText.includes("voice_limit_reached")) {
+        res.status(402).json({
+          error: "voice_limit_reached",
+          message: "You've reached your ElevenLabs voice limit. Please delete some voices at elevenlabs.io/app/voice-lab and try again.",
         });
         return;
       }

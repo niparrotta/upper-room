@@ -257,12 +257,14 @@ export default function VoiceScreen() {
 
       const data = await response.json();
 
-      if (response.status === 402 || data.error === "upgrade_required") {
-        Alert.alert(
-          "ElevenLabs Upgrade Required",
-          "Voice cloning requires an ElevenLabs paid plan (Starter is $5/mo and includes 3 custom voices).\n\nVisit elevenlabs.io to upgrade, then come back and try again.",
-          [{ text: "OK" }]
-        );
+      if (data.error === "upgrade_required") {
+        Alert.alert("Upgrade Required", data.message || "Voice cloning requires an ElevenLabs paid plan.", [{ text: "OK" }]);
+        setRecordingState("recorded");
+        return;
+      }
+
+      if (data.error === "voice_limit_reached") {
+        Alert.alert("Voice Limit Reached", data.message || "You've reached your ElevenLabs voice limit. Please delete some voices and try again.", [{ text: "OK" }]);
         setRecordingState("recorded");
         return;
       }
