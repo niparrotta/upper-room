@@ -22,7 +22,7 @@ import { useMeditation } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
 
 // ─── Recording script (~90 seconds of reading) ─────────────────────────────
-const RECORDING_SCRIPT = `I am still because I know God is with me. I am anxious for nothing, and my mind rests in perfect peace. I forgive everyone who has wronged me, I release every offense, and my heart becomes light and free. I am slow to anger, I choose peace, and calmness guides everything I do. I trust that all things are working together for my good, and I move forward with faith, knowing I am loved, known, and never alone.`;
+const RECORDING_SCRIPT = `The morning light came in slowly through the window, casting long shadows across the floor. She sat at the kitchen table with a warm cup of coffee, watching the steam rise and disappear into the air. Outside, the neighborhood was quiet — just birdsong and the distant sound of a car driving past. She took a deep breath and reminded herself that today was a fresh start, full of possibility.`;
 
 const BASE_URL = `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
 
