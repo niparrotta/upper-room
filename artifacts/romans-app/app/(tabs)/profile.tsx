@@ -173,13 +173,19 @@ export default function ProfileScreen() {
             <View
               style={[
                 styles.accountCard,
-                { backgroundColor: colors.card, borderColor: colors.border },
+                {
+                  backgroundColor: "rgba(255,255,255,0.025)",
+                  borderColor: "rgba(212,175,55,0.28)",
+                },
               ]}
             >
               <View
                 style={[
                   styles.accountIcon,
-                  { backgroundColor: colors.highlightStrong, borderColor: colors.gold },
+                  {
+                    backgroundColor: colors.highlightStrong,
+                    borderColor: "rgba(212,175,55,0.40)",
+                  },
                 ]}
               >
                 <Feather name="user" size={20} color={colors.gold} />
@@ -208,7 +214,7 @@ export default function ProfileScreen() {
                 style={({ pressed }) => [
                   styles.signOutBtn,
                   {
-                    borderColor: colors.lightNavy,
+                    borderColor: "rgba(212,175,55,0.28)",
                     opacity: pressed ? 0.7 : 1,
                   },
                 ]}
@@ -224,8 +230,8 @@ export default function ProfileScreen() {
               style={({ pressed }) => [
                 styles.signInCta,
                 {
-                  backgroundColor: colors.midNavy,
-                  borderColor: colors.lightNavy,
+                  backgroundColor: "rgba(255,255,255,0.025)",
+                  borderColor: "rgba(212,175,55,0.28)",
                   opacity: pressed ? 0.85 : 1,
                 },
               ]}
@@ -286,7 +292,10 @@ export default function ProfileScreen() {
             <View
               style={[
                 styles.voiceStatus,
-                { backgroundColor: colors.card, borderColor: colors.gold },
+                {
+                  backgroundColor: "rgba(255,255,255,0.025)",
+                  borderColor: "rgba(212,175,55,0.40)",
+                },
               ]}
             >
               <View
@@ -483,8 +492,12 @@ function DefaultVoiceCard({
       style={({ pressed }) => [
         styles.voiceCard,
         {
-          backgroundColor: active ? colors.highlightStrong : colors.midNavy,
-          borderColor: active ? colors.gold : colors.lightNavy,
+          backgroundColor: active
+            ? colors.highlightStrong
+            : "rgba(255,255,255,0.025)",
+          borderColor: active
+            ? "rgba(212,175,55,0.55)"
+            : "rgba(212,175,55,0.28)",
           opacity: pressed ? 0.85 : 1,
         },
       ]}

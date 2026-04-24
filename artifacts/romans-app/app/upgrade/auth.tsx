@@ -91,7 +91,7 @@ export default function UpgradeAuthScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+    <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <Pressable
           onPress={() => {
@@ -116,18 +116,40 @@ export default function UpgradeAuthScreen() {
             size={22}
             color={colors.creamMuted}
           />
-          <Text style={[styles.backText, { color: colors.creamMuted }]}>
+          <Text
+            style={[
+              styles.backText,
+              { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
+            ]}
+          >
             {fromProfile ? "Close" : "Back"}
           </Text>
         </Pressable>
 
         {fromProfile ? null : (
-          <Text style={[styles.eyebrow, { color: colors.gold }]}>STEP 2 OF 4</Text>
+          <Text
+            style={[
+              styles.eyebrow,
+              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            STEP 2 OF 4
+          </Text>
         )}
-        <Text style={[styles.title, { color: colors.cream }]}>
+        <Text
+          style={[
+            styles.title,
+            { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+          ]}
+        >
           {mode === "signup" ? "Create your account" : "Welcome back"}
         </Text>
-        <Text style={[styles.subtitle, { color: colors.creamMuted }]}>
+        <Text
+          style={[
+            styles.subtitle,
+            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+          ]}
+        >
           We use your email so your custom-voice meditation stays linked to
           you across devices.
         </Text>
@@ -148,7 +170,14 @@ export default function UpgradeAuthScreen() {
         </View>
 
         <View style={styles.formGroup}>
-          <Text style={[styles.label, { color: colors.creamMuted }]}>Email</Text>
+          <Text
+            style={[
+              styles.label,
+              { color: colors.creamMuted, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            Email
+          </Text>
           <TextInput
             value={email}
             onChangeText={setEmail}
@@ -159,13 +188,25 @@ export default function UpgradeAuthScreen() {
             placeholderTextColor={colors.mutedForeground}
             style={[
               styles.input,
-              { color: colors.cream, backgroundColor: colors.midNavy, borderColor: colors.lightNavy },
+              {
+                color: colors.cream,
+                backgroundColor: "rgba(255,255,255,0.04)",
+                borderColor: "rgba(212,175,55,0.28)",
+                fontFamily: "Inter_500Medium",
+              },
             ]}
           />
         </View>
 
         <View style={styles.formGroup}>
-          <Text style={[styles.label, { color: colors.creamMuted }]}>Password</Text>
+          <Text
+            style={[
+              styles.label,
+              { color: colors.creamMuted, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            Password
+          </Text>
           <TextInput
             value={password}
             onChangeText={setPassword}
@@ -174,14 +215,24 @@ export default function UpgradeAuthScreen() {
             placeholderTextColor={colors.mutedForeground}
             style={[
               styles.input,
-              { color: colors.cream, backgroundColor: colors.midNavy, borderColor: colors.lightNavy },
+              {
+                color: colors.cream,
+                backgroundColor: "rgba(255,255,255,0.04)",
+                borderColor: "rgba(212,175,55,0.28)",
+                fontFamily: "Inter_500Medium",
+              },
             ]}
           />
         </View>
 
         {mode === "signup" ? (
           <View style={styles.formGroup}>
-            <Text style={[styles.label, { color: colors.creamMuted }]}>
+            <Text
+              style={[
+                styles.label,
+                { color: colors.creamMuted, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
               Confirm password
             </Text>
             <TextInput
@@ -194,8 +245,9 @@ export default function UpgradeAuthScreen() {
                 styles.input,
                 {
                   color: colors.cream,
-                  backgroundColor: colors.midNavy,
-                  borderColor: colors.lightNavy,
+                  backgroundColor: "rgba(255,255,255,0.04)",
+                  borderColor: "rgba(212,175,55,0.28)",
+                  fontFamily: "Inter_500Medium",
                 },
               ]}
             />
@@ -203,7 +255,12 @@ export default function UpgradeAuthScreen() {
         ) : null}
 
         {error ? (
-          <Text style={[styles.error, { color: colors.destructive }]}>
+          <Text
+            style={[
+              styles.error,
+              { color: colors.destructive, fontFamily: "Inter_400Regular" },
+            ]}
+          >
             {error}
           </Text>
         ) : null}
@@ -222,7 +279,12 @@ export default function UpgradeAuthScreen() {
           {busy ? (
             <ActivityIndicator color={colors.deepNavy} />
           ) : (
-            <Text style={[styles.ctaText, { color: colors.deepNavy }]}>
+            <Text
+              style={[
+                styles.ctaText,
+                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
               {mode === "signup" ? "Create account" : "Sign in"}
             </Text>
           )}
@@ -246,8 +308,10 @@ function ModeTab({ label, active, onPress, colors }: ModeTabProps) {
       style={({ pressed }) => [
         styles.tab,
         {
-          backgroundColor: active ? colors.gold : "transparent",
-          borderColor: active ? colors.gold : colors.lightNavy,
+          backgroundColor: active ? colors.gold : "rgba(255,255,255,0.025)",
+          borderColor: active
+            ? colors.gold
+            : "rgba(212,175,55,0.28)",
           opacity: pressed ? 0.85 : 1,
         },
       ]}
@@ -255,7 +319,10 @@ function ModeTab({ label, active, onPress, colors }: ModeTabProps) {
       <Text
         style={[
           styles.tabText,
-          { color: active ? colors.deepNavy : colors.creamMuted },
+          {
+            color: active ? colors.deepNavy : colors.creamMuted,
+            fontFamily: "Inter_600SemiBold",
+          },
         ]}
       >
         {label}
@@ -265,7 +332,7 @@ function ModeTab({ label, active, onPress, colors }: ModeTabProps) {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1 },
+  safe: { flex: 1, backgroundColor: "transparent" },
   scroll: { padding: 24, paddingBottom: 60 },
   backRow: {
     flexDirection: "row",
@@ -276,11 +343,11 @@ const styles = StyleSheet.create({
   backText: { fontSize: 14 },
   eyebrow: {
     fontSize: 11,
-    letterSpacing: 2.5,
-    fontWeight: "600",
+    letterSpacing: 2,
+    textTransform: "uppercase",
     marginBottom: 12,
   },
-  title: { fontSize: 28, fontWeight: "700", lineHeight: 34, marginBottom: 12 },
+  title: { fontSize: 28, lineHeight: 34, letterSpacing: -0.3, marginBottom: 12 },
   subtitle: { fontSize: 15, lineHeight: 22, marginBottom: 24 },
   tabsRow: { flexDirection: "row", gap: 12, marginBottom: 24 },
   tab: {
@@ -290,9 +357,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: "center",
   },
-  tabText: { fontSize: 14, fontWeight: "600" },
+  tabText: { fontSize: 14 },
   formGroup: { marginBottom: 16 },
-  label: { fontSize: 12, fontWeight: "600", letterSpacing: 1.2, marginBottom: 8 },
+  label: { fontSize: 12, letterSpacing: 1.2, marginBottom: 8 },
   input: {
     borderRadius: 12,
     paddingVertical: 14,
@@ -307,5 +374,5 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginTop: 12,
   },
-  ctaText: { fontSize: 16, fontWeight: "700" },
+  ctaText: { fontSize: 16, letterSpacing: 0.2 },
 });

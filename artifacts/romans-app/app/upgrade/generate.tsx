@@ -125,13 +125,30 @@ export default function UpgradeGenerateScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+    <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.scroll}>
-        <Text style={[styles.eyebrow, { color: colors.gold }]}>STEP 4 OF 4</Text>
-        <Text style={[styles.title, { color: colors.cream }]}>
+        <Text
+          style={[
+            styles.eyebrow,
+            { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+          ]}
+        >
+          STEP 4 OF 4
+        </Text>
+        <Text
+          style={[
+            styles.title,
+            { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+          ]}
+        >
           {stage === "done" ? "Your voice is ready" : "Cloning your voice"}
         </Text>
-        <Text style={[styles.subtitle, { color: colors.creamMuted }]}>
+        <Text
+          style={[
+            styles.subtitle,
+            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+          ]}
+        >
           {stage === "done"
             ? `“${meditation?.title}” will play first in your own voice, followed by the rest of your library.`
             : "Hang tight while we send your recording to ElevenLabs and generate your meditation. This usually takes under a minute."}
@@ -140,7 +157,10 @@ export default function UpgradeGenerateScreen() {
         <View
           style={[
             styles.progressCard,
-            { backgroundColor: colors.midNavy, borderColor: colors.lightNavy },
+            {
+              backgroundColor: "rgba(255,255,255,0.025)",
+              borderColor: "rgba(212,175,55,0.28)",
+            },
           ]}
         >
           <ProgressRow
@@ -168,7 +188,7 @@ export default function UpgradeGenerateScreen() {
             style={[
               styles.errorBox,
               {
-                backgroundColor: colors.midNavy,
+                backgroundColor: "rgba(255,255,255,0.025)",
                 borderColor: colors.destructive,
               },
             ]}
@@ -179,7 +199,12 @@ export default function UpgradeGenerateScreen() {
               contentContainerStyle={styles.errorScrollContent}
               nestedScrollEnabled
             >
-              <Text style={[styles.errorText, { color: colors.cream }]}>
+              <Text
+                style={[
+                  styles.errorText,
+                  { color: colors.cream, fontFamily: "Inter_400Regular" },
+                ]}
+              >
                 {error ?? "Something went wrong."}
               </Text>
             </ScrollView>
@@ -194,7 +219,12 @@ export default function UpgradeGenerateScreen() {
               { backgroundColor: colors.gold, opacity: pressed ? 0.85 : 1 },
             ]}
           >
-            <Text style={[styles.ctaText, { color: colors.deepNavy }]}>
+            <Text
+              style={[
+                styles.ctaText,
+                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
               Play in the library
             </Text>
           </Pressable>
@@ -205,13 +235,18 @@ export default function UpgradeGenerateScreen() {
               style={({ pressed }) => [
                 styles.secondaryCta,
                 {
-                  backgroundColor: colors.midNavy,
-                  borderColor: colors.lightNavy,
+                  backgroundColor: "rgba(255,255,255,0.025)",
+                  borderColor: "rgba(212,175,55,0.28)",
                   opacity: pressed ? 0.85 : 1,
                 },
               ]}
             >
-              <Text style={[styles.secondaryText, { color: colors.cream }]}>
+              <Text
+                style={[
+                  styles.secondaryText,
+                  { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
                 Re-record
               </Text>
             </Pressable>
@@ -229,15 +264,34 @@ export default function UpgradeGenerateScreen() {
                 },
               ]}
             >
-              <Text style={[styles.ctaText, { color: colors.deepNavy }]}>
+              <Text
+                style={[
+                  styles.ctaText,
+                  { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
                 Try again
               </Text>
             </Pressable>
           </View>
         ) : (
-          <View style={[styles.cta, { backgroundColor: colors.midNavy }]}>
+          <View
+            style={[
+              styles.cta,
+              {
+                backgroundColor: "rgba(255,255,255,0.025)",
+                borderWidth: 1,
+                borderColor: "rgba(212,175,55,0.28)",
+              },
+            ]}
+          >
             <ActivityIndicator color={colors.gold} />
-            <Text style={[styles.ctaPlaceholder, { color: colors.creamMuted }]}>
+            <Text
+              style={[
+                styles.ctaPlaceholder,
+                { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
+              ]}
+            >
               Working…
             </Text>
           </View>
@@ -312,7 +366,9 @@ function ProgressRow({ label, done, active, colors }: ProgressRowProps) {
         style={[
           styles.progressIcon,
           {
-            backgroundColor: done ? colors.gold : colors.lightNavy,
+            backgroundColor: done ? colors.gold : "rgba(255,255,255,0.06)",
+            borderWidth: done ? 0 : 1,
+            borderColor: "rgba(212,175,55,0.28)",
           },
         ]}
       >
@@ -325,7 +381,11 @@ function ProgressRow({ label, done, active, colors }: ProgressRowProps) {
       <Text
         style={[
           styles.progressLabel,
-          { color: done || active ? colors.cream : colors.creamMuted },
+          {
+            color: done || active ? colors.cream : colors.creamMuted,
+            fontFamily:
+              done || active ? "Inter_500Medium" : "Inter_400Regular",
+          },
         ]}
       >
         {label}
@@ -354,14 +414,19 @@ function stageOrder(stage: Stage): number {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1 },
+  safe: { flex: 1, backgroundColor: "transparent" },
   scroll: { padding: 24, paddingBottom: 60 },
-  eyebrow: { fontSize: 11, letterSpacing: 2.5, fontWeight: "600", marginBottom: 12 },
-  title: { fontSize: 28, fontWeight: "700", lineHeight: 34, marginBottom: 12 },
+  eyebrow: {
+    fontSize: 11,
+    letterSpacing: 2,
+    textTransform: "uppercase",
+    marginBottom: 12,
+  },
+  title: { fontSize: 28, lineHeight: 34, letterSpacing: -0.3, marginBottom: 12 },
   subtitle: { fontSize: 15, lineHeight: 22, marginBottom: 24 },
   progressCard: {
     padding: 20,
-    borderRadius: 16,
+    borderRadius: 18,
     borderWidth: 1,
     gap: 16,
     marginBottom: 24,
@@ -395,7 +460,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 12,
   },
-  ctaText: { fontSize: 16, fontWeight: "700" },
+  ctaText: { fontSize: 16, letterSpacing: 0.2 },
   ctaPlaceholder: { fontSize: 14 },
   actionRow: { flexDirection: "row", gap: 12 },
   secondaryCta: {
@@ -405,5 +470,5 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: "center",
   },
-  secondaryText: { fontSize: 14, fontWeight: "600" },
+  secondaryText: { fontSize: 14 },
 });

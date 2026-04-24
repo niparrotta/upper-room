@@ -32,16 +32,31 @@ export default function VoicePickerScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+    <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.header}>
-          <Text style={[styles.eyebrow, { color: colors.gold }]}>
+          <Text
+            style={[
+              styles.eyebrow,
+              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
             ROMANS 12:2
           </Text>
-          <Text style={[styles.title, { color: colors.cream }]}>
+          <Text
+            style={[
+              styles.title,
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
             Choose your meditation voice
           </Text>
-          <Text style={[styles.subtitle, { color: colors.creamMuted }]}>
+          <Text
+            style={[
+              styles.subtitle,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
             Pick a default narrator. Every meditation in the library will play
             in this voice. You can record your own voice later.
           </Text>
@@ -68,7 +83,12 @@ export default function VoicePickerScreen() {
           />
         </View>
 
-        <Text style={[styles.footnote, { color: colors.mutedForeground }]}>
+        <Text
+          style={[
+            styles.footnote,
+            { color: colors.mutedForeground, fontFamily: "Inter_400Regular" },
+          ]}
+        >
           You can switch voices any time from your Profile.
         </Text>
       </ScrollView>
@@ -102,8 +122,10 @@ function VoiceCard({
       style={({ pressed }) => [
         styles.card,
         {
-          backgroundColor: colors.midNavy,
-          borderColor: pressed ? colors.gold : colors.lightNavy,
+          backgroundColor: "rgba(255,255,255,0.025)",
+          borderColor: pressed
+            ? "rgba(212,175,55,0.55)"
+            : "rgba(212,175,55,0.28)",
           opacity: disabled && !loading ? 0.5 : 1,
         },
       ]}
@@ -111,14 +133,29 @@ function VoiceCard({
       <View
         style={[
           styles.cardIcon,
-          { backgroundColor: colors.highlightStrong, borderColor: colors.gold },
+          {
+            backgroundColor: colors.highlightStrong,
+            borderColor: "rgba(212,175,55,0.40)",
+          },
         ]}
       >
         <Feather name={icon} size={28} color={colors.gold} />
       </View>
       <View style={styles.cardBody}>
-        <Text style={[styles.cardLabel, { color: colors.cream }]}>{label}</Text>
-        <Text style={[styles.cardDesc, { color: colors.creamMuted }]}>
+        <Text
+          style={[
+            styles.cardLabel,
+            { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+          ]}
+        >
+          {label}
+        </Text>
+        <Text
+          style={[
+            styles.cardDesc,
+            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+          ]}
+        >
           {description}
         </Text>
       </View>
@@ -132,16 +169,16 @@ function VoiceCard({
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1 },
+  safe: { flex: 1, backgroundColor: "transparent" },
   scroll: { flexGrow: 1, paddingHorizontal: 24, paddingVertical: 32 },
   header: { marginBottom: 36, marginTop: 12 },
   eyebrow: {
-    fontSize: 12,
-    letterSpacing: 3,
-    fontWeight: "600",
+    fontSize: 11,
+    letterSpacing: 2,
+    textTransform: "uppercase",
     marginBottom: 12,
   },
-  title: { fontSize: 32, fontWeight: "700", lineHeight: 38, marginBottom: 12 },
+  title: { fontSize: 30, lineHeight: 36, letterSpacing: -0.3, marginBottom: 12 },
   subtitle: { fontSize: 16, lineHeight: 24 },
   cards: { gap: 16, marginBottom: 24 },
   card: {
@@ -161,7 +198,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   cardBody: { flex: 1 },
-  cardLabel: { fontSize: 18, fontWeight: "600", marginBottom: 4 },
+  cardLabel: { fontSize: 18, letterSpacing: -0.2, marginBottom: 4 },
   cardDesc: { fontSize: 13, lineHeight: 18 },
   footnote: { fontSize: 13, textAlign: "center", marginTop: 8 },
 });

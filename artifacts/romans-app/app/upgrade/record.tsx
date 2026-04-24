@@ -375,7 +375,7 @@ export default function UpgradeRecordScreen() {
     COUNTDOWN_STEPS[Math.min(countdownIndex, COUNTDOWN_STEPS.length - 1)];
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+    <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <Pressable
           onPress={() => router.back()}
@@ -383,19 +383,46 @@ export default function UpgradeRecordScreen() {
           style={styles.backRow}
         >
           <Feather name="chevron-left" size={22} color={colors.creamMuted} />
-          <Text style={[styles.backText, { color: colors.creamMuted }]}>
+          <Text
+            style={[
+              styles.backText,
+              { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
+            ]}
+          >
             Back
           </Text>
         </Pressable>
 
-        <Text style={[styles.eyebrow, { color: colors.gold }]}>STEP 3 OF 4</Text>
-        <Text style={[styles.title, { color: colors.cream }]}>
+        <Text
+          style={[
+            styles.eyebrow,
+            { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+          ]}
+        >
+          STEP 3 OF 4
+        </Text>
+        <Text
+          style={[
+            styles.title,
+            { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+          ]}
+        >
           Record your voice
         </Text>
-        <Text style={[styles.subtitle, { color: colors.cream }]}>
+        <Text
+          style={[
+            styles.subtitle,
+            { color: colors.cream, fontFamily: "Inter_500Medium" },
+          ]}
+        >
           Your meditation voice will sound exactly as fast as you read this.
         </Text>
-        <Text style={[styles.subtitle, { color: colors.creamMuted }]}>
+        <Text
+          style={[
+            styles.subtitle,
+            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+          ]}
+        >
           Read each line slowly, breathe at every pause, and let your voice
           settle. Aim for at least 30 seconds.
         </Text>
@@ -407,17 +434,30 @@ export default function UpgradeRecordScreen() {
           background-noise removal helps, but starting clean helps far
           more.
         */}
-        <Text style={[styles.hint, { color: colors.creamMuted }]}>
+        <Text
+          style={[
+            styles.hint,
+            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+          ]}
+        >
           A quiet room with no fan or AC noise gives the cleanest result.
         </Text>
 
         <View
           style={[
             styles.passageCard,
-            { backgroundColor: colors.midNavy, borderColor: colors.lightNavy },
+            {
+              backgroundColor: "rgba(255,255,255,0.025)",
+              borderColor: "rgba(212,175,55,0.28)",
+            },
           ]}
         >
-          <Text style={[styles.passageEyebrow, { color: colors.gold }]}>
+          <Text
+            style={[
+              styles.passageEyebrow,
+              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
             READING SCRIPT
           </Text>
           {SCRIPT_SEGMENTS.map((segment, i) => {
@@ -435,7 +475,9 @@ export default function UpgradeRecordScreen() {
                     {
                       color: segmentColor,
                       opacity: segmentOpacity,
-                      fontWeight: isActive ? "600" : "400",
+                      fontFamily: isActive
+                        ? "Inter_600SemiBold"
+                        : "Inter_400Regular",
                     },
                   ]}
                 >
@@ -464,7 +506,12 @@ export default function UpgradeRecordScreen() {
                   },
                 ]}
               />
-              <Text style={[styles.countdownLabel, { color: colors.cream }]}>
+              <Text
+                style={[
+                  styles.countdownLabel,
+                  { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
                 {currentCountdown.label}
               </Text>
               <Pressable
@@ -473,19 +520,29 @@ export default function UpgradeRecordScreen() {
                 style={({ pressed }) => [
                   styles.cancelButton,
                   {
-                    borderColor: colors.lightNavy,
+                    borderColor: "rgba(212,175,55,0.28)",
                     opacity: pressed ? 0.7 : 1,
                   },
                 ]}
               >
-                <Text style={[styles.cancelText, { color: colors.creamMuted }]}>
+                <Text
+                  style={[
+                    styles.cancelText,
+                    { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
+                  ]}
+                >
                   Cancel
                 </Text>
               </Pressable>
             </>
           ) : (
             <>
-              <Text style={[styles.timer, { color: colors.gold }]}>
+              <Text
+                style={[
+                  styles.timer,
+                  { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
                 {formatSeconds(seconds)}
               </Text>
               {state === "recording" ? (
@@ -518,8 +575,13 @@ export default function UpgradeRecordScreen() {
                     {
                       backgroundColor:
                         state === "recorded"
-                          ? colors.lightNavy
+                          ? "rgba(255,255,255,0.06)"
                           : colors.destructive,
+                      borderWidth: state === "recorded" ? 1 : 0,
+                      borderColor:
+                        state === "recorded"
+                          ? "rgba(212,175,55,0.40)"
+                          : "transparent",
                       opacity: pressed ? 0.85 : 1,
                     },
                   ]}
@@ -531,7 +593,12 @@ export default function UpgradeRecordScreen() {
                   />
                 </Pressable>
               )}
-              <Text style={[styles.recorderHint, { color: colors.creamMuted }]}>
+              <Text
+                style={[
+                  styles.recorderHint,
+                  { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+                ]}
+              >
                 {state === "idle"
                   ? "Tap to start — we'll guide you in with a slow breath"
                   : state === "recording"
@@ -547,13 +614,18 @@ export default function UpgradeRecordScreen() {
             style={[
               styles.nudgeBox,
               {
-                backgroundColor: colors.midNavy,
-                borderColor: colors.gold,
+                backgroundColor: "rgba(255,255,255,0.025)",
+                borderColor: "rgba(212,175,55,0.40)",
               },
             ]}
           >
             <Feather name="wind" size={18} color={colors.gold} />
-            <Text style={[styles.nudgeText, { color: colors.cream }]}>
+            <Text
+              style={[
+                styles.nudgeText,
+                { color: colors.cream, fontFamily: "Inter_400Regular" },
+              ]}
+            >
               That came out a bit fast — try once more for a calmer voice.
               Your meditations will sound exactly as fast as you read this.
             </Text>
@@ -574,7 +646,12 @@ export default function UpgradeRecordScreen() {
                   },
                 ]}
               >
-                <Text style={[styles.ctaText, { color: colors.deepNavy }]}>
+                <Text
+                  style={[
+                    styles.ctaText,
+                    { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+                  ]}
+                >
                   Re-record
                 </Text>
               </Pressable>
@@ -583,13 +660,18 @@ export default function UpgradeRecordScreen() {
                 style={({ pressed }) => [
                   styles.secondaryCta,
                   {
-                    backgroundColor: colors.midNavy,
-                    borderColor: colors.lightNavy,
+                    backgroundColor: "rgba(255,255,255,0.025)",
+                    borderColor: "rgba(212,175,55,0.28)",
                     opacity: pressed ? 0.85 : 1,
                   },
                 ]}
               >
-                <Text style={[styles.secondaryText, { color: colors.cream }]}>
+                <Text
+                  style={[
+                    styles.secondaryText,
+                    { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                  ]}
+                >
                   Use anyway
                 </Text>
               </Pressable>
@@ -605,15 +687,34 @@ export default function UpgradeRecordScreen() {
                 },
               ]}
             >
-              <Text style={[styles.ctaText, { color: colors.deepNavy }]}>
+              <Text
+                style={[
+                  styles.ctaText,
+                  { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
                 Use this recording
               </Text>
             </Pressable>
           )
         ) : (
-          <View style={[styles.cta, { backgroundColor: colors.midNavy }]}>
+          <View
+            style={[
+              styles.cta,
+              {
+                backgroundColor: "rgba(255,255,255,0.025)",
+                borderWidth: 1,
+                borderColor: "rgba(212,175,55,0.28)",
+              },
+            ]}
+          >
             <ActivityIndicator color={colors.creamMuted} />
-            <Text style={[styles.ctaPlaceholder, { color: colors.creamMuted }]}>
+            <Text
+              style={[
+                styles.ctaPlaceholder,
+                { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
+              ]}
+            >
               {state === "recording"
                 ? "Recording…"
                 : state === "preparing"
@@ -634,7 +735,7 @@ function formatSeconds(s: number): string {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1 },
+  safe: { flex: 1, backgroundColor: "transparent" },
   scroll: { padding: 24, paddingBottom: 60 },
   backRow: {
     flexDirection: "row",
@@ -645,24 +746,24 @@ const styles = StyleSheet.create({
   backText: { fontSize: 14 },
   eyebrow: {
     fontSize: 11,
-    letterSpacing: 2.5,
-    fontWeight: "600",
+    letterSpacing: 2,
+    textTransform: "uppercase",
     marginBottom: 12,
   },
-  title: { fontSize: 28, fontWeight: "700", lineHeight: 34, marginBottom: 12 },
+  title: { fontSize: 28, lineHeight: 34, letterSpacing: -0.3, marginBottom: 12 },
   subtitle: { fontSize: 15, lineHeight: 22, marginBottom: 8 },
   hint: { fontSize: 14, lineHeight: 20, marginTop: 8, marginBottom: 24, fontStyle: "italic" },
   passageCard: {
     padding: 20,
-    borderRadius: 16,
+    borderRadius: 18,
     borderWidth: 1,
     marginBottom: 24,
     gap: 2,
   },
   passageEyebrow: {
     fontSize: 11,
-    letterSpacing: 2,
-    fontWeight: "600",
+    letterSpacing: 1.6,
+    textTransform: "uppercase",
     marginBottom: 10,
     textAlign: "center",
   },
@@ -674,7 +775,7 @@ const styles = StyleSheet.create({
     opacity: 0.55,
   },
   recorder: { alignItems: "center", gap: 14, marginBottom: 32 },
-  timer: { fontSize: 36, fontWeight: "700" },
+  timer: { fontSize: 36, letterSpacing: -0.5 },
   recordButton: {
     width: 80,
     height: 80,
@@ -699,7 +800,6 @@ const styles = StyleSheet.create({
   },
   countdownLabel: {
     fontSize: 22,
-    fontWeight: "600",
     letterSpacing: 0.5,
   },
   cancelButton: {
@@ -708,7 +808,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     borderWidth: 1,
   },
-  cancelText: { fontSize: 13, fontWeight: "500" },
+  cancelText: { fontSize: 13 },
   nudgeBox: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -728,7 +828,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 12,
   },
-  ctaText: { fontSize: 16, fontWeight: "700" },
+  ctaText: { fontSize: 16, letterSpacing: 0.2 },
   ctaPlaceholder: { fontSize: 14 },
   secondaryCta: {
     paddingVertical: 16,
@@ -738,5 +838,5 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  secondaryText: { fontSize: 14, fontWeight: "600" },
+  secondaryText: { fontSize: 14 },
 });

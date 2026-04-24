@@ -64,7 +64,7 @@ export default function UpgradePickMeditationScreen() {
 
   if (isLocked && lockedMeditation) {
     return (
-      <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+      <SafeAreaView style={styles.safe}>
         <ScrollView contentContainerStyle={styles.scroll}>
           <Pressable
             onPress={() => router.back()}
@@ -72,7 +72,15 @@ export default function UpgradePickMeditationScreen() {
             style={styles.backRow}
           >
             <Feather name="x" size={22} color={colors.creamMuted} />
-            <Text style={[styles.backText, { color: colors.creamMuted }]}>
+            <Text
+              style={[
+                styles.backText,
+                {
+                  color: colors.creamMuted,
+                  fontFamily: "Inter_500Medium",
+                },
+              ]}
+            >
               Close
             </Text>
           </Pressable>
@@ -86,10 +94,20 @@ export default function UpgradePickMeditationScreen() {
             <Feather name="check" size={20} color={colors.deepNavy} />
           </View>
 
-          <Text style={[styles.title, { color: colors.cream }]}>
+          <Text
+            style={[
+              styles.title,
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
             Your free meditation is ready
           </Text>
-          <Text style={[styles.subtitle, { color: colors.creamMuted }]}>
+          <Text
+            style={[
+              styles.subtitle,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
             You&apos;ve already used your free upgrade. &ldquo;{lockedMeditation.title}&rdquo;
             is saved in your own voice and plays whenever you tap it. The other
             three meditations keep playing in your default voice.
@@ -98,16 +116,34 @@ export default function UpgradePickMeditationScreen() {
           <View
             style={[
               styles.savedCard,
-              { backgroundColor: colors.midNavy, borderColor: colors.gold },
+              {
+                backgroundColor: "rgba(255,255,255,0.025)",
+                borderColor: "rgba(212,175,55,0.40)",
+              },
             ]}
           >
-            <Text style={[styles.savedEyebrow, { color: colors.gold }]}>
+            <Text
+              style={[
+                styles.savedEyebrow,
+                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
               SAVED IN YOUR VOICE
             </Text>
-            <Text style={[styles.savedTitle, { color: colors.cream }]}>
+            <Text
+              style={[
+                styles.savedTitle,
+                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
               {lockedMeditation.title}
             </Text>
-            <Text style={[styles.savedMeta, { color: colors.creamMuted }]}>
+            <Text
+              style={[
+                styles.savedMeta,
+                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+              ]}
+            >
               {lockedMeditation.scripture} · {lockedMeditation.category}
             </Text>
           </View>
@@ -120,7 +156,12 @@ export default function UpgradePickMeditationScreen() {
             ]}
           >
             <Feather name="play" size={18} color={colors.deepNavy} />
-            <Text style={[styles.ctaText, { color: colors.deepNavy }]}>
+            <Text
+              style={[
+                styles.ctaText,
+                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
               Play in the library
             </Text>
           </Pressable>
@@ -130,7 +171,7 @@ export default function UpgradePickMeditationScreen() {
   }
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+    <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <Pressable
           onPress={() => router.back()}
@@ -138,16 +179,38 @@ export default function UpgradePickMeditationScreen() {
           style={styles.backRow}
         >
           <Feather name="x" size={22} color={colors.creamMuted} />
-          <Text style={[styles.backText, { color: colors.creamMuted }]}>
+          <Text
+            style={[
+              styles.backText,
+              { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
+            ]}
+          >
             Close
           </Text>
         </Pressable>
 
-        <Text style={[styles.eyebrow, { color: colors.gold }]}>STEP 1 OF 4</Text>
-        <Text style={[styles.title, { color: colors.cream }]}>
+        <Text
+          style={[
+            styles.eyebrow,
+            { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+          ]}
+        >
+          STEP 1 OF 4
+        </Text>
+        <Text
+          style={[
+            styles.title,
+            { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+          ]}
+        >
           Pick the meditation you want in your own voice
         </Text>
-        <Text style={[styles.subtitle, { color: colors.creamMuted }]}>
+        <Text
+          style={[
+            styles.subtitle,
+            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+          ]}
+        >
           Free upgrade covers one meditation. The other three keep playing in
           the default voice you chose.
         </Text>
@@ -160,16 +223,31 @@ export default function UpgradePickMeditationScreen() {
               style={({ pressed }) => [
                 styles.row,
                 {
-                  backgroundColor: colors.midNavy,
-                  borderColor: pressed ? colors.gold : colors.lightNavy,
+                  backgroundColor: "rgba(255,255,255,0.025)",
+                  borderColor: pressed
+                    ? "rgba(212,175,55,0.55)"
+                    : "rgba(212,175,55,0.28)",
                 },
               ]}
             >
               <View style={styles.rowText}>
-                <Text style={[styles.rowTitle, { color: colors.cream }]}>
+                <Text
+                  style={[
+                    styles.rowTitle,
+                    { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                  ]}
+                >
                   {m.title}
                 </Text>
-                <Text style={[styles.rowMeta, { color: colors.creamMuted }]}>
+                <Text
+                  style={[
+                    styles.rowMeta,
+                    {
+                      color: colors.creamMuted,
+                      fontFamily: "Inter_400Regular",
+                    },
+                  ]}
+                >
                   {m.scripture} · {m.category}
                 </Text>
               </View>
@@ -183,12 +261,17 @@ export default function UpgradePickMeditationScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1 },
+  safe: { flex: 1, backgroundColor: "transparent" },
   scroll: { padding: 24, paddingBottom: 60 },
   backRow: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 24 },
   backText: { fontSize: 14 },
-  eyebrow: { fontSize: 11, letterSpacing: 2.5, fontWeight: "600", marginBottom: 12 },
-  title: { fontSize: 26, fontWeight: "700", lineHeight: 32, marginBottom: 12 },
+  eyebrow: {
+    fontSize: 11,
+    letterSpacing: 2,
+    textTransform: "uppercase",
+    marginBottom: 12,
+  },
+  title: { fontSize: 26, lineHeight: 32, letterSpacing: -0.3, marginBottom: 12 },
   subtitle: { fontSize: 15, lineHeight: 22, marginBottom: 24 },
   readyBadge: {
     width: 56,
@@ -200,13 +283,13 @@ const styles = StyleSheet.create({
   },
   savedCard: {
     padding: 18,
-    borderRadius: 14,
+    borderRadius: 18,
     borderWidth: 1,
     marginBottom: 24,
     gap: 6,
   },
-  savedEyebrow: { fontSize: 11, letterSpacing: 2, fontWeight: "600" },
-  savedTitle: { fontSize: 18, fontWeight: "700" },
+  savedEyebrow: { fontSize: 11, letterSpacing: 1.6 },
+  savedTitle: { fontSize: 18, letterSpacing: -0.2 },
   savedMeta: { fontSize: 13 },
   cta: {
     paddingVertical: 16,
@@ -216,17 +299,17 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 10,
   },
-  ctaText: { fontSize: 16, fontWeight: "700" },
+  ctaText: { fontSize: 16, letterSpacing: 0.2 },
   list: { gap: 12 },
   row: {
     flexDirection: "row",
     alignItems: "center",
     padding: 18,
-    borderRadius: 14,
+    borderRadius: 18,
     borderWidth: 1,
     gap: 12,
   },
   rowText: { flex: 1 },
-  rowTitle: { fontSize: 16, fontWeight: "600", marginBottom: 4 },
+  rowTitle: { fontSize: 16, letterSpacing: -0.2, marginBottom: 4 },
   rowMeta: { fontSize: 12 },
 });

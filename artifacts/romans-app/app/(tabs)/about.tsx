@@ -2,6 +2,7 @@ import { Feather } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import React from "react";
 import {
+  Image,
   Linking,
   Platform,
   Pressable,
@@ -31,8 +32,17 @@ export default function AboutScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.deepNavy }]}>
+      <Image
+        source={require("@/assets/images/meditation_bg.png")}
+        style={StyleSheet.absoluteFillObject}
+        resizeMode="cover"
+      />
       <LinearGradient
-        colors={[colors.deepNavy, colors.midNavy]}
+        colors={[
+          "rgba(10,14,26,0.7)",
+          "rgba(10,14,26,0.85)",
+          "rgba(10,14,26,0.97)",
+        ]}
         style={StyleSheet.absoluteFillObject}
       />
 
@@ -41,7 +51,15 @@ export default function AboutScreen() {
         showsVerticalScrollIndicator={false}
       >
         {/* Scripture card */}
-        <View style={[styles.scriptureCard, { backgroundColor: colors.card, borderColor: colors.gold }]}>
+        <View
+          style={[
+            styles.scriptureCard,
+            {
+              backgroundColor: "rgba(255,255,255,0.025)",
+              borderColor: "rgba(212,175,55,0.40)",
+            },
+          ]}
+        >
           <LinearGradient
             colors={[colors.highlightStrong, "transparent"]}
             style={StyleSheet.absoluteFillObject}
@@ -54,7 +72,7 @@ export default function AboutScreen() {
         </View>
 
         {/* About */}
-        <Text style={[styles.sectionTitle, { color: colors.gold, fontFamily: "Inter_500Medium" }]}>
+        <Text style={[styles.sectionTitle, { color: colors.gold, fontFamily: "Inter_600SemiBold" }]}>
           About This App
         </Text>
         <Text style={[styles.body, { color: colors.creamMuted, fontFamily: "Inter_400Regular" }]}>
@@ -65,7 +83,7 @@ export default function AboutScreen() {
         </Text>
 
         {/* How it works */}
-        <Text style={[styles.sectionTitle, { color: colors.gold, fontFamily: "Inter_500Medium" }]}>
+        <Text style={[styles.sectionTitle, { color: colors.gold, fontFamily: "Inter_600SemiBold" }]}>
           How to Use
         </Text>
 
@@ -88,9 +106,23 @@ export default function AboutScreen() {
         ].map((item, i) => (
           <View
             key={i}
-            style={[styles.howCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+            style={[
+              styles.howCard,
+              {
+                backgroundColor: "rgba(255,255,255,0.025)",
+                borderColor: "rgba(212,175,55,0.28)",
+              },
+            ]}
           >
-            <View style={[styles.howIcon, { backgroundColor: colors.highlight, borderColor: colors.border }]}>
+            <View
+              style={[
+                styles.howIcon,
+                {
+                  backgroundColor: colors.highlight,
+                  borderColor: "rgba(212,175,55,0.40)",
+                },
+              ]}
+            >
               <Feather name={item.icon as any} size={20} color={colors.gold} />
             </View>
             <View style={styles.howText}>
@@ -105,7 +137,15 @@ export default function AboutScreen() {
         ))}
 
         {/* Free meditations */}
-        <View style={[styles.freeSection, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <View
+          style={[
+            styles.freeSection,
+            {
+              backgroundColor: "rgba(255,255,255,0.025)",
+              borderColor: "rgba(212,175,55,0.28)",
+            },
+          ]}
+        >
           <Text style={[styles.freeTitle, { color: colors.cream, fontFamily: "Inter_600SemiBold" }]}>
             Free Forever
           </Text>

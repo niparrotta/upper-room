@@ -1,7 +1,9 @@
 import { Feather } from "@expo/vector-icons";
 import { reloadAppAsync } from "expo";
+import { LinearGradient } from "expo-linear-gradient";
 import React, { useState } from "react";
 import {
+  Image,
   Modal,
   Platform,
   Pressable,
@@ -49,7 +51,21 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
   });
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <View style={[styles.container, { backgroundColor: colors.deepNavy }]}>
+      <Image
+        source={require("@/assets/images/meditation_bg.png")}
+        style={StyleSheet.absoluteFillObject}
+        resizeMode="cover"
+      />
+      <LinearGradient
+        colors={[
+          "rgba(10,14,26,0.78)",
+          "rgba(10,14,26,0.92)",
+          "rgba(10,14,26,0.98)",
+        ]}
+        style={StyleSheet.absoluteFillObject}
+      />
+
       {__DEV__ ? (
         <Pressable
           onPress={() => setIsModalVisible(true)}
@@ -59,21 +75,43 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
             styles.topButton,
             {
               top: insets.top + 16,
-              backgroundColor: colors.card,
+              backgroundColor: "rgba(255,255,255,0.025)",
+              borderColor: "rgba(212,175,55,0.28)",
               opacity: pressed ? 0.8 : 1,
             },
           ]}
         >
-          <Feather name="alert-circle" size={20} color={colors.foreground} />
+          <Feather name="alert-circle" size={20} color={colors.gold} />
         </Pressable>
       ) : null}
 
       <View style={styles.content}>
-        <Text style={[styles.title, { color: colors.foreground }]}>
+        <View
+          style={[
+            styles.iconBadge,
+            {
+              backgroundColor: colors.highlightStrong,
+              borderColor: "rgba(212,175,55,0.40)",
+            },
+          ]}
+        >
+          <Feather name="alert-triangle" size={28} color={colors.gold} />
+        </View>
+        <Text
+          style={[
+            styles.title,
+            { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+          ]}
+        >
           Something went wrong
         </Text>
 
-        <Text style={[styles.message, { color: colors.mutedForeground }]}>
+        <Text
+          style={[
+            styles.message,
+            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+          ]}
+        >
           Please reload the app to continue.
         </Text>
 
@@ -82,7 +120,7 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
           style={({ pressed }) => [
             styles.button,
             {
-              backgroundColor: colors.primary,
+              backgroundColor: colors.gold,
               opacity: pressed ? 0.9 : 1,
               transform: [{ scale: pressed ? 0.98 : 1 }],
             },
@@ -91,7 +129,7 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
           <Text
             style={[
               styles.buttonText,
-              { color: colors.primaryForeground },
+              { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
             ]}
           >
             Try Again
@@ -110,16 +148,34 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
             <View
               style={[
                 styles.modalContainer,
-                { backgroundColor: colors.background },
+                { backgroundColor: colors.deepNavy },
               ]}
             >
+              <Image
+                source={require("@/assets/images/meditation_bg.png")}
+                style={StyleSheet.absoluteFillObject}
+                resizeMode="cover"
+              />
+              <LinearGradient
+                colors={[
+                  "rgba(10,14,26,0.78)",
+                  "rgba(10,14,26,0.92)",
+                  "rgba(10,14,26,0.98)",
+                ]}
+                style={StyleSheet.absoluteFillObject}
+              />
               <View
                 style={[
                   styles.modalHeader,
-                  { borderBottomColor: colors.border },
+                  { borderBottomColor: "rgba(212,175,55,0.28)" },
                 ]}
               >
-                <Text style={[styles.modalTitle, { color: colors.foreground }]}>
+                <Text
+                  style={[
+                    styles.modalTitle,
+                    { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                  ]}
+                >
                   Error Details
                 </Text>
                 <Pressable
@@ -131,7 +187,7 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
                     { opacity: pressed ? 0.6 : 1 },
                   ]}
                 >
-                  <Feather name="x" size={24} color={colors.foreground} />
+                  <Feather name="x" size={24} color={colors.cream} />
                 </Pressable>
               </View>
 
@@ -146,14 +202,17 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
                 <View
                   style={[
                     styles.errorContainer,
-                    { backgroundColor: colors.card },
+                    {
+                      backgroundColor: "rgba(255,255,255,0.025)",
+                      borderColor: "rgba(212,175,55,0.28)",
+                    },
                   ]}
                 >
                   <Text
                     style={[
                       styles.errorText,
                       {
-                        color: colors.foreground,
+                        color: colors.cream,
                         fontFamily: monoFont,
                       },
                     ]}
@@ -187,11 +246,20 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: 600,
   },
+  iconBadge: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    marginBottom: 4,
+  },
   title: {
     fontSize: 28,
-    fontWeight: "700",
     textAlign: "center",
-    lineHeight: 40,
+    lineHeight: 36,
+    letterSpacing: -0.3,
   },
   message: {
     fontSize: 16,
@@ -203,7 +271,8 @@ const styles = StyleSheet.create({
     right: 16,
     width: 44,
     height: 44,
-    borderRadius: 8,
+    borderRadius: 12,
+    borderWidth: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -211,22 +280,16 @@ const styles = StyleSheet.create({
   },
   button: {
     paddingVertical: 16,
-    borderRadius: 8,
-    paddingHorizontal: 24,
-    minWidth: 200,
-    shadowColor: "#000",
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
+    borderRadius: 14,
+    paddingHorizontal: 28,
+    minWidth: 220,
+    alignItems: "center",
+    justifyContent: "center",
   },
   buttonText: {
-    fontWeight: "600",
     textAlign: "center",
     fontSize: 16,
+    letterSpacing: 0.2,
   },
   modalOverlay: {
     flex: 1,
@@ -236,21 +299,22 @@ const styles = StyleSheet.create({
   modalContainer: {
     width: "100%",
     height: "90%",
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    overflow: "hidden",
   },
   modalHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
     paddingTop: 16,
     paddingBottom: 12,
     borderBottomWidth: 1,
   },
   modalTitle: {
     fontSize: 20,
-    fontWeight: "600",
+    letterSpacing: -0.2,
   },
   closeButton: {
     width: 44,
@@ -266,7 +330,8 @@ const styles = StyleSheet.create({
   },
   errorContainer: {
     width: "100%",
-    borderRadius: 8,
+    borderRadius: 14,
+    borderWidth: 1,
     overflow: "hidden",
     padding: 16,
   },
