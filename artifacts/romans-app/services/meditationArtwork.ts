@@ -34,6 +34,10 @@ const BOOK_ARTWORK: BookArtworkMap = {
   // replacing one file.
   "1 peter": require("../assets/images/meditations/peter.jpg"),
   "2 peter": require("../assets/images/meditations/peter.jpg"),
+
+  // Philippians — soft warm desert dunes at sunset. Used by the
+  // "Strength in Christ" meditation (Philippians 4:13).
+  philippians: require("../assets/images/meditations/philippians.jpg"),
 };
 
 /**
