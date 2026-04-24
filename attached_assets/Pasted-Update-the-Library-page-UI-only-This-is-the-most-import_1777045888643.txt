@@ -1,0 +1,172 @@
+Update the Library page UI only.
+
+This is the most important screen in the app.
+
+IMPORTANT RULES:
+Do NOT break playback.
+Do NOT break looping.
+Do NOT break queue logic.
+Do NOT break saved audio.
+Do NOT break ElevenLabs generation.
+Do NOT change meditation data.
+Do NOT change generation limits.
+Do NOT rebuild systems.
+Only improve layout, hierarchy, spacing, and visual polish.
+
+GOAL:
+Make the Library feel like a premium audio app, similar to Spotify, but calmer, spiritual, and meditation focused.
+
+CURRENT ISSUE:
+The Library works, but the screen feels too busy when audio is playing.
+There are too many repeated controls:
+Now Playing card
+Stop and Loop All buttons
+Category Play and Loop buttons
+Meditation card icons
+Bottom mini player/navigation
+
+We need one clear listening experience.
+
+LIBRARY STRUCTURE:
+
+1. HEADER
+Keep:
+Library
+“What do you need right now?”
+
+Make spacing cleaner and more premium.
+
+2. FREE VOICE CTA
+Keep the “Hear one in your own voice — free” card.
+Make it visually beautiful but not too large.
+It should feel like a premium upgrade/activation card.
+
+3. NOW PLAYING PLAYER
+When audio is playing or selected, show one main Now Playing card near the top.
+
+This card should be the main audio control center.
+
+It should include:
+- “NOW PLAYING” label
+- current meditation title
+- scripture reference
+- category
+- track position, for example “Track 1 of 4”
+- progress bar
+- next meditation title if queue exists
+- previous button
+- large play/pause button
+- next button
+- loop mode button
+
+Make this card beautiful, calm, and premium.
+Use the existing dark navy and gold design language.
+
+4. REMOVE DUPLICATE GLOBAL BUTTONS WHILE PLAYING
+When the Now Playing card is visible, remove or hide the separate big “Stop” button and separate “Loop All” button below it.
+
+Instead:
+- stop/pause should be handled inside Now Playing
+- loop should be handled inside Now Playing
+
+Do not remove the underlying functionality.
+Only remove duplicate UI controls.
+
+5. GLOBAL LIBRARY ACTIONS
+When nothing is playing, show two clean buttons:
+- Play All
+- Loop All
+
+When something is playing, these can be minimized or moved lower so the Now Playing card remains dominant.
+
+6. CATEGORY SECTIONS
+Keep the categories:
+Peace
+Anxiety
+Grief
+Confidence
+
+Each category should feel like a clean Spotify-style row/section.
+
+For each category:
+- Show category title
+- Show subtitle
+- Show one small “Play” button only if needed
+- Avoid repeating too many controls
+
+Do not show both category-level Play and Loop buttons if it makes the screen crowded.
+Prefer a clean category header with one action.
+
+7. MEDITATION CARDS
+Simplify each meditation card.
+
+Each card should show:
+- title
+- scripture
+- short preview
+- play button
+
+If currently playing:
+- show a subtle “PLAYING” badge
+- highlight the card border or background softly
+
+Remove duplicate tiny icons from the card if they are redundant with Now Playing.
+Avoid having queue, loop, and play all visible at the same time on every card.
+
+Card action priority:
+Primary action = Play
+Secondary actions can move to a subtle menu later, but do not build new menu logic now.
+
+8. MINI PLAYER / BOTTOM AREA
+Avoid stacking too many player controls near the bottom navigation.
+
+If Now Playing card exists at the top, do not also show a large bottom mini-player that covers content.
+Keep bottom navigation clean and usable.
+
+9. VISUAL STYLE
+Make it feel:
+- premium
+- calm
+- focused
+- audio-first
+- simple
+- emotionally warm
+
+Use:
+- dark navy background
+- soft gold accents
+- rounded cards
+- generous spacing
+- clear hierarchy
+- less clutter
+
+Do not add random colors.
+Do not make it bright.
+Do not make it look like a generic dashboard.
+
+10. FUNCTIONALITY MUST STAY THE SAME
+After UI update, these must still work:
+- play individual meditation
+- loop individual meditation
+- play all
+- loop all
+- category play if already implemented
+- saved user voice playback
+- default voice playback
+- current queue
+- next and previous
+- progress bar
+- bottom navigation
+
+Do not alter business logic.
+Do not alter audio generation logic.
+
+GOAL EXPERIENCE:
+User opens Library.
+They immediately understand:
+1. what is playing
+2. how to pause/play
+3. how to loop
+4. how to choose another meditation
+
+The page should feel like a polished spiritual audio library, not a cluttered control panel.
