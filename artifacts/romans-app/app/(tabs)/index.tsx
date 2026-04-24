@@ -15,6 +15,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { LibraryActionsMenu } from "@/components/LibraryActionsMenu";
 import { MeditationActionsMenu } from "@/components/MeditationActionsMenu";
 import { NowPlayingCard } from "@/components/NowPlayingCard";
 import { QueuePanel } from "@/components/QueuePanel";
@@ -102,6 +103,11 @@ export default function LibraryScreen() {
   const [actionsForIndex, setActionsForIndex] = React.useState<number | null>(
     null,
   );
+  // Global overflow ("..." next to Play All / Queue) — hosts Loop All.
+  const [globalActionsOpen, setGlobalActionsOpen] = React.useState(false);
+  // Per-mood overflow ("..." on each mood header) — hosts Loop Mood.
+  const [moodActionsFor, setMoodActionsFor] =
+    React.useState<MeditationCategory | null>(null);
 
   const handleOwnerGenerateAll = React.useCallback(async () => {
     if (ownerGenRunningRef.current) return;
@@ -199,6 +205,16 @@ export default function LibraryScreen() {
     setQueueOpen(true);
   };
 
+  const handleOpenGlobalActions = () => {
+    Haptics.selectionAsync();
+    setGlobalActionsOpen(true);
+  };
+
+  const handleOpenMoodActions = (category: MeditationCategory) => {
+    Haptics.selectionAsync();
+    setMoodActionsFor(category);
+  };
+
   const handleMeditationPress = (index: number) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     if (currentMeditationIndex === index && isPlaying) {
@@ -286,10 +302,10 @@ export default function LibraryScreen() {
             play/pause, next, loop, queue access). */}
         <NowPlayingCard onOpenQueue={handleOpenQueue} />
 
-        {/* Quick Actions row — Play All, Loop All, Queue. The visual
-            treatment is intentionally static so the row reads as three
-            clean primary actions; the underlying handlers decide whether
-            each toggles the queue on or off. */}
+        {/* Quick Actions row — Play All is the clear primary action;
+            Queue is a quieter secondary; the small overflow icon hosts
+            Loop All so the row stays readable. The overflow button
+            also surfaces Loop All's active state with a gold tint. */}
         <View style={styles.quickActions}>
           <Pressable
             onPress={handlePlayAll}
@@ -302,36 +318,18 @@ export default function LibraryScreen() {
               },
             ]}
           >
-            <Feather name="play" size={15} color={colors.deepNavy} />
+            <Feather
+              name={isPlayAllActive ? "pause" : "play"}
+              size={15}
+              color={colors.deepNavy}
+            />
             <Text
               style={[
                 styles.quickBtnPrimaryText,
                 { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
               ]}
             >
-              Play All
-            </Text>
-          </Pressable>
-
-          <Pressable
-            onPress={handleLoopAll}
-            style={({ pressed }) => [
-              styles.quickBtnSecondary,
-              {
-                backgroundColor: "rgba(255,255,255,0.04)",
-                borderColor: "rgba(212,175,55,0.30)",
-                opacity: pressed ? 0.85 : 1,
-              },
-            ]}
-          >
-            <Feather name="repeat" size={15} color={colors.gold} />
-            <Text
-              style={[
-                styles.quickBtnSecondaryText,
-                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              Loop All
+              {isPlayAllActive ? "Pause All" : "Play All"}
             </Text>
           </Pressable>
 
@@ -372,6 +370,29 @@ export default function LibraryScreen() {
                 </Text>
               </View>
             ) : null}
+          </Pressable>
+
+          <Pressable
+            onPress={handleOpenGlobalActions}
+            hitSlop={6}
+            style={({ pressed }) => [
+              styles.quickBtnOverflow,
+              {
+                backgroundColor: isLoopAllActive
+                  ? "rgba(212,175,55,0.18)"
+                  : "rgba(255,255,255,0.04)",
+                borderColor: isLoopAllActive
+                  ? "rgba(212,175,55,0.55)"
+                  : "rgba(212,175,55,0.30)",
+                opacity: pressed ? 0.7 : 1,
+              },
+            ]}
+          >
+            <Feather
+              name="more-horizontal"
+              size={18}
+              color={isLoopAllActive ? colors.gold : colors.creamMuted}
+            />
           </Pressable>
         </View>
 
@@ -604,6 +625,10 @@ export default function LibraryScreen() {
 
           return (
             <View key={category} style={styles.moodRow}>
+              {/* Mood header — swatch + title + a single subdued Play
+                  Mood control on the right and a small "..." overflow
+                  for Loop Mood. The overflow's gold tint reflects the
+                  Loop Mood active state. */}
               <View style={styles.moodHeader}>
                 <View
                   style={[
@@ -653,74 +678,64 @@ export default function LibraryScreen() {
                     {meta.subtitle}
                   </Text>
                 </View>
-              </View>
 
-              {/* Inline per-mood actions */}
-              <View style={styles.moodActions}>
                 <Pressable
                   onPress={() => handlePlayCategory(category)}
+                  hitSlop={6}
                   style={({ pressed }) => [
-                    styles.moodActionBtn,
+                    styles.moodPlayBtn,
                     {
                       backgroundColor: playMoodActive
-                        ? colors.gold
-                        : "rgba(212,175,55,0.10)",
+                        ? "rgba(212,175,55,0.20)"
+                        : "rgba(255,255,255,0.04)",
                       borderColor: playMoodActive
-                        ? colors.gold
-                        : "rgba(212,175,55,0.32)",
-                      opacity: pressed ? 0.85 : 1,
+                        ? "rgba(212,175,55,0.55)"
+                        : "rgba(212,175,55,0.22)",
+                      opacity: pressed ? 0.7 : 1,
                     },
                   ]}
                 >
                   <Feather
                     name={playMoodActive ? "pause" : "play"}
-                    size={12}
-                    color={playMoodActive ? colors.deepNavy : colors.gold}
+                    size={13}
+                    color={playMoodActive ? colors.gold : colors.creamMuted}
                   />
                   <Text
                     style={[
-                      styles.moodActionText,
+                      styles.moodPlayBtnText,
                       {
-                        color: playMoodActive ? colors.deepNavy : colors.gold,
-                        fontFamily: "Inter_600SemiBold",
+                        color: playMoodActive
+                          ? colors.gold
+                          : colors.creamMuted,
+                        fontFamily: "Inter_500Medium",
                       },
                     ]}
                   >
-                    Play mood
+                    Play
                   </Text>
                 </Pressable>
 
                 <Pressable
-                  onPress={() => handleLoopCategory(category)}
+                  onPress={() => handleOpenMoodActions(category)}
+                  hitSlop={8}
                   style={({ pressed }) => [
-                    styles.moodActionBtn,
+                    styles.moodOverflowBtn,
                     {
                       backgroundColor: loopMoodActive
-                        ? "rgba(212,175,55,0.20)"
-                        : "rgba(255,255,255,0.04)",
+                        ? "rgba(212,175,55,0.18)"
+                        : "transparent",
                       borderColor: loopMoodActive
                         ? "rgba(212,175,55,0.55)"
-                        : colors.border,
-                      opacity: pressed ? 0.85 : 1,
+                        : "transparent",
+                      opacity: pressed ? 0.6 : 1,
                     },
                   ]}
                 >
                   <Feather
-                    name="repeat"
-                    size={12}
+                    name="more-horizontal"
+                    size={18}
                     color={loopMoodActive ? colors.gold : colors.creamMuted}
                   />
-                  <Text
-                    style={[
-                      styles.moodActionText,
-                      {
-                        color: loopMoodActive ? colors.gold : colors.creamMuted,
-                        fontFamily: "Inter_600SemiBold",
-                      },
-                    ]}
-                  >
-                    Loop mood
-                  </Text>
                 </Pressable>
               </View>
 
@@ -938,6 +953,43 @@ export default function LibraryScreen() {
         meditationIndex={actionsForIndex}
         onClose={() => setActionsForIndex(null)}
       />
+
+      {/* Global overflow — Loop All */}
+      <LibraryActionsMenu
+        visible={globalActionsOpen}
+        eyebrow="LIBRARY"
+        title="More options"
+        onClose={() => setGlobalActionsOpen(false)}
+        actions={[
+          {
+            icon: "repeat",
+            label: "Loop all meditations",
+            active: isLoopAllActive,
+            onPress: handleLoopAll,
+          },
+        ]}
+      />
+
+      {/* Mood overflow — Loop this mood */}
+      <LibraryActionsMenu
+        visible={moodActionsFor !== null}
+        eyebrow={moodActionsFor ? moodActionsFor.toUpperCase() : undefined}
+        title={moodActionsFor ?? undefined}
+        onClose={() => setMoodActionsFor(null)}
+        actions={
+          moodActionsFor
+            ? [
+                {
+                  icon: "repeat",
+                  label: `Loop ${moodActionsFor} meditations`,
+                  active:
+                    isCategoryPlaying(moodActionsFor) && loopMode === "queue",
+                  onPress: () => handleLoopCategory(moodActionsFor),
+                },
+              ]
+            : []
+        }
+      />
     </View>
   );
 }
@@ -1098,6 +1150,14 @@ const styles = StyleSheet.create({
     fontSize: 13,
     letterSpacing: 0.2,
   },
+  quickBtnOverflow: {
+    width: 44,
+    paddingVertical: 13,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   queueCount: {
     minWidth: 18,
     height: 18,
@@ -1118,7 +1178,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    marginBottom: 10,
+    marginBottom: 14,
   },
   moodSwatch: {
     width: 40,
@@ -1147,24 +1207,27 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
     lineHeight: 16,
   },
-  moodActions: {
-    flexDirection: "row",
-    gap: 8,
-    marginBottom: 12,
-  },
-  moodActionBtn: {
+  moodPlayBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
     borderRadius: 999,
     borderWidth: 1,
   },
-  moodActionText: {
-    fontSize: 11,
-    letterSpacing: 0.4,
-    textTransform: "uppercase",
+  moodPlayBtnText: {
+    fontSize: 12,
+    letterSpacing: 0.3,
+  },
+  moodOverflowBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    marginLeft: 4,
   },
   cards: {
     gap: 10,
