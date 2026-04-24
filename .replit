@@ -42,3 +42,8 @@ externalPort = 3002
 
 [nix]
 channel = "stable-25_05"
+
+[userenv]
+
+[userenv.shared]
+ELEVEN_API_KEY = "sk_3c0329da30591a5cfebf61b7a3c6c48156f142dc67db33f4"
