@@ -563,7 +563,7 @@ export default function LibraryScreen() {
                             : colors.card,
                           borderColor: isActive
                             ? "rgba(212,175,55,0.45)"
-                            : "rgba(255,255,255,0.08)",
+                            : "rgba(255,255,255,0.12)",
                           opacity: pressed ? 0.88 : 1,
                         },
                       ]}
@@ -582,7 +582,9 @@ export default function LibraryScreen() {
                             styles.cardThumb,
                             {
                               backgroundColor: "rgba(255,255,255,0.04)",
-                              borderColor: "rgba(212,175,55,0.18)",
+                              borderColor: isActive
+                                ? "rgba(212,175,55,0.35)"
+                                : "rgba(255,255,255,0.10)",
                             },
                           ]}
                         >
@@ -603,6 +605,26 @@ export default function LibraryScreen() {
                               end={{ x: 1, y: 1 }}
                             />
                           )}
+                          {/* Soft inner highlight: a faint top-left glow
+                              fading into a darker bottom-right gives the
+                              tile gentle interior depth so it reads as a
+                              premium artwork chip rather than a flat
+                              thumbnail. Sits on top of both the Image
+                              and the gradient placeholder. */}
+                          <LinearGradient
+                            colors={[
+                              "rgba(255,255,255,0.18)",
+                              "rgba(255,255,255,0.00)",
+                              "rgba(0,0,0,0.18)",
+                            ]}
+                            locations={[0, 0.55, 1]}
+                            style={[
+                              StyleSheet.absoluteFillObject,
+                              { pointerEvents: "none" },
+                            ]}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 1 }}
+                          />
                         </View>
 
                         {/* Title / scripture / preview */}
@@ -861,27 +883,27 @@ const styles = StyleSheet.create({
   card: {
     borderRadius: 16,
     borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
     overflow: "hidden",
     // Soft, premium elevation — barely there but lifts the card off the
     // navy background. Combined with a faint light edge (borderColor on
     // each card instance) this reads as a calm, intentional surface.
     shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.28,
-    shadowRadius: 12,
-    elevation: 4,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.36,
+    shadowRadius: 16,
+    elevation: 6,
   },
   cardRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: 11,
   },
   cardThumb: {
-    width: 48,
-    height: 48,
-    borderRadius: 12,
+    width: 56,
+    height: 56,
+    borderRadius: 14,
     borderWidth: 1,
     overflow: "hidden",
     alignItems: "center",
