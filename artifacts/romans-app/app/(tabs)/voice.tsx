@@ -256,6 +256,17 @@ export default function VoiceScreen() {
       });
 
       const data = await response.json();
+
+      if (response.status === 402 || data.error === "upgrade_required") {
+        Alert.alert(
+          "ElevenLabs Upgrade Required",
+          "Voice cloning requires an ElevenLabs paid plan (Starter is $5/mo and includes 3 custom voices).\n\nVisit elevenlabs.io to upgrade, then come back and try again.",
+          [{ text: "OK" }]
+        );
+        setRecordingState("recorded");
+        return;
+      }
+
       if (!response.ok) throw new Error(data.error || "Voice cloning failed");
 
       setCustomVoice({ voiceId: data.voice_id, name });
@@ -306,6 +317,16 @@ export default function VoiceScreen() {
         body: JSON.stringify({ name, description: "Custom voice for Romans 12:2", audioBase64: base64Data }),
       });
       const data = await response.json();
+
+      if (response.status === 402 || data.error === "upgrade_required") {
+        Alert.alert(
+          "ElevenLabs Upgrade Required",
+          "Voice cloning requires an ElevenLabs paid plan (Starter is $5/mo and includes 3 custom voices).\n\nVisit elevenlabs.io to upgrade, then come back and try again.",
+          [{ text: "OK" }]
+        );
+        return;
+      }
+
       if (!response.ok) throw new Error(data.error || "Upload failed");
 
       setCustomVoice({ voiceId: data.voice_id, name });

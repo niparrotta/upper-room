@@ -162,6 +162,16 @@ router.post("/clone-voice", async (req, res) => {
     if (!response.ok) {
       const errText = await response.text();
       req.log.error({ status: response.status, errText }, "Voice clone error");
+
+      // Detect paid-plan-required error and return a clear message
+      if (errText.includes("paid_plan_required") || errText.includes("can_not_use_instant_voice_cloning")) {
+        res.status(402).json({
+          error: "upgrade_required",
+          message: "Voice cloning requires an ElevenLabs paid plan (Starter, $5/mo). Please upgrade your ElevenLabs account at elevenlabs.io, then reconnect and try again.",
+        });
+        return;
+      }
+
       res.status(502).json({ error: "Voice cloning failed", details: errText });
       return;
     }
