@@ -4,6 +4,12 @@
  * Tracks the user's choice of default voice (Male/Female) made on first
  * launch. The picker screen at `/onboarding/voice-picker` is mounted by
  * the root layout when `selectedDefaultVoice` is null.
+ *
+ * NOTE: The voice-picker onboarding screen is temporarily disabled in
+ * `app/_layout.tsx`. While disabled, `selectedDefaultVoice` falls back
+ * to `DEFAULT_FALLBACK_VOICE` ("female") in memory so audio playback and
+ * any UI that depends on a default voice keep working — without
+ * persisting the choice (so re-enabling onboarding still works cleanly).
  */
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -19,6 +25,7 @@ import React, {
 import type { DefaultVoice } from "@/services/bundledAudio";
 
 const STORAGE_KEY_DEFAULT_VOICE = "romans_default_voice";
+const DEFAULT_FALLBACK_VOICE: DefaultVoice = "female";
 
 interface OnboardingContextValue {
   selectedDefaultVoice: DefaultVoice | null;
@@ -30,7 +37,7 @@ interface OnboardingContextValue {
 const OnboardingContext = createContext<OnboardingContextValue | null>(null);
 
 export function OnboardingProvider({ children }: { children: React.ReactNode }) {
-  const [selectedDefaultVoice, setVoiceState] = useState<DefaultVoice | null>(null);
+  const [storedVoice, setVoiceState] = useState<DefaultVoice | null>(null);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -44,6 +51,12 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
       cancelled = true;
     };
   }, []);
+
+  // Onboarding is disabled, so fall back to a sensible default voice
+  // when nothing is stored. We do NOT persist this fallback — that way
+  // re-enabling the picker later still detects a true "first launch".
+  const selectedDefaultVoice: DefaultVoice | null =
+    storedVoice ?? DEFAULT_FALLBACK_VOICE;
 
   const setDefaultVoice = useCallback(async (v: DefaultVoice) => {
     setVoiceState(v);

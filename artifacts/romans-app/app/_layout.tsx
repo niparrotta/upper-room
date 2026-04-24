@@ -26,25 +26,26 @@ SplashScreen.preventAutoHideAsync();
 const queryClient = new QueryClient();
 
 function GatedNav() {
-  const { ready: onboardingReady, selectedDefaultVoice } = useOnboarding();
-  const { ready: authReady, user } = useAuth();
+  const { ready: onboardingReady } = useOnboarding();
+  const { ready: authReady } = useAuth();
   const router = useRouter();
   const segments = useSegments();
 
   useEffect(() => {
     if (!onboardingReady || !authReady) return;
     const inOnboarding = segments[0] === "onboarding";
-    // A signed-in user is by definition a returning user — skip the voice
-    // picker and drop them straight into the Library, even on a fresh
-    // install where the local "did you pick a voice" flag is missing.
-    // Only first-time anonymous users should ever see onboarding.
-    const needsOnboarding = !user && !selectedDefaultVoice;
+    // Voice-picker onboarding is temporarily disabled — every user (fresh
+    // install or returning) lands directly in the Library. A sensible
+    // default voice is provided silently by OnboardingContext so the rest
+    // of the app keeps working. To re-enable onboarding, restore the
+    // `needsOnboarding` check using `selectedDefaultVoice` and `user`.
+    const needsOnboarding = false;
     if (needsOnboarding && !inOnboarding) {
       router.replace("/onboarding/voice-picker");
     } else if (!needsOnboarding && inOnboarding) {
       router.replace("/(tabs)");
     }
-  }, [onboardingReady, authReady, user, selectedDefaultVoice, segments, router]);
+  }, [onboardingReady, authReady, segments, router]);
 
   return (
     <Stack screenOptions={{ headerShown: false }}>
