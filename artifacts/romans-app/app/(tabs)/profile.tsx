@@ -64,8 +64,30 @@ export default function ProfileScreen() {
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const pulseLoop = useRef<Animated.CompositeAnimation | null>(null);
 
+  const [recordingMounted, setRecordingMounted] = useState(recordingExpanded);
+  const expandAnim = useRef(new Animated.Value(recordingExpanded ? 1 : 0)).current;
+
   const topPad = Platform.OS === "web" ? 67 + 20 : insets.top + 20;
   const botPad = Platform.OS === "web" ? 34 + 100 : insets.bottom + 100;
+
+  useEffect(() => {
+    if (recordingExpanded) {
+      setRecordingMounted(true);
+      Animated.timing(expandAnim, {
+        toValue: 1,
+        duration: 320,
+        useNativeDriver: false,
+      }).start();
+    } else {
+      Animated.timing(expandAnim, {
+        toValue: 0,
+        duration: 280,
+        useNativeDriver: false,
+      }).start(({ finished }) => {
+        if (finished) setRecordingMounted(false);
+      });
+    }
+  }, [recordingExpanded]);
 
   useEffect(() => {
     if (recordingState === "recording") {
@@ -519,8 +541,16 @@ export default function ProfileScreen() {
         </Pressable>
 
         {/* Inline recording section (expandable) */}
-        {recordingExpanded && (
-          <View style={{ marginBottom: 24, gap: 14 }}>
+        {recordingMounted && (
+        <Animated.View
+          style={{
+            overflow: "hidden",
+            maxHeight: expandAnim.interpolate({ inputRange: [0, 1], outputRange: [0, 2400] }),
+            opacity: expandAnim,
+            marginBottom: expandAnim.interpolate({ inputRange: [0, 1], outputRange: [0, 24] }),
+          }}
+        >
+          <View style={{ gap: 14 }}>
             {/* Record Your Voice */}
             <View style={[styles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <View style={styles.sectionHeader}>
@@ -691,6 +721,7 @@ export default function ProfileScreen() {
               </Pressable>
             </View>
           </View>
+        </Animated.View>
         )}
 
         {/* ── Plan ── */}
