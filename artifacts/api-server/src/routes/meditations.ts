@@ -60,22 +60,22 @@ const MEDITATIONS = [
 
 const MEDITATION_IDS = new Set(MEDITATIONS.map((m) => m.id));
 
-// Free tier is one-and-done: a user has used their free generation if they
-// have an explicit marker, OR (back-compat for users created before the
-// marker existed) if they already have both a custom voice + chosen meditation.
+// Free tier is one-and-done: a user has used their free generation only
+// once `meditationGeneratedAt` is set — i.e. a TTS render has actually
+// completed and been persisted. Having a `customVoiceId` +
+// `chosenMeditationId` is NOT enough: clone-voice writes both fields
+// before generation runs, so treating that as "locked" would 403 every
+// brand-new user the moment they tap Generate.
 //
-// Allowlisted "unlimited" emails (e.g. the project owner) are NEVER considered
-// locked, regardless of their stored markers — they can clone voices and
-// generate audio as many times as they want.
+// Allowlisted "unlimited" emails (e.g. the project owner) are NEVER
+// considered locked, regardless of their stored markers — they can clone
+// voices and generate audio as many times as they want.
 function hasUsedFreeGeneration(user: {
   email: string;
   meditationGeneratedAt: Date | null;
-  customVoiceId: string | null;
-  chosenMeditationId: string | null;
 }): boolean {
   if (isUnlimitedEmail(user.email)) return false;
-  if (user.meditationGeneratedAt) return true;
-  return Boolean(user.customVoiceId && user.chosenMeditationId);
+  return Boolean(user.meditationGeneratedAt);
 }
 
 const ALREADY_GENERATED_MESSAGE =

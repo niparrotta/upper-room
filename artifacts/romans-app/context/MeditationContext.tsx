@@ -358,9 +358,19 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   );
 
   // ─── URI resolver — never auto-generates on the playback path. ───────────
+  //
+  // Returns a discriminated result so the playback paths can distinguish
+  // "custom voice expected but the file is missing" from "audio unavailable
+  // entirely". When the user has a custom voice for the chosen meditation we
+  // MUST surface a visible error if the file is missing — silently swapping
+  // in the default narrator hides regeneration failures from the user.
+  type ResolvedAudio =
+    | { kind: "ready"; uri: string }
+    | { kind: "missing_custom" }
+    | { kind: "unavailable" };
 
   const resolveAudioUri = useCallback(
-    async (meditation: Meditation): Promise<string | null> => {
+    async (meditation: Meditation): Promise<ResolvedAudio> => {
       const customVoiceId = customVoiceIdRef.current;
       const chosen = chosenMeditationIdRef.current;
       const dv = defaultVoiceRef.current;
@@ -370,11 +380,21 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           meditation.id,
           customVoiceId,
           meditation.textVersion,
-        );
-        if (customUri) return customUri;
-        // Fall through to default if custom file is somehow missing
+        ).catch(() => null);
+        if (customUri) return { kind: "ready", uri: customUri };
+        // The user expects to hear THEIR voice for this meditation. Do NOT
+        // silently fall back to the default narrator — let the caller show
+        // a clear message and offer a retry.
+        return { kind: "missing_custom" };
       }
-      return getDefaultVoiceUri(meditation.id, dv, meditation.textVersion);
+
+      const defaultUri = await getDefaultVoiceUri(
+        meditation.id,
+        dv,
+        meditation.textVersion,
+      ).catch(() => null);
+      if (defaultUri) return { kind: "ready", uri: defaultUri };
+      return { kind: "unavailable" };
     },
     [],
   );
@@ -538,13 +558,19 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           : audioCacheKey(meditation.id, dv, meditation.textVersion);
 
       let audioUrl: string | null = _memCache[cacheKey] ?? null;
+      let missingCustom = false;
 
       if (!audioUrl) {
         setPreparingTitle(meditation.title);
         setIsPreparing(true);
-        audioUrl = await resolveAudioUri(meditation);
+        const resolved = await resolveAudioUri(meditation);
         setIsPreparing(false);
         setPreparingTitle("");
+        if (resolved.kind === "ready") {
+          audioUrl = resolved.uri;
+        } else if (resolved.kind === "missing_custom") {
+          missingCustom = true;
+        }
       }
 
       if (stoppedRef.current) return;
@@ -553,17 +579,24 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
 
       if (!audioUrl) {
         const newConsecutive = consecutiveFailures + 1;
+        // Custom-voice file missing for the chosen meditation: surface a
+        // clear, dedicated message rather than the generic "audio
+        // unavailable" — and never silently substitute the default narrator.
+        const skipMessage = missingCustom
+          ? `Your voice recording for "${meditation.title}" is missing. Re-record from the Voice tab to restore it.`
+          : `"${meditation.title}" was skipped — audio unavailable.`;
+        const stopMessage = missingCustom
+          ? `Your voice recording for "${meditation.title}" is missing. Re-record from the Voice tab to restore it.`
+          : "Audio is unavailable. Check your connection and try again.";
         if (newConsecutive >= queue.length) {
-          showPlaybackError(
-            "Audio is unavailable. Check your connection and try again.",
-          );
+          showPlaybackError(stopMessage);
           setIsPlaying(false);
           setCurrentMeditationIndex(-1);
           currentIndexRef.current = -1;
           queuePosRef.current = -1;
           return;
         }
-        showPlaybackError(`"${meditation.title}" was skipped — audio unavailable.`);
+        showPlaybackError(skipMessage);
         if (nextPos < queue.length) {
           runQueueFrom(nextPos, newConsecutive);
         } else if (loopModeRef.current === "queue") {
@@ -683,18 +716,28 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           : audioCacheKey(meditation.id, dv, meditation.textVersion);
 
       let audioUrl: string | null = _memCache[cacheKey] ?? null;
+      let missingCustom = false;
       if (!audioUrl) {
         setPreparingTitle(meditation.title);
         setIsPreparing(true);
-        audioUrl = await resolveAudioUri(meditation);
+        const resolved = await resolveAudioUri(meditation);
         setIsPreparing(false);
         setPreparingTitle("");
+        if (resolved.kind === "ready") {
+          audioUrl = resolved.uri;
+        } else if (resolved.kind === "missing_custom") {
+          missingCustom = true;
+        }
       }
 
       if (!audioUrl || stoppedRef.current) {
         if (!audioUrl) {
+          // Don't silently substitute the default narrator when the user
+          // expects their own voice — surface a dedicated message instead.
           showPlaybackError(
-            `Could not play "${meditation.title}". Check your connection.`,
+            missingCustom
+              ? `Your voice recording for "${meditation.title}" is missing. Re-record from the Voice tab to restore it.`
+              : `Could not play "${meditation.title}". Check your connection.`,
           );
         }
         setIsPlaying(false);

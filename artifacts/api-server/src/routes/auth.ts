@@ -27,12 +27,16 @@ const credentialsSchema = z.object({
  * user payload can carry an authoritative server-computed lock flag. We
  * include this separately from the raw markers so allowlisted "unlimited"
  * accounts always read as not-locked even when they DO have a stored
- * customVoiceId / chosenMeditationId / meditationGeneratedAt.
+ * meditationGeneratedAt timestamp.
+ *
+ * Lock state is driven solely by `meditationGeneratedAt`. `customVoiceId`
+ * and `chosenMeditationId` are set by clone-voice BEFORE the generation
+ * actually runs, so they cannot be used as a lock signal — doing so would
+ * 403 every brand-new user mid-flow between cloning and generating.
  */
 function freeGenerationUsed(user: User): boolean {
   if (isUnlimitedEmail(user.email)) return false;
-  if (user.meditationGeneratedAt) return true;
-  return Boolean(user.customVoiceId && user.chosenMeditationId);
+  return Boolean(user.meditationGeneratedAt);
 }
 
 function publicUser(user: User) {

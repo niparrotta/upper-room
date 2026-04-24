@@ -11,18 +11,18 @@ export interface PublicUser {
   customVoiceName: string | null;
   chosenMeditationId: string | null;
   /**
-   * Timestamp of the user's one and only free TTS generation.
-   * Once set, the server rejects any further generate / clone-voice attempts.
-   * Pre-existing users with both `customVoiceId` and `chosenMeditationId`
-   * are also treated as locked even if this field is null (server-side
-   * back-compat — `hasUsedFreeGeneration`).
+   * Timestamp of the user's one and only free TTS generation. This is the
+   * single source of truth for "the user has used their free generation".
+   * `customVoiceId` / `chosenMeditationId` alone are NOT a lock signal:
+   * clone-voice writes them BEFORE the generation actually runs, so using
+   * them would lock every brand-new user mid-flow.
    */
   meditationGeneratedAt: string | null;
   /**
    * Server-computed authoritative lock flag. Allowlisted "unlimited" emails
    * (e.g. the project owner) always read as `false` here regardless of the
-   * raw markers. Newer servers always include it; we keep the legacy
-   * marker-based fallback below for older payloads.
+   * raw markers. Newer servers always include it; we keep the marker-based
+   * fallback below for older payloads.
    */
   freeGenerationUsed?: boolean;
   createdAt: string;
@@ -32,15 +32,16 @@ export interface PublicUser {
  * Mirrors the server-side `hasUsedFreeGeneration` helper. Prefers the
  * authoritative `freeGenerationUsed` flag when the server provides it
  * (which also encodes the unlimited-email allowlist) and otherwise falls
- * back to the legacy marker-based check.
+ * back to the `meditationGeneratedAt` marker. We deliberately do NOT
+ * treat `customVoiceId + chosenMeditationId` as a lock — see the field
+ * doc above.
  */
 export function hasUsedFreeGeneration(user: PublicUser | null): boolean {
   if (!user) return false;
   if (typeof user.freeGenerationUsed === "boolean") {
     return user.freeGenerationUsed;
   }
-  if (user.meditationGeneratedAt) return true;
-  return Boolean(user.customVoiceId && user.chosenMeditationId);
+  return Boolean(user.meditationGeneratedAt);
 }
 
 export interface AuthResponse {
