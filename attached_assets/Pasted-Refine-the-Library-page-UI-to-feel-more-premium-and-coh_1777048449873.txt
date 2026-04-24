@@ -1,0 +1,136 @@
+Refine the Library page UI to feel more premium and cohesive.
+
+IMPORTANT:
+Do NOT change any functionality.
+Do NOT change playback logic.
+Do NOT change generation logic.
+Do NOT change data structures.
+Do NOT break anything.
+This is VISUAL ONLY.
+
+GOAL:
+Make the Library feel like a calm, premium audio experience similar to Spotify/Calm, with better hierarchy and emotional clarity.
+
+---
+
+1. Improve Now Playing (empty state)
+
+Current empty state feels weak.
+
+Update the empty Now Playing card:
+- Replace text “Choose a meditation to begin”
+- Use something more inviting like:
+  “Press play to begin” or “Start your first meditation”
+
+Make it feel more intentional:
+- slightly larger text
+- centered vertically within the card
+- subtle emphasis so it feels like the main entry point
+
+Do NOT change behavior, only text and layout.
+
+---
+
+2. Add subtle elevation to cards
+
+Meditation cards feel slightly flat.
+
+Enhance them with:
+- very soft shadow or glow
+- subtle border gradient or light edge
+- maintain dark navy base
+
+Keep it minimal and premium, not flashy.
+
+---
+
+3. Improve vertical spacing between sections
+
+Increase spacing between:
+- Peace
+- Anxiety
+- Grief
+- Confidence
+
+This should create clearer separation and a calmer reading flow.
+
+Do not compress anything. Only add breathing room.
+
+---
+
+4. Reduce dominance of top CTA card
+
+The “Generate all in my voice” card is visually too heavy.
+
+Adjust:
+- slightly reduce contrast or brightness
+- slightly reduce vertical padding
+- keep it visible but not overpowering
+
+It should feel like an option, not the main focus.
+
+---
+
+5. Align play buttons perfectly
+
+Ensure all right-side play buttons:
+- align vertically across all cards
+- same size
+- same spacing from right edge
+
+This should feel precise and intentional.
+
+---
+
+6. Improve category headers
+
+For each category (Peace, Anxiety, etc):
+- slightly increase spacing above the header
+- slightly reduce spacing between header and its card
+
+This creates better hierarchy:
+Header → content block
+
+---
+
+7. Keep icons but unify feel
+
+Keep the left icons for now.
+
+Make sure:
+- consistent size
+- consistent stroke weight
+- consistent padding inside the square
+
+Do not change icon meaning, only visual consistency.
+
+---
+
+8. Maintain overall design language
+
+Keep:
+- navy background
+- gold accents
+- rounded corners
+- minimal UI
+
+Avoid:
+- adding new colors
+- adding new components
+- adding animations
+
+---
+
+FINAL GOAL:
+The screen should feel:
+- calm
+- intentional
+- premium
+- emotionally grounded
+
+NOT:
+- busy
+- flat
+- overly technical
+
+Do not modify any functionality. Only visual polish.
