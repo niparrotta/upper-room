@@ -92,11 +92,66 @@ const BASE_URL = `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
 const STORAGE_KEY_VOICE = "romans_custom_voice";
 const WEB_AUDIO_PREFIX = "romans_audio_";
 
+// Bump this whenever meditation texts change so stale cached audio is discarded.
+const CACHE_SCHEMA_VERSION = "v2";
+
 const _memCache: Record<string, string> = {};
 
 function audioCacheKey(meditationId: string, voiceType: VoiceType, customVoiceId?: string) {
   const voiceKey = voiceType === "custom" && customVoiceId ? customVoiceId : voiceType;
-  return `${meditationId}_${voiceKey}`;
+  return `${meditationId}_${voiceKey}_${CACHE_SCHEMA_VERSION}`;
+}
+
+// Returns the set of valid cache-key prefixes for the current meditation list.
+function validCacheFilePrefixes(): Set<string> {
+  const prefixes = new Set<string>();
+  for (const m of MEDITATIONS) {
+    // We don't know which voices the user has, but we know the meditation ids.
+    // Anything that starts with "<id>_" and ends with "_<version>" is potentially valid.
+    prefixes.add(`${m.id}_`);
+  }
+  return prefixes;
+}
+
+async function purgeStaleCache(): Promise<void> {
+  const validPrefixes = validCacheFilePrefixes();
+
+  if (Platform.OS === "web") {
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key || !key.startsWith(WEB_AUDIO_PREFIX)) continue;
+        const cacheKey = key.slice(WEB_AUDIO_PREFIX.length);
+        // Keep only entries that belong to a current meditation AND use the current version
+        const isCurrentVersion = cacheKey.endsWith(`_${CACHE_SCHEMA_VERSION}`);
+        const isCurrentMeditation = Array.from(validPrefixes).some((p) => cacheKey.startsWith(p));
+        if (!isCurrentVersion || !isCurrentMeditation) {
+          keysToRemove.push(key);
+        }
+      }
+      for (const key of keysToRemove) {
+        localStorage.removeItem(key);
+      }
+    } catch {}
+  } else {
+    try {
+      const FileSystem = await import("expo-file-system");
+      const dir = FileSystem.documentDirectory + "romans_audio/";
+      const info = await FileSystem.getInfoAsync(dir);
+      if (!info.exists) return;
+      const files = await FileSystem.readDirectoryAsync(dir);
+      for (const file of files) {
+        if (!file.endsWith(".mp3")) continue;
+        const cacheKey = file.slice(0, -4); // strip .mp3
+        const isCurrentVersion = cacheKey.endsWith(`_${CACHE_SCHEMA_VERSION}`);
+        const isCurrentMeditation = Array.from(validPrefixes).some((p) => cacheKey.startsWith(p));
+        if (!isCurrentVersion || !isCurrentMeditation) {
+          await FileSystem.deleteAsync(dir + file, { idempotent: true });
+        }
+      }
+    } catch {}
+  }
 }
 
 async function nativeAudioPath(cacheKey: string): Promise<string> {
@@ -155,6 +210,11 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   useEffect(() => { loopingRef.current = isLooping; }, [isLooping]);
   useEffect(() => { selectedVoiceTypeRef.current = selectedVoiceType; }, [selectedVoiceType]);
   useEffect(() => { customVoiceRef.current = customVoice; }, [customVoice]);
+
+  // Purge stale / old-version audio cache on first mount
+  useEffect(() => {
+    purgeStaleCache().catch(() => {});
+  }, []);
 
   useEffect(() => {
     AsyncStorage.getItem(STORAGE_KEY_VOICE).then((val) => {
