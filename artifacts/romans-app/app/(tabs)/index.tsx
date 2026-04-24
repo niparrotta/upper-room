@@ -1,6 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
+import { useRouter } from "expo-router";
 import React from "react";
 import {
   Image,
@@ -13,11 +14,11 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useAuth } from "@/context/AuthContext";
 import {
   CATEGORY_META,
   MEDITATIONS,
   MeditationCategory,
-  LoopMode,
   useMeditation,
 } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
@@ -37,6 +38,8 @@ function categoryIndices(category: MeditationCategory): number[] {
 export default function LibraryScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const { user } = useAuth();
   const {
     currentMeditationIndex,
     currentTrack,
@@ -50,8 +53,8 @@ export default function LibraryScreen() {
     nextTrack_action,
     previousTrack,
     currentQueue,
-    isGenerating,
-    generationProgress,
+    isPreparing,
+    preparingTitle,
     playAll,
     loopAll,
     playCategory,
@@ -60,17 +63,12 @@ export default function LibraryScreen() {
     loopMeditation,
     addToQueue,
     stopPlayback,
-    audioCache,
-    selectedVoiceType,
-    customVoice,
-    singlePlayError,
-    staleAudioIds,
+    voiceForMeditation,
   } = useMeditation();
 
-  const isLoopingQueue = loopMode === "queue";
+  const hasCustomVoice = Boolean(user?.customVoiceId);
 
   const topPad = Platform.OS === "web" ? 67 + 16 : insets.top + 16;
-  // Extra bottom padding to account for mini-player bar
   const botPad = Platform.OS === "web" ? 34 + 160 : insets.bottom + 160;
   const miniPlayerBottom = Platform.OS === "web" ? 34 + 56 : insets.bottom + 56;
 
@@ -131,29 +129,6 @@ export default function LibraryScreen() {
     }
   };
 
-  const getCacheStatus = (meditationId: string) => {
-    const vt = selectedVoiceType;
-    const cv = customVoice;
-    // Check audioCache for any entry starting with this meditation + voice
-    const entries = Object.keys(audioCache);
-    const customPrefix =
-      vt === "custom" && cv ? `${meditationId}_${cv.voiceId}` : null;
-    const defaultPrefixF = `${meditationId}_female`;
-    const defaultPrefixM = `${meditationId}_male`;
-
-    if (customPrefix && entries.some((k) => k.startsWith(customPrefix)))
-      return "custom";
-    if (
-      entries.some(
-        (k) => k.startsWith(defaultPrefixF) || k.startsWith(defaultPrefixM)
-      )
-    )
-      return "default";
-    return "none";
-  };
-
-  const isStale = (meditationId: string) => staleAudioIds.includes(meditationId);
-
   const showMiniPlayer = currentMeditationIndex >= 0 || isPlaying;
 
   return (
@@ -199,31 +174,8 @@ export default function LibraryScreen() {
           </Text>
         </View>
 
-        {/* Single-play error */}
-        {singlePlayError ? (
-          <View
-            style={[
-              styles.statusBar,
-              {
-                backgroundColor: "rgba(220,60,50,0.12)",
-                borderColor: "rgba(220,60,50,0.4)",
-              },
-            ]}
-          >
-            <Feather name="alert-circle" size={14} color="#E05252" />
-            <Text
-              style={[
-                styles.statusText,
-                { color: "#E05252", fontFamily: "Inter_400Regular" },
-              ]}
-            >
-              {singlePlayError}
-            </Text>
-          </View>
-        ) : null}
-
-        {/* Generation status */}
-        {isGenerating && (
+        {/* Preparing status */}
+        {isPreparing && (
           <View
             style={[
               styles.statusBar,
@@ -240,9 +192,55 @@ export default function LibraryScreen() {
                 { color: colors.gold, fontFamily: "Inter_400Regular" },
               ]}
             >
-              {generationProgress || "Preparing audio…"}
+              {preparingTitle ? `Preparing "${preparingTitle}"…` : "Preparing audio…"}
             </Text>
           </View>
+        )}
+
+        {/* Upgrade CTA — only when user hasn't recorded their voice yet */}
+        {!hasCustomVoice && (
+          <Pressable
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+              router.push("/upgrade");
+            }}
+            style={({ pressed }) => [
+              styles.upgradeCard,
+              {
+                backgroundColor: colors.highlightStrong,
+                borderColor: colors.gold,
+                opacity: pressed ? 0.9 : 1,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.upgradeIcon,
+                { backgroundColor: colors.gold },
+              ]}
+            >
+              <Feather name="mic" size={18} color={colors.deepNavy} />
+            </View>
+            <View style={styles.upgradeText}>
+              <Text
+                style={[
+                  styles.upgradeTitle,
+                  { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                Hear one in your own voice — free
+              </Text>
+              <Text
+                style={[
+                  styles.upgradeSubtitle,
+                  { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+                ]}
+              >
+                Record once, choose a meditation, hear yourself meditate.
+              </Text>
+            </View>
+            <Feather name="chevron-right" size={20} color={colors.gold} />
+          </Pressable>
         )}
 
         {/* Global controls */}
@@ -430,8 +428,7 @@ export default function LibraryScreen() {
                 {meditationsInCategory.map(({ index, meditation }) => {
                   const isActive =
                     currentMeditationIndex === index && isPlaying;
-                  const cacheStatus = getCacheStatus(meditation.id);
-                  const stale = isStale(meditation.id);
+                  const voice = voiceForMeditation(meditation.id);
 
                   return (
                     <Pressable
@@ -484,39 +481,31 @@ export default function LibraryScreen() {
                         </View>
 
                         <View style={styles.cardActions}>
-                          {/* Stale indicator */}
-                          {stale && (
+                          {/* Voice tag — show "Your voice" when applicable */}
+                          {voice === "custom" && (
                             <View
                               style={[
-                                styles.staleTag,
+                                styles.voiceTag,
                                 {
-                                  backgroundColor: "rgba(220,150,40,0.18)",
-                                  borderColor: "rgba(220,150,40,0.5)",
+                                  backgroundColor: "rgba(212,175,55,0.18)",
+                                  borderColor: colors.gold,
                                 },
                               ]}
                             >
                               <Feather
-                                name="refresh-cw"
+                                name="mic"
                                 size={10}
-                                color="#DCA028"
+                                color={colors.gold}
                               />
-                              <Text style={styles.staleTagText}>Updated</Text>
+                              <Text
+                                style={[
+                                  styles.voiceTagText,
+                                  { color: colors.gold },
+                                ]}
+                              >
+                                Your voice
+                              </Text>
                             </View>
-                          )}
-
-                          {/* Cache dot */}
-                          {cacheStatus !== "none" && !stale && (
-                            <View
-                              style={[
-                                styles.cachedDot,
-                                {
-                                  backgroundColor:
-                                    cacheStatus === "custom"
-                                      ? colors.gold
-                                      : colors.mutedForeground,
-                                },
-                              ]}
-                            />
                           )}
 
                           {/* Add to queue */}
@@ -809,6 +798,25 @@ const styles = StyleSheet.create({
     fontSize: 13,
     flex: 1,
   },
+  upgradeCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginBottom: 20,
+  },
+  upgradeIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  upgradeText: { flex: 1 },
+  upgradeTitle: { fontSize: 14, marginBottom: 3 },
+  upgradeSubtitle: { fontSize: 12, lineHeight: 16 },
   globalControls: {
     flexDirection: "row",
     gap: 12,
@@ -895,24 +903,18 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 6,
   },
-  staleTag: {
+  voiceTag: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 3,
+    gap: 4,
     paddingHorizontal: 6,
     paddingVertical: 3,
     borderRadius: 6,
     borderWidth: 1,
   },
-  staleTagText: {
+  voiceTagText: {
     fontSize: 10,
-    color: "#DCA028",
     fontFamily: "Inter_500Medium",
-  },
-  cachedDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
   },
   cardQueueBtn: {
     width: 28,

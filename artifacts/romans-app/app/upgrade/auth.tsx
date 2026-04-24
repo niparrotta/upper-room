@@ -1,0 +1,271 @@
+import { Feather } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
+import React, { useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+
+import { useAuth } from "@/context/AuthContext";
+import { useColors } from "@/hooks/useColors";
+
+export default function UpgradeAuthScreen() {
+  const colors = useColors();
+  const router = useRouter();
+  const { signUp, signIn } = useAuth();
+
+  const [mode, setMode] = useState<"signup" | "signin">("signup");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const switchMode = (next: "signup" | "signin") => {
+    setMode(next);
+    setError(null);
+    if (next === "signin") setConfirmPassword("");
+  };
+
+  const submit = async () => {
+    if (busy) return;
+    setError(null);
+    if (!email.trim() || !password) {
+      setError("Email and password are required.");
+      return;
+    }
+    if (mode === "signup") {
+      if (password.length < 6) {
+        setError("Password must be at least 6 characters.");
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError("Passwords don't match. Please re-enter to confirm.");
+        return;
+      }
+    }
+    setBusy(true);
+    try {
+      if (mode === "signup") {
+        await signUp(email.trim(), password);
+      } else {
+        await signIn(email.trim(), password);
+      }
+      router.replace("/upgrade/record");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Something went wrong";
+      setError(msg);
+      if (Platform.OS !== "web") Alert.alert("Sign-in error", msg);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+      <ScrollView contentContainerStyle={styles.scroll}>
+        <Pressable
+          onPress={() => router.back()}
+          hitSlop={12}
+          style={styles.backRow}
+        >
+          <Feather name="chevron-left" size={22} color={colors.creamMuted} />
+          <Text style={[styles.backText, { color: colors.creamMuted }]}>
+            Back
+          </Text>
+        </Pressable>
+
+        <Text style={[styles.eyebrow, { color: colors.gold }]}>STEP 2 OF 4</Text>
+        <Text style={[styles.title, { color: colors.cream }]}>
+          {mode === "signup" ? "Create your account" : "Welcome back"}
+        </Text>
+        <Text style={[styles.subtitle, { color: colors.creamMuted }]}>
+          We use your email so your custom-voice meditation stays linked to
+          you across devices.
+        </Text>
+
+        <View style={styles.tabsRow}>
+          <ModeTab
+            label="Sign up"
+            active={mode === "signup"}
+            onPress={() => switchMode("signup")}
+            colors={colors}
+          />
+          <ModeTab
+            label="Sign in"
+            active={mode === "signin"}
+            onPress={() => switchMode("signin")}
+            colors={colors}
+          />
+        </View>
+
+        <View style={styles.formGroup}>
+          <Text style={[styles.label, { color: colors.creamMuted }]}>Email</Text>
+          <TextInput
+            value={email}
+            onChangeText={setEmail}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="you@example.com"
+            placeholderTextColor={colors.mutedForeground}
+            style={[
+              styles.input,
+              { color: colors.cream, backgroundColor: colors.midNavy, borderColor: colors.lightNavy },
+            ]}
+          />
+        </View>
+
+        <View style={styles.formGroup}>
+          <Text style={[styles.label, { color: colors.creamMuted }]}>Password</Text>
+          <TextInput
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+            placeholder="At least 6 characters"
+            placeholderTextColor={colors.mutedForeground}
+            style={[
+              styles.input,
+              { color: colors.cream, backgroundColor: colors.midNavy, borderColor: colors.lightNavy },
+            ]}
+          />
+        </View>
+
+        {mode === "signup" ? (
+          <View style={styles.formGroup}>
+            <Text style={[styles.label, { color: colors.creamMuted }]}>
+              Confirm password
+            </Text>
+            <TextInput
+              value={confirmPassword}
+              onChangeText={setConfirmPassword}
+              secureTextEntry
+              placeholder="Re-enter password"
+              placeholderTextColor={colors.mutedForeground}
+              style={[
+                styles.input,
+                {
+                  color: colors.cream,
+                  backgroundColor: colors.midNavy,
+                  borderColor: colors.lightNavy,
+                },
+              ]}
+            />
+          </View>
+        ) : null}
+
+        {error ? (
+          <Text style={[styles.error, { color: colors.destructive }]}>
+            {error}
+          </Text>
+        ) : null}
+
+        <Pressable
+          onPress={submit}
+          disabled={busy}
+          style={({ pressed }) => [
+            styles.cta,
+            {
+              backgroundColor: colors.gold,
+              opacity: busy ? 0.6 : pressed ? 0.85 : 1,
+            },
+          ]}
+        >
+          {busy ? (
+            <ActivityIndicator color={colors.deepNavy} />
+          ) : (
+            <Text style={[styles.ctaText, { color: colors.deepNavy }]}>
+              {mode === "signup" ? "Create account" : "Sign in"}
+            </Text>
+          )}
+        </Pressable>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+interface ModeTabProps {
+  label: string;
+  active: boolean;
+  onPress: () => void;
+  colors: ReturnType<typeof useColors>;
+}
+
+function ModeTab({ label, active, onPress, colors }: ModeTabProps) {
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.tab,
+        {
+          backgroundColor: active ? colors.gold : "transparent",
+          borderColor: active ? colors.gold : colors.lightNavy,
+          opacity: pressed ? 0.85 : 1,
+        },
+      ]}
+    >
+      <Text
+        style={[
+          styles.tabText,
+          { color: active ? colors.deepNavy : colors.creamMuted },
+        ]}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1 },
+  scroll: { padding: 24, paddingBottom: 60 },
+  backRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginBottom: 16,
+  },
+  backText: { fontSize: 14 },
+  eyebrow: {
+    fontSize: 11,
+    letterSpacing: 2.5,
+    fontWeight: "600",
+    marginBottom: 12,
+  },
+  title: { fontSize: 28, fontWeight: "700", lineHeight: 34, marginBottom: 12 },
+  subtitle: { fontSize: 15, lineHeight: 22, marginBottom: 24 },
+  tabsRow: { flexDirection: "row", gap: 12, marginBottom: 24 },
+  tab: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: "center",
+  },
+  tabText: { fontSize: 14, fontWeight: "600" },
+  formGroup: { marginBottom: 16 },
+  label: { fontSize: 12, fontWeight: "600", letterSpacing: 1.2, marginBottom: 8 },
+  input: {
+    borderRadius: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    fontSize: 16,
+    borderWidth: 1,
+  },
+  error: { fontSize: 14, marginBottom: 12 },
+  cta: {
+    paddingVertical: 16,
+    borderRadius: 14,
+    alignItems: "center",
+    marginTop: 12,
+  },
+  ctaText: { fontSize: 16, fontWeight: "700" },
+});

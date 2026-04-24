@@ -1,0 +1,130 @@
+/**
+ * AuthContext
+ * ───────────
+ * Owns the signed-in user (or absence thereof) and the bearer token
+ * used to talk to the protected API endpoints.
+ *
+ * Token persistence: Keychain / KeyStore on native (via expo-secure-store);
+ * AsyncStorage on web (which itself uses localStorage). See
+ * `services/secureStorage.ts` for the wrapper.
+ */
+
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import {
+  apiMe,
+  apiSignIn,
+  apiSignOut,
+  apiSignUp,
+  type PublicUser,
+} from "@/services/api";
+import { secureDelete, secureGet, secureSet } from "@/services/secureStorage";
+
+const STORAGE_KEY_TOKEN = "romans_auth_token";
+
+interface AuthContextValue {
+  user: PublicUser | null;
+  token: string | null;
+  ready: boolean;
+  signUp: (email: string, password: string) => Promise<void>;
+  signIn: (email: string, password: string) => Promise<void>;
+  signOut: () => Promise<void>;
+  setUser: (u: PublicUser) => void;
+  refresh: () => Promise<PublicUser | null>;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUserState] = useState<PublicUser | null>(null);
+  const [token, setToken] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    secureGet(STORAGE_KEY_TOKEN).then(async (saved) => {
+      if (cancelled) return;
+      if (!saved) {
+        setReady(true);
+        return;
+      }
+      try {
+        const me = await apiMe(saved);
+        if (!cancelled) {
+          setToken(saved);
+          setUserState(me);
+        }
+      } catch (err) {
+        console.warn("[Auth] Stored token rejected, clearing:", err);
+        await secureDelete(STORAGE_KEY_TOKEN);
+      } finally {
+        if (!cancelled) setReady(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const signUp = useCallback(async (email: string, password: string) => {
+    const { token: t, user: u } = await apiSignUp(email, password);
+    await secureSet(STORAGE_KEY_TOKEN, t);
+    setToken(t);
+    setUserState(u);
+  }, []);
+
+  const signIn = useCallback(async (email: string, password: string) => {
+    const { token: t, user: u } = await apiSignIn(email, password);
+    await secureSet(STORAGE_KEY_TOKEN, t);
+    setToken(t);
+    setUserState(u);
+  }, []);
+
+  const signOut = useCallback(async () => {
+    if (token) {
+      try {
+        await apiSignOut(token);
+      } catch (err) {
+        console.warn("[Auth] sign-out network error:", err);
+      }
+    }
+    await secureDelete(STORAGE_KEY_TOKEN);
+    setToken(null);
+    setUserState(null);
+  }, [token]);
+
+  const setUser = useCallback((u: PublicUser) => {
+    setUserState(u);
+  }, []);
+
+  const refresh = useCallback(async (): Promise<PublicUser | null> => {
+    if (!token) return null;
+    try {
+      const me = await apiMe(token);
+      setUserState(me);
+      return me;
+    } catch (err) {
+      console.warn("[Auth] refresh failed:", err);
+      return null;
+    }
+  }, [token]);
+
+  const value = useMemo<AuthContextValue>(
+    () => ({ user, token, ready, signUp, signIn, signOut, setUser, refresh }),
+    [user, token, ready, signUp, signIn, signOut, setUser, refresh],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error("useAuth must be used inside AuthProvider");
+  return ctx;
+}

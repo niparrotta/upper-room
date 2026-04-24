@@ -1,0 +1,334 @@
+import { Feather } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+
+import { useAuth } from "@/context/AuthContext";
+import { MEDITATIONS, useMeditation } from "@/context/MeditationContext";
+import { useUpgrade } from "@/context/UpgradeContext";
+import { useColors } from "@/hooks/useColors";
+import { apiCloneVoice } from "@/services/api";
+
+type Stage = "idle" | "uploading" | "cloning" | "generating" | "done" | "error";
+
+export default function UpgradeGenerateScreen() {
+  const colors = useColors();
+  const router = useRouter();
+  const { token, refresh, user } = useAuth();
+  const { chosenMeditationId, recordingUri, reset } = useUpgrade();
+  const { generateCustomAudioForChosen } = useMeditation();
+
+  const meditation = MEDITATIONS.find((m) => m.id === chosenMeditationId);
+
+  const [stage, setStage] = useState<Stage>("idle");
+  const [error, setError] = useState<string | null>(null);
+  const startedRef = useRef(false);
+
+  useEffect(() => {
+    if (startedRef.current) return;
+    if (!meditation || !recordingUri || !token) {
+      router.replace("/upgrade");
+      return;
+    }
+    startedRef.current = true;
+    void run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const run = async () => {
+    setError(null);
+    setStage("uploading");
+    try {
+      const base64 = await readRecordingAsBase64(recordingUri!);
+
+      setStage("cloning");
+      const cloneResult = await apiCloneVoice(
+        token!,
+        base64,
+        meditation!.id,
+        deriveVoiceName(user?.email),
+      );
+
+      // Refresh user so customVoiceId/chosenMeditationId are current for
+      // the rest of the app (Library tag, Profile status, etc.).
+      await refresh();
+
+      setStage("generating");
+      // Pass voice_id explicitly: the AuthContext refresh above triggers a
+      // re-render, but our MeditationContext refs only sync on the next
+      // useEffect tick. Without the override the generator could still
+      // see customVoiceId === null and bail out.
+      const uri = await generateCustomAudioForChosen(
+        meditation!.id,
+        cloneResult.voice_id,
+      );
+      if (!uri) throw new Error("Voice generation returned no audio");
+      setStage("done");
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Something went wrong";
+      setError(msg);
+      setStage("error");
+    }
+  };
+
+  const close = () => {
+    reset();
+    router.dismissAll();
+  };
+
+  return (
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+      <ScrollView contentContainerStyle={styles.scroll}>
+        <Text style={[styles.eyebrow, { color: colors.gold }]}>STEP 4 OF 4</Text>
+        <Text style={[styles.title, { color: colors.cream }]}>
+          {stage === "done" ? "Your voice is ready" : "Cloning your voice"}
+        </Text>
+        <Text style={[styles.subtitle, { color: colors.creamMuted }]}>
+          {stage === "done"
+            ? `“${meditation?.title}” will now play in your own voice — and will appear first when you press Loop All.`
+            : "Hang tight while we send your recording to ElevenLabs and generate your meditation. This usually takes under a minute."}
+        </Text>
+
+        <View
+          style={[
+            styles.progressCard,
+            { backgroundColor: colors.midNavy, borderColor: colors.lightNavy },
+          ]}
+        >
+          <ProgressRow
+            label="Uploading recording"
+            done={stageOrder(stage) > stageOrder("uploading")}
+            active={stage === "uploading"}
+            colors={colors}
+          />
+          <ProgressRow
+            label="Cloning your voice"
+            done={stageOrder(stage) > stageOrder("cloning")}
+            active={stage === "cloning"}
+            colors={colors}
+          />
+          <ProgressRow
+            label={`Generating "${meditation?.title ?? "meditation"}"`}
+            done={stage === "done"}
+            active={stage === "generating"}
+            colors={colors}
+          />
+        </View>
+
+        {stage === "error" ? (
+          <View
+            style={[
+              styles.errorBox,
+              {
+                backgroundColor: colors.midNavy,
+                borderColor: colors.destructive,
+              },
+            ]}
+          >
+            <Feather name="alert-triangle" size={18} color={colors.destructive} />
+            <Text style={[styles.errorText, { color: colors.cream }]}>
+              {error ?? "Something went wrong."}
+            </Text>
+          </View>
+        ) : null}
+
+        {stage === "done" ? (
+          <Pressable
+            onPress={close}
+            style={({ pressed }) => [
+              styles.cta,
+              { backgroundColor: colors.gold, opacity: pressed ? 0.85 : 1 },
+            ]}
+          >
+            <Text style={[styles.ctaText, { color: colors.deepNavy }]}>
+              Back to library
+            </Text>
+          </Pressable>
+        ) : stage === "error" ? (
+          <View style={styles.actionRow}>
+            <Pressable
+              onPress={() => router.replace("/upgrade/record")}
+              style={({ pressed }) => [
+                styles.secondaryCta,
+                {
+                  backgroundColor: colors.midNavy,
+                  borderColor: colors.lightNavy,
+                  opacity: pressed ? 0.85 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.secondaryText, { color: colors.cream }]}>
+                Re-record
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                startedRef.current = false;
+                run();
+              }}
+              style={({ pressed }) => [
+                styles.cta,
+                {
+                  backgroundColor: colors.gold,
+                  opacity: pressed ? 0.85 : 1,
+                  flex: 1,
+                },
+              ]}
+            >
+              <Text style={[styles.ctaText, { color: colors.deepNavy }]}>
+                Try again
+              </Text>
+            </Pressable>
+          </View>
+        ) : (
+          <View style={[styles.cta, { backgroundColor: colors.midNavy }]}>
+            <ActivityIndicator color={colors.gold} />
+            <Text style={[styles.ctaPlaceholder, { color: colors.creamMuted }]}>
+              Working…
+            </Text>
+          </View>
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+function deriveVoiceName(email?: string): string {
+  if (!email) return "Romans 12:2 voice";
+  const handle = email.split("@")[0] ?? "user";
+  return `${handle} voice`;
+}
+
+async function readRecordingAsBase64(uri: string): Promise<string> {
+  if (Platform.OS === "web") {
+    const resp = await fetch(uri);
+    const blob = await resp.blob();
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () =>
+        resolve((reader.result as string).split(",")[1] ?? "");
+      reader.onerror = () => reject(new Error("Could not read recording"));
+      reader.readAsDataURL(blob);
+    });
+  }
+  const FS = await import("expo-file-system/legacy");
+  return FS.readAsStringAsync(uri, { encoding: "base64" });
+}
+
+interface ProgressRowProps {
+  label: string;
+  done: boolean;
+  active: boolean;
+  colors: ReturnType<typeof useColors>;
+}
+
+function ProgressRow({ label, done, active, colors }: ProgressRowProps) {
+  return (
+    <View style={styles.progressRow}>
+      <View
+        style={[
+          styles.progressIcon,
+          {
+            backgroundColor: done ? colors.gold : colors.lightNavy,
+          },
+        ]}
+      >
+        {done ? (
+          <Feather name="check" size={14} color={colors.deepNavy} />
+        ) : active ? (
+          <ActivityIndicator color={colors.gold} size="small" />
+        ) : null}
+      </View>
+      <Text
+        style={[
+          styles.progressLabel,
+          { color: done || active ? colors.cream : colors.creamMuted },
+        ]}
+      >
+        {label}
+      </Text>
+    </View>
+  );
+}
+
+function stageOrder(stage: Stage): number {
+  switch (stage) {
+    case "idle":
+      return 0;
+    case "uploading":
+      return 1;
+    case "cloning":
+      return 2;
+    case "generating":
+      return 3;
+    case "done":
+      return 4;
+    case "error":
+      return -1;
+    default:
+      return 0;
+  }
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1 },
+  scroll: { padding: 24, paddingBottom: 60 },
+  eyebrow: { fontSize: 11, letterSpacing: 2.5, fontWeight: "600", marginBottom: 12 },
+  title: { fontSize: 28, fontWeight: "700", lineHeight: 34, marginBottom: 12 },
+  subtitle: { fontSize: 15, lineHeight: 22, marginBottom: 24 },
+  progressCard: {
+    padding: 20,
+    borderRadius: 16,
+    borderWidth: 1,
+    gap: 16,
+    marginBottom: 24,
+  },
+  progressRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  progressIcon: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  progressLabel: { fontSize: 15, flex: 1 },
+  errorBox: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 16,
+  },
+  errorText: { flex: 1, fontSize: 14, lineHeight: 20 },
+  cta: {
+    paddingVertical: 16,
+    borderRadius: 14,
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "center",
+    gap: 12,
+  },
+  ctaText: { fontSize: 16, fontWeight: "700" },
+  ctaPlaceholder: { fontSize: 14 },
+  actionRow: { flexDirection: "row", gap: 12 },
+  secondaryCta: {
+    paddingVertical: 16,
+    paddingHorizontal: 18,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: "center",
+  },
+  secondaryText: { fontSize: 14, fontWeight: "600" },
+});

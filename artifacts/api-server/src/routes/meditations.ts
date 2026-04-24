@@ -1,7 +1,9 @@
 import { Router } from "express";
 import * as fs from "fs";
 import * as path from "path";
-import { logger } from "../lib/logger";
+import { db, usersTable } from "@workspace/db";
+import { eq } from "drizzle-orm";
+import { requireAuth } from "../middlewares/requireAuth";
 
 // Server-side audio cache directory (persists within server process lifetime)
 const SERVER_AUDIO_CACHE_DIR = path.join(process.cwd(), ".audio_cache");
@@ -24,7 +26,6 @@ const DEFAULT_VOICES = {
   male: "TxGEqnHWrfWFTfGW9XjX",   // Josh - warm male voice
 };
 
-// Meditations
 // Deterministic text hash for cache invalidation — if meditation text changes, cache is busted
 function hashText(text: string): string {
   let h = 0;
@@ -65,14 +66,25 @@ const MEDITATIONS = [
   },
 ];
 
+const MEDITATION_IDS = new Set(MEDITATIONS.map((m) => m.id));
+
 // GET /api/meditations — list all meditations
-router.get("/", (req, res) => {
+router.get("/", (_req, res) => {
   res.json({ meditations: MEDITATIONS });
 });
 
-// POST /api/meditations/generate — generate TTS audio for a meditation
-router.post("/generate", async (req, res) => {
-  const { meditationId, voiceId, voiceType = "female" } = req.body;
+// POST /api/meditations/generate — generate TTS audio for a meditation (requires auth + user voice)
+router.post("/generate", requireAuth, async (req, res) => {
+  const user = req.user!;
+  const { meditationId } = req.body ?? {};
+
+  if (!user.customVoiceId) {
+    res.status(400).json({
+      error: "no_voice",
+      message: "Record your voice first before generating audio.",
+    });
+    return;
+  }
 
   const meditation = MEDITATIONS.find((m) => m.id === meditationId);
   if (!meditation) {
@@ -80,12 +92,18 @@ router.post("/generate", async (req, res) => {
     return;
   }
 
-  const targetVoiceId =
-    voiceId || DEFAULT_VOICES[voiceType as "female" | "male"] || DEFAULT_VOICES.female;
+  // Enforce that we only generate for the user's chosen meditation (free flow = 1 meditation)
+  if (user.chosenMeditationId && user.chosenMeditationId !== meditation.id) {
+    res.status(403).json({
+      error: "wrong_meditation",
+      message: "Your free upgrade covers a different meditation.",
+    });
+    return;
+  }
 
   try {
     const response = await fetch(
-      `${ELEVENLABS_BASE}/v1/text-to-speech/${targetVoiceId}`,
+      `${ELEVENLABS_BASE}/v1/text-to-speech/${user.customVoiceId}`,
       {
         method: "POST",
         headers: {
@@ -98,12 +116,12 @@ router.post("/generate", async (req, res) => {
           model_id: "eleven_multilingual_v2",
           voice_settings: {
             stability: 0.65,
-            similarity_boost: 0.90,
+            similarity_boost: 0.9,
             style: 0.1,
             use_speaker_boost: true,
           },
         }),
-      }
+      },
     );
 
     if (!response.ok) {
@@ -111,6 +129,14 @@ router.post("/generate", async (req, res) => {
       req.log.error({ status: response.status, errText }, "ElevenLabs TTS error");
       res.status(502).json({ error: "Voice generation failed", details: errText });
       return;
+    }
+
+    // Persist chosen meditation if not yet set
+    if (!user.chosenMeditationId) {
+      await db
+        .update(usersTable)
+        .set({ chosenMeditationId: meditation.id, updatedAt: new Date() })
+        .where(eq(usersTable.id, user.id));
     }
 
     const audioBuffer = await response.arrayBuffer();
@@ -124,8 +150,6 @@ router.post("/generate", async (req, res) => {
 });
 
 // GET /api/meditations/:id/audio/:voiceType — serve server-cached default audio
-// Generates via ElevenLabs once, caches to disk, serves on subsequent requests.
-// This allows the Expo client to use the default voice without ever calling ElevenLabs directly.
 router.get("/:id/audio/:voiceType", async (req, res) => {
   const { id, voiceType } = req.params;
 
@@ -143,7 +167,6 @@ router.get("/:id/audio/:voiceType", async (req, res) => {
   const textHash = hashText(meditation.text);
   const cacheFile = path.join(SERVER_AUDIO_CACHE_DIR, `${id}_${voiceType}_${textHash}.mp3`);
 
-  // Serve from disk cache if it exists
   if (fs.existsSync(cacheFile)) {
     res.setHeader("Content-Type", "audio/mpeg");
     res.setHeader("Cache-Control", "public, max-age=86400");
@@ -151,7 +174,6 @@ router.get("/:id/audio/:voiceType", async (req, res) => {
     return;
   }
 
-  // Generate via ElevenLabs and cache to disk
   const targetVoiceId = DEFAULT_VOICES[voiceType as "female" | "male"];
   try {
     const response = await fetch(
@@ -168,12 +190,12 @@ router.get("/:id/audio/:voiceType", async (req, res) => {
           model_id: "eleven_multilingual_v2",
           voice_settings: {
             stability: 0.65,
-            similarity_boost: 0.90,
+            similarity_boost: 0.9,
             style: 0.1,
             use_speaker_boost: true,
           },
         }),
-      }
+      },
     );
 
     if (!response.ok) {
@@ -186,7 +208,6 @@ router.get("/:id/audio/:voiceType", async (req, res) => {
     const audioBuffer = await response.arrayBuffer();
     const audioBytes = Buffer.from(audioBuffer);
 
-    // Save to disk cache
     try {
       fs.writeFileSync(cacheFile, audioBytes);
     } catch (writeErr) {
@@ -203,28 +224,34 @@ router.get("/:id/audio/:voiceType", async (req, res) => {
   }
 });
 
-// GET /api/meditations/voices — list available ElevenLabs voices
-router.get("/voices", async (req, res) => {
-  try {
-    const response = await fetch(`${ELEVENLABS_BASE}/v1/voices`, {
-      headers: { "xi-api-key": ELEVENLABS_API_KEY },
-    });
-    const data = await response.json();
-    res.json(data);
-  } catch (err) {
-    req.log.error({ err }, "Failed to fetch voices");
-    res.status(500).json({ error: "Failed to fetch voices" });
-  }
-});
+// POST /api/meditations/clone-voice — clone a voice from uploaded audio (requires auth)
+router.post("/clone-voice", requireAuth, async (req, res) => {
+  const user = req.user!;
+  const { name, description, audioBase64, meditationId } = req.body ?? {};
 
-// POST /api/meditations/clone-voice — clone a voice from uploaded audio
-router.post("/clone-voice", async (req, res) => {
-  const { name, description, audioBase64 } = req.body;
-
-  if (!name || !audioBase64) {
-    res.status(400).json({ error: "name and audioBase64 are required" });
+  if (!audioBase64) {
+    res.status(400).json({ error: "audioBase64 is required" });
     return;
   }
+
+  if (meditationId && !MEDITATION_IDS.has(meditationId)) {
+    res.status(400).json({ error: "Invalid meditationId" });
+    return;
+  }
+
+  // If user already has a voice, delete it first so we don't pile up at ElevenLabs
+  if (user.customVoiceId) {
+    try {
+      await fetch(`${ELEVENLABS_BASE}/v1/voices/${user.customVoiceId}`, {
+        method: "DELETE",
+        headers: { "xi-api-key": ELEVENLABS_API_KEY },
+      });
+    } catch (err) {
+      req.log.warn({ err }, "Failed to delete previous voice");
+    }
+  }
+
+  const voiceName = name || `voice_${user.id.slice(0, 8)}_${Date.now()}`;
 
   try {
     const boundary = "----FormBoundary" + Date.now().toString(36);
@@ -236,18 +263,18 @@ router.post("/clone-voice", async (req, res) => {
     const addField = (fieldName: string, value: string) => {
       parts.push(
         Buffer.from(
-          `--${boundary}${nl}Content-Disposition: form-data; name="${fieldName}"${nl}${nl}${value}${nl}`
-        )
+          `--${boundary}${nl}Content-Disposition: form-data; name="${fieldName}"${nl}${nl}${value}${nl}`,
+        ),
       );
     };
 
-    addField("name", name);
+    addField("name", voiceName);
     if (description) addField("description", description);
 
     parts.push(
       Buffer.from(
-        `--${boundary}${nl}Content-Disposition: form-data; name="files"; filename="voice_sample.webm"${nl}Content-Type: audio/webm${nl}${nl}`
-      )
+        `--${boundary}${nl}Content-Disposition: form-data; name="files"; filename="voice_sample.webm"${nl}Content-Type: audio/webm${nl}${nl}`,
+      ),
     );
     parts.push(audioBuffer);
     parts.push(Buffer.from(`${nl}--${boundary}--${nl}`));
@@ -279,7 +306,8 @@ router.post("/clone-voice", async (req, res) => {
       if (errText.includes("voice_limit_reached")) {
         res.status(402).json({
           error: "voice_limit_reached",
-          message: "You've reached your ElevenLabs voice limit. Please delete some voices at elevenlabs.io/app/voice-lab and try again.",
+          message:
+            "Voice limit reached on the server. Please contact support.",
         });
         return;
       }
@@ -288,37 +316,63 @@ router.post("/clone-voice", async (req, res) => {
       return;
     }
 
-    const data = await response.json();
-    res.json(data);
+    const data = (await response.json()) as { voice_id?: string };
+    if (!data.voice_id) {
+      res.status(502).json({ error: "Voice cloning returned no id" });
+      return;
+    }
+
+    const updates: Partial<typeof usersTable.$inferInsert> = {
+      customVoiceId: data.voice_id,
+      customVoiceName: voiceName,
+      updatedAt: new Date(),
+    };
+    if (meditationId) updates.chosenMeditationId = meditationId;
+
+    const [updated] = await db
+      .update(usersTable)
+      .set(updates)
+      .where(eq(usersTable.id, user.id))
+      .returning();
+
+    res.json({
+      voice_id: updated.customVoiceId,
+      voice_name: updated.customVoiceName,
+      chosen_meditation_id: updated.chosenMeditationId,
+    });
   } catch (err) {
     req.log.error({ err }, "Voice clone error");
     res.status(500).json({ error: "Internal server error" });
   }
 });
 
-// DELETE /api/meditations/voice/:voiceId — delete a cloned voice
-router.delete("/voice/:voiceId", async (req, res) => {
-  const { voiceId } = req.params;
-  if (!voiceId) {
-    res.status(400).json({ error: "voiceId is required" });
+// DELETE /api/meditations/voice — delete the authenticated user's cloned voice
+router.delete("/voice", requireAuth, async (req, res) => {
+  const user = req.user!;
+  if (!user.customVoiceId) {
+    res.json({ success: true });
     return;
   }
   try {
-    const response = await fetch(`${ELEVENLABS_BASE}/v1/voices/${voiceId}`, {
+    await fetch(`${ELEVENLABS_BASE}/v1/voices/${user.customVoiceId}`, {
       method: "DELETE",
       headers: { "xi-api-key": ELEVENLABS_API_KEY },
     });
-    if (!response.ok) {
-      const errText = await response.text();
-      req.log.error({ status: response.status, errText }, "Voice delete error");
-      res.status(502).json({ error: "Failed to delete voice" });
-      return;
-    }
-    res.json({ success: true });
   } catch (err) {
-    req.log.error({ err }, "Voice delete error");
-    res.status(500).json({ error: "Internal server error" });
+    req.log.warn({ err }, "Voice delete (ElevenLabs) error");
   }
+
+  await db
+    .update(usersTable)
+    .set({
+      customVoiceId: null,
+      customVoiceName: null,
+      chosenMeditationId: null,
+      updatedAt: new Date(),
+    })
+    .where(eq(usersTable.id, user.id));
+
+  res.json({ success: true });
 });
 
 export default router;

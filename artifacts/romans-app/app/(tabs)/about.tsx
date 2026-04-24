@@ -67,12 +67,12 @@ export default function AboutScreen() {
           {
             icon: "headphones",
             title: "Daily Listening",
-            desc: "Listen to all 3 meditations each day. Enable loop and let them play from your locked phone.",
+            desc: "Listen to all four meditations each day. Enable loop and let them play from your locked phone.",
           },
           {
             icon: "mic",
             title: "Your Own Voice",
-            desc: "Research shows affirmations are more powerful in your own voice. Upload a voice sample and hear God's Word spoken by you.",
+            desc: "Research shows affirmations are more powerful in your own voice. Record a short sample to hear one meditation in your own voice — free.",
           },
           {
             icon: "repeat",
@@ -104,7 +104,7 @@ export default function AboutScreen() {
             Free Forever
           </Text>
           <Text style={[styles.freeDesc, { color: colors.creamMuted, fontFamily: "Inter_400Regular" }]}>
-            All 3 meditations — Peace, Forgiveness, and Slow to Anger — are completely free. Generate them in your voice, loop them endlessly, and let the Word renew your mind.
+            All four meditations — Peace, Anxiety, Grief, and Confidence — are completely free in our default voice. Record a short sample to hear one of them in your own voice, also free, and loop them endlessly to renew your mind.
           </Text>
         </View>
       </ScrollView>

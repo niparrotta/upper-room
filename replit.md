@@ -32,36 +32,43 @@ See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and pa
 
 Expo mobile app for Bible-based audio meditations.
 
+**Free flow (post-Task #40 reshape):**
+1. **First launch** — picker at `/onboarding/voice-picker` chooses Male or Female default voice (persisted under AsyncStorage `romans_default_voice`).
+2. **Library, fully offline** — all 4 meditations play instantly from bundled MP3s (`assets/audio/<id>_<voice>.mp3`).
+3. **Optional upgrade** — CTA on Library + Profile launches a 4-step modal flow at `/upgrade`: pick meditation → email/password sign-up or sign-in → record voice → clone + generate. After upgrade the chosen meditation plays in the user's voice and is queued first; the other 3 stay in the default voice.
+
 **Features:**
-- 4 free meditations (Peace, Anxiety, Grief, Confidence categories)
-- Default female (Grace) and male (David) voices via ElevenLabs
-- Voice cloning: record or upload audio to clone your voice, then batch-generate all meditations
-- Loop Off / Loop One / Loop All playback modes
-- Play/Loop individual meditations, categories, or all meditations
-- Persistent mini-player bar at bottom of Library showing current + next track
-- Queue progress display with next-track preview
-- Skip notification when audio is unavailable during queue playback
-- Inline error display when single-tap fails to generate audio
-- Voice change warning before switching voices
-- textVersion staleness detection — stale audio flagged with "Updated" badge
-- Batch generation of all meditations after voice is cloned
+- 4 meditations (Peace, Anxiety, Grief, Confidence categories)
+- Default Female / Male voices via ElevenLabs, **bundled** as MP3s for offline play
+- Mixed-voice playback: chosen meditation in user's voice, others in default voice; chosen track played first in Play All / Loop All / category queues
+- Loop Off / Loop One / Loop All playback modes, mini-player with prev/next/close
+- "Your voice" tag on the chosen meditation card
+
+**Auth:**
+- Bearer-token auth (scrypt-hashed passwords, sessions table)
+- AsyncStorage key `romans_auth_token`
+- Required only to record/generate a custom voice
 
 **Audio architecture (3 layers):**
-1. **Meditation Data** — `MeditationContext.tsx` → `MEDITATIONS[]` with `textVersion`, `isFree`, `isActive`
-2. **Audio Generation Service** — `services/audioGenerationService.ts` → cache-first, deduplication, batch generation
-3. **Global Audio Player** — `MeditationContext.tsx` → `loopMode` (off/one/queue), queue engine, dev logging
-
-**Voice integration:** ElevenLabs via API server proxy
+1. **Bundled defaults** — `services/bundledAudio.ts` resolves `Asset.fromModule(require(...))` for all 8 default-voice MP3s and pre-warms them on app launch
+2. **Audio Generation Service** — `services/audioGenerationService.ts` — cache-first; bundled-first for default voices; custom voice persisted on disk; only generates when explicitly invoked from the upgrade flow
+3. **Global Audio Player** — `MeditationContext.tsx` — queue engine, mixed-voice routing, mini-player state
 
 **Key files:**
-- `artifacts/romans-app/services/audioGenerationService.ts` — isolated audio generation/caching service
-- `artifacts/romans-app/context/MeditationContext.tsx` — global player state, meditation data
-- `artifacts/romans-app/app/(tabs)/index.tsx` — Library screen with mini-player
-- `artifacts/romans-app/app/(tabs)/profile.tsx` — voice selection, cloning, batch generation
-- `AUDIO_TEST_CHECKLIST.md` — 11 manual test cases for the audio system
+- `services/bundledAudio.ts`, `services/audioGenerationService.ts`, `services/api.ts`
+- `context/AuthContext.tsx`, `context/OnboardingContext.tsx`, `context/UpgradeContext.tsx`, `context/MeditationContext.tsx`
+- `app/_layout.tsx` — root providers + GatedNav (redirects to voice picker on first launch)
+- `app/onboarding/voice-picker.tsx`
+- `app/upgrade/{index,auth,record,generate}.tsx`
+- `app/(tabs)/index.tsx` — Library with upgrade CTA, mini-player, "Your voice" tag
+- `app/(tabs)/profile.tsx` — account info, default voice toggle, custom voice status / delete
 
-**Backend routes (`artifacts/api-server/src/routes/meditations.ts`):**
-- `GET /api/meditations` — list meditations
-- `POST /api/meditations/generate` — generate TTS audio (returns audio/mpeg)
-- `GET /api/meditations/voices` — list ElevenLabs voices
-- `POST /api/meditations/clone-voice` — clone a voice from uploaded audio
+**Backend routes (`artifacts/api-server/src/routes/`):**
+- `auth.ts` — `POST /api/auth/{signup,signin,signout}`, `GET /api/auth/me`
+- `meditations.ts`:
+  - `GET /api/meditations` — list
+  - `GET /api/meditations/:id/audio/:voice` — public default-voice MP3 (used to seed bundled assets)
+  - `POST /api/meditations/clone-voice` (auth) — clones voice, persists `customVoiceId`/`customVoiceName`/`chosenMeditationId` on user
+  - `POST /api/meditations/generate` (auth) — TTS in user's custom voice
+  - `DELETE /api/meditations/voice` (auth) — clears custom voice
+- `lib/db/src/schema/users.ts` — `users` + `sessions` tables
