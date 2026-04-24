@@ -1,8 +1,41 @@
+/**
+ * MeditationContext
+ * ─────────────────
+ * Central state hub for meditation data, audio player, and generation state.
+ *
+ * Layers:
+ *   1. Meditation Data  — single canonical MEDITATIONS array with textVersion hashes
+ *   2. Audio Generation — delegated to audioGenerationService (no API calls here)
+ *   3. Audio Player     — GlobalAudioPlayer logic: queue, loopMode, next/prev
+ */
+
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Animated, Platform, StyleSheet, Text, View } from "react-native";
 
+import {
+  MeditationRef,
+  _memCache,
+  audioCacheKey,
+  generateMissingAudiosForUser as _batchGenerate,
+  getPlayableAudioForMeditation,
+  hashText,
+  purgeStaleAudioCache,
+} from "@/services/audioGenerationService";
+
+// ─── Types ─────────────────────────────────────────────────────────────────
+
 export type MeditationCategory = "Peace" | "Anxiety" | "Grief" | "Confidence";
+export type VoiceType = "female" | "male" | "custom";
+export type LoopMode = "off" | "one" | "queue";
 
 export interface Meditation {
   id: string;
@@ -10,47 +43,13 @@ export interface Meditation {
   scripture: string;
   text: string;
   category: MeditationCategory;
+  textVersion: string;
+  isFree: boolean;
+  isActive: boolean;
+  defaultAudioUrl?: string;
+  createdAt: string;
+  updatedAt: string;
 }
-
-export const CATEGORY_META: Record<MeditationCategory, { subtitle: string }> = {
-  Peace:      { subtitle: "Find stillness and rest" },
-  Anxiety:    { subtitle: "Release worry, receive peace" },
-  Grief:      { subtitle: "Heal and let go" },
-  Confidence: { subtitle: "Walk in strength and wisdom" },
-};
-
-export const MEDITATIONS: Meditation[] = [
-  {
-    id: "peace",
-    title: "Peace Guards My Mind",
-    scripture: "Psalm 46:10",
-    text: "I am still because God is with me. I am anxious for nothing. My Father provides everything I need. I lack nothing. and my mind rests in peace.",
-    category: "Peace",
-  },
-  {
-    id: "perfect-love",
-    title: "Perfect Love Casts Out Fear",
-    scripture: "1 John 4:18",
-    text: "There is no fear in perfect love. because perfect love casts out all my fear. and I live fearless because I am in perfect love. free from torment and fear. There is no fear in perfect love because perfect love casts out all my fear.",
-    category: "Anxiety",
-  },
-  {
-    id: "yesterday",
-    title: "Yesterday Is Gone",
-    scripture: "2 Peter 3:8",
-    text: "One day with the Lord is as a thousand years. and a thousand years are as one day. so yesterday is gone. I forgive and forget. and I walk forward in peace. Yesterday is gone and I forgive and forget.",
-    category: "Grief",
-  },
-  {
-    id: "strength",
-    title: "Strength in Christ",
-    scripture: "Philippians 4:13",
-    text: "I have strength in Christ. because Jesus has suffered through every tribulation for me. conquered the darkness for me. and strengthens me from within. so I do not break. I do not quit. I have strength in Christ.",
-    category: "Confidence",
-  },
-];
-
-export type VoiceType = "female" | "male" | "custom";
 
 export interface CustomVoice {
   voiceId: string;
@@ -59,178 +58,161 @@ export interface CustomVoice {
 
 interface MeditationContextType {
   meditations: Meditation[];
+
   selectedVoiceType: VoiceType;
   setSelectedVoiceType: (v: VoiceType) => void;
   customVoice: CustomVoice | null;
   setCustomVoice: (v: CustomVoice | null) => void;
 
   currentMeditationIndex: number;
+  currentTrack: Meditation | null;
+  nextTrack: Meditation | null;
   isPlaying: boolean;
-  isLooping: boolean;
-  setIsLooping: (v: boolean) => void;
+  isPaused: boolean;
+  loopMode: LoopMode;
+  setLoopMode: (m: LoopMode) => void;
   isGenerating: boolean;
   generationProgress: string;
+  isBatchGenerating: boolean;
+  batchProgress: string;
 
   currentQueue: number[];
-  isLoopingQueue: boolean;
 
   startQueue: (indices: number[], loop: boolean) => void;
   stopPlayback: () => void;
+  pause: () => void;
+  resume: () => void;
   playMeditation: (index: number) => void;
+  loopMeditation: (index: number) => void;
+  addToQueue: (index: number) => void;
+  clearQueue: () => void;
+  removeFromQueue: (meditationIndex: number) => void;
   playAll: () => void;
   loopAll: () => void;
   playCategory: (category: MeditationCategory) => void;
   loopCategory: (category: MeditationCategory) => void;
+  toggleLoopMode: () => void;
+  nextTrack_action: () => void;
+  previousTrack: () => void;
 
   audioCache: Record<string, string>;
   generateAudio: (meditationId: string) => Promise<string | null>;
+  generateMissingAudiosForUser: (
+    voiceId: string,
+    voiceType: VoiceType
+  ) => Promise<void>;
+
   playbackError: string;
+  singlePlayError: string;
+  staleAudioIds: string[];
 }
 
-const MeditationContext = createContext<MeditationContextType | null>(null);
+// ─── Constants (declared before MEDITATIONS so they can be used inline) ────
 
 const BASE_URL = `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
 const STORAGE_KEY_VOICE = "romans_custom_voice";
-const WEB_AUDIO_PREFIX = "romans_audio_";
 
-const _memCache: Record<string, string> = {};
+// ─── Meditation data (single source of truth) ──────────────────────────────
 
-/**
- * Simple deterministic 32-bit hash of a string (djb2-style).
- * Used to derive a content-based cache key from each meditation's text so that
- * cached audio is automatically invalidated whenever the text changes — no
- * manual version bump required.
- */
-function hashText(text: string): string {
-  let h = 0;
-  for (let i = 0; i < text.length; i++) {
-    h = (Math.imul(31, h) + text.charCodeAt(i)) | 0;
-  }
-  return (h >>> 0).toString(16);
+function buildMeditation(
+  raw: Omit<Meditation, "textVersion" | "isFree" | "isActive" | "createdAt" | "updatedAt">
+): Meditation {
+  return {
+    ...raw,
+    textVersion: hashText(raw.text),
+    isFree: true,
+    isActive: true,
+    createdAt: "2025-01-01T00:00:00Z",
+    updatedAt: "2025-01-01T00:00:00Z",
+  };
 }
 
-/**
- * Pre-computed map of meditationId → hash of its text content.
- * Recomputed from source at every app launch; no manual maintenance needed.
- */
-const MEDITATION_TEXT_HASHES: Record<string, string> = Object.fromEntries(
-  MEDITATIONS.map((m) => [m.id, hashText(m.text)])
+// defaultAudioUrl points to the server-cached GET endpoint:
+//   GET /api/meditations/:id/audio/:voiceType
+// The audioGenerationService substitutes the actual voiceType at call time,
+// so these entries serve as the canonical CDN/server URL pattern.
+export const MEDITATIONS: Meditation[] = [
+  buildMeditation({
+    id: "peace",
+    title: "Peace Guards My Mind",
+    scripture: "Psalm 46:10",
+    text: "I am still because God is with me. I am anxious for nothing. My Father provides everything I need. I lack nothing. and my mind rests in peace.",
+    category: "Peace",
+    defaultAudioUrl: `${BASE_URL}/api/meditations/peace/audio/female`,
+  }),
+  buildMeditation({
+    id: "perfect-love",
+    title: "Perfect Love Casts Out Fear",
+    scripture: "1 John 4:18",
+    text: "There is no fear in perfect love. because perfect love casts out all my fear. and I live fearless because I am in perfect love. free from torment and fear. There is no fear in perfect love because perfect love casts out all my fear.",
+    category: "Anxiety",
+    defaultAudioUrl: `${BASE_URL}/api/meditations/perfect-love/audio/female`,
+  }),
+  buildMeditation({
+    id: "yesterday",
+    title: "Yesterday Is Gone",
+    scripture: "2 Peter 3:8",
+    text: "One day with the Lord is as a thousand years. and a thousand years are as one day. so yesterday is gone. I forgive and forget. and I walk forward in peace. Yesterday is gone and I forgive and forget.",
+    category: "Grief",
+    defaultAudioUrl: `${BASE_URL}/api/meditations/yesterday/audio/female`,
+  }),
+  buildMeditation({
+    id: "strength",
+    title: "Strength in Christ",
+    scripture: "Philippians 4:13",
+    text: "I have strength in Christ. because Jesus has suffered through every tribulation for me. conquered the darkness for me. and strengthens me from within. so I do not break. I do not quit. I have strength in Christ.",
+    category: "Confidence",
+    defaultAudioUrl: `${BASE_URL}/api/meditations/strength/audio/female`,
+  }),
+];
+
+export const CATEGORY_META: Record<MeditationCategory, { subtitle: string }> = {
+  Peace: { subtitle: "Find stillness and rest" },
+  Anxiety: { subtitle: "Release worry, receive peace" },
+  Grief: { subtitle: "Heal and let go" },
+  Confidence: { subtitle: "Walk in strength and wisdom" },
+};
+
+const TEXT_VERSIONS: Record<string, string> = Object.fromEntries(
+  MEDITATIONS.map((m) => [m.id, m.textVersion])
 );
 
-/**
- * Returns true if a raw cache key (without the WEB_AUDIO_PREFIX) belongs to
- * a current meditation with its current text hash.  Any key that fails this
- * check is stale and should be evicted.
- */
-function isValidCacheKey(cacheKey: string): boolean {
+function buildValidCacheKeySet(voiceType: VoiceType, customVoiceId?: string): Set<string> {
+  const keys = new Set<string>();
   for (const m of MEDITATIONS) {
-    if (
-      cacheKey.startsWith(`${m.id}_`) &&
-      cacheKey.endsWith(`_${MEDITATION_TEXT_HASHES[m.id]}`)
-    ) {
-      return true;
+    keys.add(audioCacheKey(m.id, "female", m.textVersion));
+    keys.add(audioCacheKey(m.id, "male", m.textVersion));
+    if (customVoiceId) {
+      keys.add(audioCacheKey(m.id, "custom", m.textVersion, customVoiceId));
     }
   }
-  return false;
+  return keys;
 }
 
-function audioCacheKey(meditationId: string, voiceType: VoiceType, customVoiceId?: string) {
-  const voiceKey = voiceType === "custom" && customVoiceId ? customVoiceId : voiceType;
-  const textHash = MEDITATION_TEXT_HASHES[meditationId] ?? hashText(meditationId);
-  return `${meditationId}_${voiceKey}_${textHash}`;
-}
+// ─── Context ────────────────────────────────────────────────────────────────
 
-async function purgeStaleCache(): Promise<void> {
-  if (Platform.OS === "web") {
-    try {
-      const keysToRemove: string[] = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (!key || !key.startsWith(WEB_AUDIO_PREFIX)) continue;
-        const cacheKey = key.slice(WEB_AUDIO_PREFIX.length);
-        if (!isValidCacheKey(cacheKey)) {
-          keysToRemove.push(key);
-        }
-      }
-      for (const key of keysToRemove) {
-        localStorage.removeItem(key);
-      }
-    } catch {}
-  } else {
-    try {
-      const FileSystem = await import("expo-file-system");
-      const dir = FileSystem.documentDirectory + "romans_audio/";
-      const info = await FileSystem.getInfoAsync(dir);
-      if (!info.exists) return;
-      const files = await FileSystem.readDirectoryAsync(dir);
-      for (const file of files) {
-        if (!file.endsWith(".mp3")) continue;
-        const cacheKey = file.slice(0, -4); // strip .mp3
-        if (!isValidCacheKey(cacheKey)) {
-          await FileSystem.deleteAsync(dir + file, { idempotent: true });
-        }
-      }
-    } catch {}
-  }
-}
-
-async function nativeAudioPath(cacheKey: string): Promise<string> {
-  const FileSystem = await import("expo-file-system");
-  const dir = FileSystem.documentDirectory + "romans_audio/";
-  const info = await FileSystem.getInfoAsync(dir);
-  if (!info.exists) {
-    await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
-  }
-  return dir + cacheKey + ".mp3";
-}
-
-async function nativeReadCached(cacheKey: string): Promise<string | null> {
-  try {
-    const FileSystem = await import("expo-file-system");
-    const path = await nativeAudioPath(cacheKey);
-    const info = await FileSystem.getInfoAsync(path);
-    if (info.exists) return path;
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-async function nativeSaveAudio(cacheKey: string, base64: string): Promise<string> {
-  const FileSystem = await import("expo-file-system");
-  const path = await nativeAudioPath(cacheKey);
-  await FileSystem.writeAsStringAsync(path, base64, {
-    encoding: FileSystem.EncodingType.Base64,
-  });
-  return path;
-}
+const MeditationContext = createContext<MeditationContextType | null>(null);
 
 export function MeditationProvider({ children }: { children: React.ReactNode }) {
   const [selectedVoiceType, setSelectedVoiceTypeState] = useState<VoiceType>("female");
   const [customVoice, setCustomVoiceState] = useState<CustomVoice | null>(null);
   const [currentMeditationIndex, setCurrentMeditationIndex] = useState(-1);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [isLooping, setIsLooping] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const [loopMode, setLoopModeState] = useState<LoopMode>("off");
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationProgress, setGenerationProgress] = useState("");
+  const [isBatchGenerating, setIsBatchGenerating] = useState(false);
+  const [batchProgress, setBatchProgress] = useState("");
   const [audioCache, setAudioCache] = useState<Record<string, string>>({});
   const [currentQueue, setCurrentQueue] = useState<number[]>([]);
-  const [isLoopingQueue, setIsLoopingQueue] = useState(false);
   const [playbackError, setPlaybackError] = useState("");
+  const [singlePlayError, setSinglePlayError] = useState("");
+  const [staleAudioIds, setStaleAudioIds] = useState<string[]>([]);
 
   const errorClearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const singleErrorClearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastOpacity = useRef(new Animated.Value(0)).current;
-
-  const showPlaybackError = useCallback((msg: string) => {
-    if (errorClearTimer.current) clearTimeout(errorClearTimer.current);
-    setPlaybackError(msg);
-    Animated.sequence([
-      Animated.timing(toastOpacity, { toValue: 1, duration: 200, useNativeDriver: true }),
-      Animated.delay(3800),
-      Animated.timing(toastOpacity, { toValue: 0, duration: 300, useNativeDriver: true }),
-    ]).start();
-    errorClearTimer.current = setTimeout(() => setPlaybackError(""), 4300);
-  }, [toastOpacity]);
 
   const audioRef = useRef<any>(null);
   const stoppedRef = useRef(false);
@@ -239,39 +221,72 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   const customVoiceRef = useRef<CustomVoice | null>(null);
   const queueRef = useRef<number[]>([]);
   const queuePosRef = useRef(-1);
-  const isLoopingQueueRef = useRef(false);
-  const loopingRef = useRef(false);
+  const loopModeRef = useRef<LoopMode>("off");
 
-  useEffect(() => { loopingRef.current = isLooping; }, [isLooping]);
+  useEffect(() => { loopModeRef.current = loopMode; }, [loopMode]);
   useEffect(() => { selectedVoiceTypeRef.current = selectedVoiceType; }, [selectedVoiceType]);
   useEffect(() => { customVoiceRef.current = customVoice; }, [customVoice]);
 
-  // Clear error dismiss timer on unmount to prevent stale callbacks
   useEffect(() => {
     return () => {
       if (errorClearTimer.current) clearTimeout(errorClearTimer.current);
+      if (singleErrorClearTimer.current) clearTimeout(singleErrorClearTimer.current);
     };
   }, []);
 
-  // Purge stale / old-version audio cache on first mount
-  useEffect(() => {
-    purgeStaleCache().catch(() => {});
-  }, []);
-
+  // Restore saved custom voice, THEN purge stale audio.
+  // Must run in this order: if purge runs first without the restored voiceId,
+  // all custom-voice cache files would be incorrectly treated as stale and deleted.
   useEffect(() => {
     AsyncStorage.getItem(STORAGE_KEY_VOICE).then((val) => {
+      let restoredVoiceId: string | undefined;
       if (val) {
         try {
           const v = JSON.parse(val);
           setCustomVoiceState(v);
-          // Always activate custom voice on restore so playback uses it immediately
           setSelectedVoiceTypeState("custom");
           selectedVoiceTypeRef.current = "custom";
           customVoiceRef.current = v;
+          restoredVoiceId = v.voiceId;
         } catch {}
       }
+      // Purge AFTER voice is restored so the valid key set includes custom-voice files
+      const validKeys = buildValidCacheKeySet(
+        selectedVoiceTypeRef.current,
+        restoredVoiceId
+      );
+      purgeStaleAudioCache(validKeys).then((stale) => {
+        if (stale.length > 0) {
+          console.log(`[AudioGen] Stale audio detected for: ${stale.join(", ")}`);
+          setStaleAudioIds(stale);
+        }
+      });
     });
   }, []);
+
+  // ─── Toast helpers ────────────────────────────────────────────────────────
+
+  const showPlaybackError = useCallback(
+    (msg: string) => {
+      if (errorClearTimer.current) clearTimeout(errorClearTimer.current);
+      setPlaybackError(msg);
+      Animated.sequence([
+        Animated.timing(toastOpacity, { toValue: 1, duration: 200, useNativeDriver: true }),
+        Animated.delay(3800),
+        Animated.timing(toastOpacity, { toValue: 0, duration: 300, useNativeDriver: true }),
+      ]).start();
+      errorClearTimer.current = setTimeout(() => setPlaybackError(""), 4300);
+    },
+    [toastOpacity]
+  );
+
+  const showSinglePlayError = useCallback((msg: string) => {
+    if (singleErrorClearTimer.current) clearTimeout(singleErrorClearTimer.current);
+    setSinglePlayError(msg);
+    singleErrorClearTimer.current = setTimeout(() => setSinglePlayError(""), 5000);
+  }, []);
+
+  // ─── Voice persistence ────────────────────────────────────────────────────
 
   const setCustomVoice = useCallback((v: CustomVoice | null) => {
     setCustomVoiceState(v);
@@ -281,78 +296,100 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
 
   const setSelectedVoiceType = useCallback((v: VoiceType) => {
     setSelectedVoiceTypeState(v);
+    console.log(`[Player] Voice switched to "${v}"`);
   }, []);
 
-  const generateAudio = useCallback(async (meditationId: string): Promise<string | null> => {
-    const vt = selectedVoiceTypeRef.current;
-    const cv = customVoiceRef.current;
-    const voiceId = vt === "custom" && cv ? cv.voiceId : undefined;
-    const voiceType = vt === "custom" ? "female" : vt;
-    const cacheKey = audioCacheKey(meditationId, vt, cv?.voiceId);
+  const setLoopMode = useCallback((m: LoopMode) => {
+    setLoopModeState(m);
+    console.log(`[Player] Loop mode changed: "${m}"`);
+  }, []);
 
-    if (_memCache[cacheKey]) return _memCache[cacheKey];
+  const toggleLoopMode = useCallback(() => {
+    setLoopModeState((prev) => {
+      const next: LoopMode =
+        prev === "off" ? "one" : prev === "one" ? "queue" : "off";
+      console.log(`[Player] Loop mode toggled: "${prev}" → "${next}"`);
+      return next;
+    });
+  }, []);
 
-    if (Platform.OS !== "web") {
-      const cached = await nativeReadCached(cacheKey);
-      if (cached) {
-        _memCache[cacheKey] = cached;
-        setAudioCache((prev) => ({ ...prev, [cacheKey]: cached }));
-        return cached;
-      }
-    } else {
-      try {
-        const stored = localStorage.getItem(WEB_AUDIO_PREFIX + cacheKey);
-        if (stored) {
-          _memCache[cacheKey] = stored;
-          setAudioCache((prev) => ({ ...prev, [cacheKey]: stored }));
-          return stored;
+  // ─── Audio generation ─────────────────────────────────────────────────────
+
+  const generateAudio = useCallback(
+    async (meditationId: string): Promise<string | null> => {
+      const vt = selectedVoiceTypeRef.current;
+      const cv = customVoiceRef.current;
+      const meditation = MEDITATIONS.find((m) => m.id === meditationId);
+      if (!meditation) return null;
+
+      const { uri, source } = await getPlayableAudioForMeditation(
+        meditationId,
+        vt,
+        meditation.textVersion,
+        cv?.voiceId,
+        BASE_URL,
+        meditation.defaultAudioUrl
+      );
+
+      if (uri) {
+        const cacheKey = audioCacheKey(meditationId, vt, meditation.textVersion, cv?.voiceId);
+        setAudioCache((prev) => ({ ...prev, [cacheKey]: uri }));
+        // Clear stale indicator if this meditation just regenerated
+        setStaleAudioIds((prev) => prev.filter((id) => id !== meditationId));
+        if (source === "generated") {
+          console.log(`[AudioGen] Audio generated and cached: "${meditationId}"`);
         }
-      } catch {}
-    }
-
-    try {
-      const response = await fetch(`${BASE_URL}/api/meditations/generate`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ meditationId, voiceId, voiceType }),
-      });
-
-      if (!response.ok) {
-        let errBody = "";
-        try { errBody = await response.text(); } catch {}
-        console.error(
-          `[generateAudio] meditationId="${meditationId}" HTTP ${response.status} — ${errBody.slice(0, 300)}`
-        );
-        throw new Error(`HTTP ${response.status}: ${errBody.slice(0, 100)}`);
       }
 
-      const arrayBuffer = await response.arrayBuffer();
-      const uint8Array = new Uint8Array(arrayBuffer);
-      let binary = "";
-      for (let i = 0; i < uint8Array.length; i++) binary += String.fromCharCode(uint8Array[i]);
-      const base64 = btoa(binary);
-
-      let uri: string;
-      if (Platform.OS !== "web") {
-        uri = await nativeSaveAudio(cacheKey, base64);
-      } else {
-        uri = `data:audio/mpeg;base64,${base64}`;
-        try { localStorage.setItem(WEB_AUDIO_PREFIX + cacheKey, uri); } catch {}
-      }
-
-      _memCache[cacheKey] = uri;
-      setAudioCache((prev) => ({ ...prev, [cacheKey]: uri }));
       return uri;
-    } catch (err) {
-      console.error(`[generateAudio] meditationId="${meditationId}" failed:`, err);
-      return null;
-    }
-  }, []);
+    },
+    []
+  );
 
-  // For queue playback: always honour the currently selected voice, including custom.
-  const getQueueAudioUri = useCallback(async (meditationId: string): Promise<string | null> => {
-    return generateAudio(meditationId);
-  }, [generateAudio]);
+  const generateMissingAudiosForUser = useCallback(
+    async (voiceId: string, voiceType: VoiceType): Promise<void> => {
+      const freeMeditations: MeditationRef[] = MEDITATIONS.filter(
+        (m) => m.isFree && m.isActive
+      );
+
+      setIsBatchGenerating(true);
+      setBatchProgress("Preparing your meditations…");
+      console.log(
+        `[AudioGen] Queue started: batch generation for voice="${voiceId}", ${freeMeditations.length} meditations`
+      );
+
+      await _batchGenerate(
+        voiceType,
+        voiceId,
+        TEXT_VERSIONS,
+        freeMeditations,
+        BASE_URL,
+        (current, total, title) => {
+          const msg = `Generating "${title}" (${current}/${total})…`;
+          setBatchProgress(msg);
+          // Update audioCache entry so UI reflects new audio
+          const cacheKey = audioCacheKey(
+            freeMeditations[current - 1]?.id ?? "",
+            voiceType,
+            TEXT_VERSIONS[freeMeditations[current - 1]?.id ?? ""] ?? "",
+            voiceId
+          );
+          if (_memCache[cacheKey]) {
+            setAudioCache((prev) => ({
+              ...prev,
+              [cacheKey]: _memCache[cacheKey],
+            }));
+          }
+        }
+      );
+
+      setIsBatchGenerating(false);
+      setBatchProgress("");
+    },
+    []
+  );
+
+  // ─── Playback ─────────────────────────────────────────────────────────────
 
   const playAudioUrl = useCallback((url: string): Promise<void> => {
     return new Promise((resolve, reject) => {
@@ -368,21 +405,25 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
             playsInSilentModeIOS: true,
             staysActiveInBackground: true,
             shouldDuckAndroid: false,
-          }).then(() => {
-            if (audioRef.current) {
-              audioRef.current.unloadAsync?.().catch(() => {});
-            }
-            Audio.Sound.createAsync({ uri: url }).then(({ sound }) => {
-              audioRef.current = sound;
-              sound.setOnPlaybackStatusUpdate((status: any) => {
-                if (status.didJustFinish) {
-                  sound.unloadAsync().catch(() => {});
-                  resolve();
-                }
-              });
-              sound.playAsync().catch(reject);
-            }).catch(reject);
-          }).catch(reject);
+          })
+            .then(() => {
+              if (audioRef.current) {
+                audioRef.current.unloadAsync?.().catch(() => {});
+              }
+              Audio.Sound.createAsync({ uri: url })
+                .then(({ sound }) => {
+                  audioRef.current = sound;
+                  sound.setOnPlaybackStatusUpdate((status: any) => {
+                    if (status.didJustFinish) {
+                      sound.unloadAsync().catch(() => {});
+                      resolve();
+                    }
+                  });
+                  sound.playAsync().catch(reject);
+                })
+                .catch(reject);
+            })
+            .catch(reject);
         }).catch(() => setTimeout(resolve, 3000));
       }
     });
@@ -391,6 +432,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   const stopPlayback = useCallback(() => {
     stoppedRef.current = true;
     setIsPlaying(false);
+    setIsPaused(false);
     setCurrentMeditationIndex(-1);
     currentIndexRef.current = -1;
     queuePosRef.current = -1;
@@ -402,156 +444,352 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       audioRef.current.unloadAsync().catch(() => {});
       audioRef.current = null;
     }
+    console.log("[Player] Playback stopped");
   }, []);
 
-  // Internal: run through the queue starting at queuePos.
-  // consecutiveFailures tracks how many items in a row have failed to generate;
-  // if it reaches queue.length the entire queue has failed and playback stops.
-  const runQueueFrom = useCallback(async (queuePos: number, consecutiveFailures = 0) => {
-    const queue = queueRef.current;
-    if (queuePos < 0 || queuePos >= queue.length || stoppedRef.current) return;
-
-    const meditationIndex = queue[queuePos];
-    const meditation = MEDITATIONS[meditationIndex];
-    if (!meditation) return;
-
-    queuePosRef.current = queuePos;
-    setCurrentMeditationIndex(meditationIndex);
-    currentIndexRef.current = meditationIndex;
-    setIsPlaying(true);
-
-    // Attempt 1: cache hit or fresh generation
-    let audioUrl = await getQueueAudioUri(meditation.id);
-
-    if (stoppedRef.current) return;
-
-    if (!audioUrl) {
-      // Attempt 2: wait 2s then retry once (transient network/rate-limit recovery)
-      setGenerationProgress(`Preparing "${meditation.title}"...`);
-      setIsGenerating(true);
-      await new Promise<void>((resolve) => setTimeout(resolve, 2000));
-      if (!stoppedRef.current) {
-        setGenerationProgress(`Retrying "${meditation.title}"...`);
-        audioUrl = await generateAudio(meditation.id);
-      }
-      setIsGenerating(false);
-      setGenerationProgress("");
+  const pause = useCallback(() => {
+    if (!isPlaying || isPaused) return;
+    setIsPaused(true);
+    if (Platform.OS === "web" && audioRef.current instanceof Audio) {
+      audioRef.current.pause();
+    } else if (audioRef.current?.pauseAsync) {
+      audioRef.current.pauseAsync().catch(() => {});
     }
+    console.log("[Player] Playback paused");
+  }, [isPlaying, isPaused]);
 
-    if (stoppedRef.current) return;
+  const resume = useCallback(() => {
+    if (!isPlaying || !isPaused) return;
+    setIsPaused(false);
+    if (Platform.OS === "web" && audioRef.current instanceof Audio) {
+      audioRef.current.play().catch(() => {});
+    } else if (audioRef.current?.playAsync) {
+      audioRef.current.playAsync().catch(() => {});
+    }
+    console.log("[Player] Playback resumed");
+  }, [isPlaying, isPaused]);
 
-    const nextPos = queuePos + 1;
+  // ─── Queue engine ─────────────────────────────────────────────────────────
 
-    if (!audioUrl) {
-      const newConsecutive = consecutiveFailures + 1;
+  const runQueueFrom = useCallback(
+    async (queuePos: number, consecutiveFailures = 0) => {
+      const queue = queueRef.current;
+      if (queuePos < 0 || queuePos >= queue.length || stoppedRef.current) return;
 
-      if (newConsecutive >= queue.length) {
+      const meditationIndex = queue[queuePos];
+      const meditation = MEDITATIONS[meditationIndex];
+      if (!meditation) return;
+
+      queuePosRef.current = queuePos;
+      setCurrentMeditationIndex(meditationIndex);
+      currentIndexRef.current = meditationIndex;
+      setIsPlaying(true);
+
+      const vt = selectedVoiceTypeRef.current;
+      const cv = customVoiceRef.current;
+      const cacheKey = audioCacheKey(meditation.id, vt, meditation.textVersion, cv?.voiceId);
+
+      // Check mem-cache first for instant play
+      let audioUrl: string | null = _memCache[cacheKey] ?? null;
+
+      if (!audioUrl) {
+        setGenerationProgress(`Preparing "${meditation.title}"…`);
+        setIsGenerating(true);
+        audioUrl = await generateAudio(meditation.id);
+        setIsGenerating(false);
+        setGenerationProgress("");
+      }
+
+      if (stoppedRef.current) return;
+
+      const nextPos = queuePos + 1;
+
+      if (!audioUrl) {
+        // Retry once after 2 s
+        setGenerationProgress(`Retrying "${meditation.title}"…`);
+        setIsGenerating(true);
+        await new Promise<void>((r) => setTimeout(r, 2000));
+        if (!stoppedRef.current) audioUrl = await generateAudio(meditation.id);
+        setIsGenerating(false);
+        setGenerationProgress("");
+      }
+
+      if (stoppedRef.current) return;
+
+      if (!audioUrl) {
+        const newConsecutive = consecutiveFailures + 1;
+
+        if (newConsecutive >= queue.length) {
+          showPlaybackError(
+            "Audio generation failed for all meditations. Check your connection and try again."
+          );
+          setIsPlaying(false);
+          setCurrentMeditationIndex(-1);
+          currentIndexRef.current = -1;
+          queuePosRef.current = -1;
+          return;
+        }
+
+        console.log(`[Player] Skipping "${meditation.title}" — audio unavailable`);
         showPlaybackError(
-          "Audio generation failed for all meditations. Check your connection and try again."
+          `"${meditation.title}" was skipped — audio unavailable. Check your connection.`
         );
-        setIsPlaying(false);
-        setCurrentMeditationIndex(-1);
-        currentIndexRef.current = -1;
-        queuePosRef.current = -1;
+
+        if (nextPos < queue.length) {
+          runQueueFrom(nextPos, newConsecutive);
+        } else if (loopModeRef.current === "queue") {
+          runQueueFrom(0, 0);
+        } else {
+          setIsPlaying(false);
+          setCurrentMeditationIndex(-1);
+          currentIndexRef.current = -1;
+          queuePosRef.current = -1;
+        }
         return;
       }
 
-      showPlaybackError(
-        `Could not generate audio for "${meditation.title}". Check your connection.`
-      );
+      try {
+        await playAudioUrl(audioUrl);
+      } catch (err) {
+        console.error("[Player] Queue playback error:", err);
+      }
 
-      if (nextPos < queue.length) {
-        runQueueFrom(nextPos, newConsecutive);
-      } else if (isLoopingQueueRef.current) {
+      if (stoppedRef.current) return;
+
+      const mode = loopModeRef.current;
+
+      if (mode === "one") {
+        console.log(`[Player] Track ended. Looping one: "${meditation.title}"`);
+        runQueueFrom(queuePos, 0);
+      } else if (nextPos < queue.length) {
+        const nextMeditation = MEDITATIONS[queue[nextPos]];
+        console.log(
+          `[Player] Track ended. Playing next: "${nextMeditation?.title ?? "unknown"}"`
+        );
+        runQueueFrom(nextPos, 0);
+      } else if (mode === "queue") {
+        console.log(`[Player] Track ended. Looping queue from start`);
         runQueueFrom(0, 0);
       } else {
+        console.log(`[Player] Track ended. Queue complete.`);
         setIsPlaying(false);
         setCurrentMeditationIndex(-1);
         currentIndexRef.current = -1;
         queuePosRef.current = -1;
       }
-      return;
-    }
+    },
+    [generateAudio, playAudioUrl, showPlaybackError]
+  );
 
-    try {
-      await playAudioUrl(audioUrl);
-    } catch (err) {
-      console.error("Queue playback error", err);
-    }
+  const startQueue = useCallback(
+    async (indices: number[], loop: boolean) => {
+      stopPlayback();
+      await new Promise<void>((r) => setTimeout(r, 0));
+      if (indices.length === 0) return;
 
-    if (stoppedRef.current) return;
+      stoppedRef.current = false;
+      queueRef.current = indices;
+      const mode = loop ? "queue" : "off";
+      loopModeRef.current = mode;
+      setLoopModeState(mode);
+      setCurrentQueue(indices);
 
+      const firstTitle = MEDITATIONS[indices[0]]?.title ?? "";
+      console.log(
+        `[Player] Queue started: ${indices.length} track(s), loopMode="${mode}", first="${firstTitle}"`
+      );
+
+      runQueueFrom(0);
+    },
+    [stopPlayback, runQueueFrom]
+  );
+
+  // Seek to specific queue position
+  const seekToQueuePos = useCallback(
+    (pos: number) => {
+      const queue = queueRef.current;
+      if (pos < 0 || pos >= queue.length) return;
+
+      // Stop current audio then re-enter the queue at new position
+      stoppedRef.current = true;
+      if (Platform.OS === "web" && audioRef.current instanceof Audio) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      } else if (audioRef.current?.unloadAsync) {
+        audioRef.current.unloadAsync().catch(() => {});
+        audioRef.current = null;
+      }
+
+      setIsPaused(false);
+      stoppedRef.current = false;
+      runQueueFrom(pos, 0);
+    },
+    [runQueueFrom]
+  );
+
+  const nextTrack_action = useCallback(() => {
+    const queue = queueRef.current;
+    const nextPos = queuePosRef.current + 1;
     if (nextPos < queue.length) {
-      runQueueFrom(nextPos, 0);
-    } else if (isLoopingQueueRef.current) {
-      runQueueFrom(0, 0);
-    } else {
-      setIsPlaying(false);
-      setCurrentMeditationIndex(-1);
-      currentIndexRef.current = -1;
-      queuePosRef.current = -1;
+      console.log(`[Player] User skipped to next track`);
+      seekToQueuePos(nextPos);
+    } else if (loopModeRef.current === "queue") {
+      seekToQueuePos(0);
     }
-  }, [getQueueAudioUri, generateAudio, playAudioUrl, showPlaybackError]);
+  }, [seekToQueuePos]);
 
-  const startQueue = useCallback(async (indices: number[], loop: boolean) => {
+  const previousTrack = useCallback(() => {
+    const prevPos = queuePosRef.current - 1;
+    if (prevPos >= 0) {
+      console.log(`[Player] User skipped to previous track`);
+      seekToQueuePos(prevPos);
+    }
+  }, [seekToQueuePos]);
+
+  // ─── Play shortcuts ───────────────────────────────────────────────────────
+
+  const playMeditation = useCallback(
+    async (index: number) => {
+      const meditation = MEDITATIONS[index];
+      if (!meditation) return;
+
+      stopPlayback();
+      stoppedRef.current = false;
+
+      queueRef.current = [index];
+      queuePosRef.current = 0;
+      // Do NOT override loopMode — preserve what the user configured
+      setCurrentQueue([index]);
+      setCurrentMeditationIndex(index);
+      currentIndexRef.current = index;
+      setIsPlaying(true);
+
+      const vt = selectedVoiceTypeRef.current;
+      const cv = customVoiceRef.current;
+      const cacheKey = audioCacheKey(meditation.id, vt, meditation.textVersion, cv?.voiceId);
+
+      let audioUrl: string | null = _memCache[cacheKey] ?? null;
+
+      if (!audioUrl) {
+        setGenerationProgress(`Preparing "${meditation.title}"…`);
+        setIsGenerating(true);
+        audioUrl = await generateAudio(meditation.id);
+        setIsGenerating(false);
+        setGenerationProgress("");
+      }
+
+      if (!audioUrl || stoppedRef.current) {
+        if (!audioUrl) {
+          console.log(`[Player] Single play failed for "${meditation.title}"`);
+          showSinglePlayError(
+            `Could not generate audio for "${meditation.title}". Check your connection and try again.`
+          );
+        }
+        setIsPlaying(false);
+        setCurrentMeditationIndex(-1);
+        currentIndexRef.current = -1;
+        return;
+      }
+
+      // Play loop: respects loop-one mode — keeps playing until stopped or loop mode changes
+      while (!stoppedRef.current) {
+        try {
+          await playAudioUrl(audioUrl);
+        } catch (err) {
+          console.error("[Player] Single play error:", err);
+          break;
+        }
+        if (stoppedRef.current) break;
+        if (loopModeRef.current === "one") {
+          console.log(`[Player] Track ended. Looping one.`);
+          continue;
+        }
+        break;
+      }
+
+      if (!stoppedRef.current) {
+        console.log(`[Player] Track ended. Queue complete.`);
+        setIsPlaying(false);
+        setCurrentMeditationIndex(-1);
+        currentIndexRef.current = -1;
+      }
+    },
+    [stopPlayback, generateAudio, playAudioUrl, showSinglePlayError]
+  );
+
+  const loopMeditation = useCallback(
+    (index: number) => {
+      // Set loopModeRef synchronously so playMeditation picks it up immediately
+      loopModeRef.current = "one";
+      setLoopModeState("one");
+      playMeditation(index);
+      console.log(`[Player] loopMeditation: index=${index} — loop-one started`);
+    },
+    [playMeditation]
+  );
+
+  const addToQueue = useCallback(
+    (index: number) => {
+      if (index < 0 || index >= MEDITATIONS.length) return;
+      const queue = queueRef.current;
+      if (queue.length === 0 || !isPlaying) {
+        // No active queue — start a new single-item queue
+        stoppedRef.current = false;
+        const newQueue = [index];
+        queueRef.current = newQueue;
+        queuePosRef.current = 0;
+        setCurrentQueue(newQueue);
+        runQueueFrom(0);
+        console.log(`[Player] addToQueue: started new queue with index=${index}`);
+      } else {
+        // Append to end of existing queue
+        const newQueue = [...queue, index];
+        queueRef.current = newQueue;
+        setCurrentQueue(newQueue);
+        console.log(
+          `[Player] addToQueue: appended index=${index}, queue length=${newQueue.length}`
+        );
+      }
+    },
+    [isPlaying, runQueueFrom]
+  );
+
+  const clearQueue = useCallback(() => {
     stopPlayback();
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    if (indices.length === 0) return;
+    console.log("[Player] Queue cleared");
+  }, [stopPlayback]);
 
-    stoppedRef.current = false;
-    queueRef.current = indices;
-    isLoopingQueueRef.current = loop;
-    setCurrentQueue(indices);
-    setIsLoopingQueue(loop);
+  const removeFromQueue = useCallback(
+    (meditationIndex: number) => {
+      const queue = [...queueRef.current];
+      const pos = queue.indexOf(meditationIndex);
+      if (pos === -1) return;
 
-    runQueueFrom(0);
-  }, [stopPlayback, runQueueFrom]);
+      const currentQueuePos = queuePosRef.current;
+      const newQueue = queue.filter((_, i) => i !== pos);
 
-  // Individual meditation tap — plays just that one, no loop
-  const playMeditation = useCallback(async (index: number) => {
-    const meditation = MEDITATIONS[index];
-    if (!meditation) return;
-
-    stopPlayback();
-    stoppedRef.current = false;
-
-    queueRef.current = [index];
-    queuePosRef.current = 0;
-    isLoopingQueueRef.current = false;
-    setCurrentQueue([index]);
-    setIsLoopingQueue(false);
-
-    setCurrentMeditationIndex(index);
-    currentIndexRef.current = index;
-    setIsPlaying(true);
-
-    const vt = selectedVoiceTypeRef.current;
-    const cv = customVoiceRef.current;
-    const cacheKey = audioCacheKey(meditation.id, vt, cv?.voiceId);
-
-    let audioUrl = _memCache[cacheKey];
-    if (!audioUrl) {
-      setGenerationProgress(`Preparing "${meditation.title}"...`);
-      setIsGenerating(true);
-      audioUrl = await generateAudio(meditation.id) ?? "";
-      setIsGenerating(false);
-      setGenerationProgress("");
-    }
-
-    if (!audioUrl || stoppedRef.current) return;
-
-    try {
-      await playAudioUrl(audioUrl);
-    } catch (err) {
-      console.error("Playback error", err);
-    }
-
-    if (!stoppedRef.current) {
-      setIsPlaying(false);
-      setCurrentMeditationIndex(-1);
-      currentIndexRef.current = -1;
-    }
-  }, [stopPlayback, generateAudio, playAudioUrl]);
+      if (pos === currentQueuePos) {
+        // Removing the currently playing track — advance to next or stop
+        if (pos < newQueue.length) {
+          queueRef.current = newQueue;
+          setCurrentQueue(newQueue);
+          seekToQueuePos(pos);
+        } else {
+          queueRef.current = newQueue;
+          setCurrentQueue(newQueue);
+          stopPlayback();
+        }
+      } else {
+        queueRef.current = newQueue;
+        if (pos < currentQueuePos) queuePosRef.current = currentQueuePos - 1;
+        setCurrentQueue(newQueue);
+      }
+      console.log(
+        `[Player] removeFromQueue: removed meditationIndex=${meditationIndex}, queue length=${newQueue.length}`
+      );
+    },
+    [seekToQueuePos, stopPlayback]
+  );
 
   const playAll = useCallback(() => {
     const allIndices = MEDITATIONS.map((_, i) => i);
@@ -563,19 +801,47 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     startQueue(allIndices, true);
   }, [startQueue]);
 
-  const playCategory = useCallback((category: MeditationCategory) => {
-    const indices = MEDITATIONS
-      .map((m, i) => (m.category === category ? i : -1))
-      .filter((i) => i !== -1);
-    startQueue(indices, false);
-  }, [startQueue]);
+  const playCategory = useCallback(
+    (category: MeditationCategory) => {
+      const indices = MEDITATIONS.map((m, i) =>
+        m.category === category ? i : -1
+      ).filter((i) => i !== -1);
+      startQueue(indices, false);
+    },
+    [startQueue]
+  );
 
-  const loopCategory = useCallback((category: MeditationCategory) => {
-    const indices = MEDITATIONS
-      .map((m, i) => (m.category === category ? i : -1))
-      .filter((i) => i !== -1);
-    startQueue(indices, true);
-  }, [startQueue]);
+  const loopCategory = useCallback(
+    (category: MeditationCategory) => {
+      const indices = MEDITATIONS.map((m, i) =>
+        m.category === category ? i : -1
+      ).filter((i) => i !== -1);
+      startQueue(indices, true);
+    },
+    [startQueue]
+  );
+
+  // ─── Derived values ───────────────────────────────────────────────────────
+
+  const currentTrack = useMemo<Meditation | null>(() => {
+    if (currentMeditationIndex < 0) return null;
+    return MEDITATIONS[currentMeditationIndex] ?? null;
+  }, [currentMeditationIndex]);
+
+  const nextTrack = useMemo<Meditation | null>(() => {
+    if (currentQueue.length === 0 || currentMeditationIndex < 0) return null;
+    const pos = currentQueue.indexOf(currentMeditationIndex);
+    const nextPos = pos + 1;
+    if (nextPos < currentQueue.length) {
+      return MEDITATIONS[currentQueue[nextPos]] ?? null;
+    }
+    if (loopMode === "queue" && currentQueue.length > 1) {
+      return MEDITATIONS[currentQueue[0]] ?? null;
+    }
+    return null;
+  }, [currentQueue, currentMeditationIndex, loopMode]);
+
+  // ─── Provider ─────────────────────────────────────────────────────────────
 
   return (
     <MeditationContext.Provider
@@ -586,23 +852,39 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         customVoice,
         setCustomVoice,
         currentMeditationIndex,
+        currentTrack,
+        nextTrack,
         isPlaying,
-        isLooping,
-        setIsLooping,
+        isPaused,
+        loopMode,
+        setLoopMode,
         isGenerating,
         generationProgress,
+        isBatchGenerating,
+        batchProgress,
         currentQueue,
-        isLoopingQueue,
         startQueue,
         stopPlayback,
+        pause,
+        resume,
         playMeditation,
+        loopMeditation,
+        addToQueue,
+        clearQueue,
+        removeFromQueue,
         playAll,
         loopAll,
         playCategory,
         loopCategory,
+        toggleLoopMode,
+        nextTrack_action,
+        previousTrack,
         audioCache,
         generateAudio,
+        generateMissingAudiosForUser,
         playbackError,
+        singlePlayError,
+        staleAudioIds,
       }}
     >
       <View style={styles.flex}>

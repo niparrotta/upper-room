@@ -33,19 +33,32 @@ See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and pa
 Expo mobile app for Bible-based audio meditations.
 
 **Features:**
-- 3 free meditations: Peace Guards My Mind, I Forgive Everyone, I Am Slow to Anger
+- 4 free meditations (Peace, Anxiety, Grief, Confidence categories)
 - Default female (Grace) and male (David) voices via ElevenLabs
-- Voice cloning: users upload their own voice sample to clone and generate meditations in their voice
-- Looping playback — works from a locked phone
-- Play all meditations in sequence, or tap individual ones
+- Voice cloning: record or upload audio to clone your voice, then batch-generate all meditations
+- Loop Off / Loop One / Loop All playback modes
+- Play/Loop individual meditations, categories, or all meditations
+- Persistent mini-player bar at bottom of Library showing current + next track
+- Queue progress display with next-track preview
+- Skip notification when audio is unavailable during queue playback
+- Inline error display when single-tap fails to generate audio
+- Voice change warning before switching voices
+- textVersion staleness detection — stale audio flagged with "Updated" badge
+- Batch generation of all meditations after voice is cloned
 
-**Voice integration:** ElevenLabs via `@replit/connectors-sdk` (authenticated proxy, no API key needed)
+**Audio architecture (3 layers):**
+1. **Meditation Data** — `MeditationContext.tsx` → `MEDITATIONS[]` with `textVersion`, `isFree`, `isActive`
+2. **Audio Generation Service** — `services/audioGenerationService.ts` → cache-first, deduplication, batch generation
+3. **Global Audio Player** — `MeditationContext.tsx` → `loopMode` (off/one/queue), queue engine, dev logging
+
+**Voice integration:** ElevenLabs via API server proxy
 
 **Key files:**
-- `artifacts/romans-app/context/MeditationContext.tsx` — shared state, audio generation + playback
-- `artifacts/romans-app/app/(tabs)/index.tsx` — main Listen screen
-- `artifacts/romans-app/app/(tabs)/voice.tsx` — voice selection & cloning
-- `artifacts/romans-app/app/(tabs)/about.tsx` — app info & scripture
+- `artifacts/romans-app/services/audioGenerationService.ts` — isolated audio generation/caching service
+- `artifacts/romans-app/context/MeditationContext.tsx` — global player state, meditation data
+- `artifacts/romans-app/app/(tabs)/index.tsx` — Library screen with mini-player
+- `artifacts/romans-app/app/(tabs)/profile.tsx` — voice selection, cloning, batch generation
+- `AUDIO_TEST_CHECKLIST.md` — 11 manual test cases for the audio system
 
 **Backend routes (`artifacts/api-server/src/routes/meditations.ts`):**
 - `GET /api/meditations` — list meditations
