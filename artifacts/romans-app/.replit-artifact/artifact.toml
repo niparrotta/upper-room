@@ -25,3 +25,4 @@ run = [ "pnpm", "--filter", "@workspace/romans-app", "run", "serve" ]
 [services.env]
 PORT = "21225"
 BASE_PATH = "/"
+EXPO_NO_METRO_LAZY = "1"

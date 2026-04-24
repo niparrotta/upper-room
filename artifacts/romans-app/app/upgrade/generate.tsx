@@ -56,9 +56,11 @@ export default function UpgradeGenerateScreen() {
   const run = async () => {
     setError(null);
     setStage("uploading");
+    let currentStage: Stage = "uploading";
     try {
       const base64 = await readRecordingAsBase64(recordingUri!);
 
+      currentStage = "cloning";
       setStage("cloning");
       // Pass through the recorded mime type (Task #74) so the server can
       // label the multipart upload to ElevenLabs accurately. Falls back
@@ -76,6 +78,7 @@ export default function UpgradeGenerateScreen() {
       // the rest of the app (Library tag, Profile status, etc.).
       await refresh();
 
+      currentStage = "generating";
       setStage("generating");
       // Pass voice_id explicitly: the AuthContext refresh above triggers a
       // re-render, but our MeditationContext refs only sync on the next
@@ -88,9 +91,10 @@ export default function UpgradeGenerateScreen() {
       if (!uri) throw new Error("Voice generation returned no audio");
       setStage("done");
     } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : "Something went wrong";
-      setError(msg);
+      // Always log the full original error so we can debug from the JS
+      // console even when the in-app message is sanitized/truncated.
+      console.error(`[upgrade/generate] ${currentStage} failed:`, err);
+      setError(sanitizeErrorMessage(err));
       setStage("error");
     }
   };
@@ -170,9 +174,15 @@ export default function UpgradeGenerateScreen() {
             ]}
           >
             <Feather name="alert-triangle" size={18} color={colors.destructive} />
-            <Text style={[styles.errorText, { color: colors.cream }]}>
-              {error ?? "Something went wrong."}
-            </Text>
+            <ScrollView
+              style={styles.errorScroll}
+              contentContainerStyle={styles.errorScrollContent}
+              nestedScrollEnabled
+            >
+              <Text style={[styles.errorText, { color: colors.cream }]}>
+                {error ?? "Something went wrong."}
+              </Text>
+            </ScrollView>
           </View>
         ) : null}
 
@@ -235,6 +245,36 @@ export default function UpgradeGenerateScreen() {
       </ScrollView>
     </SafeAreaView>
   );
+}
+
+// Keep the in-app error message short and human-readable. Dev-server
+// failures (Metro lazy-bundle fetches that return an HTML error page,
+// or the "Failed to load split bundle" wrapper) used to flood the box
+// with kilobytes of HTML/CSS, pushing the action buttons off-screen.
+// We classify those here and substitute a friendly fallback. Unknown
+// errors fall through unchanged but capped to ~200 chars.
+const FRIENDLY_NETWORK_FALLBACK =
+  "We couldn't reach the server. Please check your connection and try again.";
+const MAX_ERROR_LENGTH = 200;
+
+function sanitizeErrorMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : "";
+  if (!raw) return "Something went wrong";
+
+  const trimmed = raw.trim();
+  const lower = trimmed.toLowerCase();
+  const looksLikeHtml =
+    lower.includes("<!doctype") ||
+    lower.includes("<html") ||
+    /^<\s*[a-z!]/i.test(trimmed);
+  const isMetroBundle = /failed to load split bundle/i.test(trimmed);
+
+  if (looksLikeHtml || isMetroBundle) return FRIENDLY_NETWORK_FALLBACK;
+
+  if (trimmed.length > MAX_ERROR_LENGTH) {
+    return `${trimmed.slice(0, MAX_ERROR_LENGTH).trimEnd()}…`;
+  }
+  return trimmed;
 }
 
 function deriveVoiceName(email?: string): string {
@@ -344,7 +384,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     marginBottom: 16,
   },
-  errorText: { flex: 1, fontSize: 14, lineHeight: 20 },
+  errorScroll: { flex: 1, maxHeight: 96 },
+  errorScrollContent: { paddingRight: 4 },
+  errorText: { fontSize: 14, lineHeight: 20 },
   cta: {
     paddingVertical: 16,
     borderRadius: 14,
