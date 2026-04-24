@@ -46,7 +46,7 @@ export default function ProfileScreen() {
   const [deleting, setDeleting] = useState(false);
 
   const topPad = Platform.OS === "web" ? 67 + 16 : insets.top + 16;
-  const baseBotPad = Platform.OS === "web" ? 34 + 80 : insets.bottom + 80;
+  const baseBotPad = Platform.OS === "web" ? 34 + 220 : insets.bottom + 220;
   // Reserve extra space at the bottom so the mini player never covers
   // the last row when audio is loaded.
   const botPad = baseBotPad + (currentTrack ? MINI_PLAYER_HEIGHT + 16 : 0);
@@ -134,9 +134,9 @@ export default function ProfileScreen() {
       />
       <LinearGradient
         colors={[
-          "rgba(10,14,26,0.78)",
-          "rgba(10,14,26,0.92)",
-          "rgba(10,14,26,0.98)",
+          "rgba(10,14,26,0.7)",
+          "rgba(10,14,26,0.85)",
+          "rgba(10,14,26,0.97)",
         ]}
         style={StyleSheet.absoluteFillObject}
       />
@@ -148,37 +148,56 @@ export default function ProfileScreen() {
         ]}
         showsVerticalScrollIndicator={false}
       >
+        {/* Hero header — mirrors Library */}
         <View style={styles.header}>
+          <Text
+            style={[
+              styles.eyebrow,
+              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            PROFILE
+          </Text>
           <Text
             style={[
               styles.title,
               { color: colors.cream, fontFamily: "Inter_600SemiBold" },
             ]}
           >
-            Profile
+            Your voice, your account
           </Text>
           <Text
             style={[
-              styles.subtitle,
+              styles.headerSubtitle,
               { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
             ]}
           >
-            Manage your voice and account.
+            Manage how you sound and where you sign in
           </Text>
         </View>
 
         {/* Account section */}
-        <Section label="Account" colors={colors}>
-          {user ? (
-            <View
-              style={[
-                styles.accountCard,
-                {
-                  backgroundColor: "rgba(255,255,255,0.025)",
-                  borderColor: "rgba(212,175,55,0.28)",
-                },
-              ]}
-            >
+        <SectionHeader
+          title="Account"
+          subtitle={
+            user
+              ? "You're signed in to Romans 12:2"
+              : "Sign in to record your own voice"
+          }
+          colors={colors}
+        />
+
+        {user ? (
+          <View
+            style={[
+              styles.card,
+              {
+                backgroundColor: "rgba(255,255,255,0.025)",
+                borderColor: "rgba(212,175,55,0.28)",
+              },
+            ]}
+          >
+            <View style={styles.accountRow}>
               <View
                 style={[
                   styles.accountIcon,
@@ -209,261 +228,330 @@ export default function ProfileScreen() {
                   Signed in
                 </Text>
               </View>
-              <Pressable
-                onPress={handleSignOut}
-                style={({ pressed }) => [
-                  styles.signOutBtn,
-                  {
-                    borderColor: "rgba(212,175,55,0.28)",
-                    opacity: pressed ? 0.7 : 1,
-                  },
-                ]}
-              >
-                <Text style={[styles.signOutText, { color: colors.creamMuted }]}>
-                  Sign out
-                </Text>
-              </Pressable>
             </View>
-          ) : (
             <Pressable
-              onPress={goToSignIn}
+              onPress={handleSignOut}
+              accessibilityRole="button"
+              accessibilityLabel="Sign out"
               style={({ pressed }) => [
-                styles.signInCta,
+                styles.btnSecondary,
                 {
-                  backgroundColor: "rgba(255,255,255,0.025)",
-                  borderColor: "rgba(212,175,55,0.28)",
+                  borderColor: "rgba(212,175,55,0.40)",
+                  backgroundColor: "rgba(255,255,255,0.04)",
                   opacity: pressed ? 0.85 : 1,
                 },
               ]}
             >
-              <Feather name="log-in" size={18} color={colors.gold} />
-              <View style={styles.signInTextWrap}>
-                <Text
-                  style={[
-                    styles.signInTitle,
-                    { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-                  ]}
-                >
-                  Sign in or create an account
-                </Text>
-                <Text
-                  style={[
-                    styles.signInSub,
-                    { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-                  ]}
-                >
-                  Required to record your own voice
-                </Text>
-              </View>
-              <Feather name="chevron-right" size={20} color={colors.creamMuted} />
+              <Feather name="log-out" size={14} color={colors.creamMuted} />
+              <Text
+                style={[
+                  styles.btnSecondaryText,
+                  {
+                    color: colors.creamMuted,
+                    fontFamily: "Inter_600SemiBold",
+                  },
+                ]}
+              >
+                Sign out
+              </Text>
             </Pressable>
-          )}
-        </Section>
-
-        {/* Default voice section */}
-        <Section
-          label="Default voice"
-          hint="Used for every meditation that isn't in your own voice."
-          colors={colors}
-        >
-          <View style={styles.voiceRow}>
-            <DefaultVoiceCard
-              label="Female"
-              description="Warm, gentle"
-              active={selectedDefaultVoice === "female"}
-              loading={voiceBusy === "female"}
-              onPress={() => pickDefaultVoice("female")}
-              colors={colors}
-            />
-            <DefaultVoiceCard
-              label="Male"
-              description="Steady, grounded"
-              active={selectedDefaultVoice === "male"}
-              loading={voiceBusy === "male"}
-              onPress={() => pickDefaultVoice("male")}
-              colors={colors}
-            />
           </View>
-        </Section>
-
-        {/* Your voice section */}
-        <Section label="Your voice" colors={colors}>
-          {user?.customVoiceId && chosenMeditation ? (
-            <View
+        ) : (
+          <View
+            style={[
+              styles.card,
+              {
+                backgroundColor: "rgba(255,255,255,0.025)",
+                borderColor: "rgba(212,175,55,0.28)",
+              },
+            ]}
+          >
+            <Text
               style={[
-                styles.voiceStatus,
+                styles.cardTitle,
+                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Sign in or create an account
+            </Text>
+            <Text
+              style={[
+                styles.cardBody,
+                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+              ]}
+            >
+              An account is required to record and use your own voice.
+            </Text>
+            <Pressable
+              onPress={goToSignIn}
+              accessibilityRole="button"
+              accessibilityLabel="Sign in or create an account"
+              style={({ pressed }) => [
+                styles.btnPrimary,
                 {
-                  backgroundColor: "rgba(255,255,255,0.025)",
-                  borderColor: "rgba(212,175,55,0.40)",
+                  backgroundColor: colors.gold,
+                  opacity: pressed ? 0.85 : 1,
                 },
               ]}
             >
+              <Feather name="log-in" size={15} color={colors.deepNavy} />
+              <Text
+                style={[
+                  styles.btnPrimaryText,
+                  { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                Sign in
+              </Text>
+            </Pressable>
+          </View>
+        )}
+
+        {/* Default voice section */}
+        <SectionHeader
+          title="Default Voice"
+          subtitle="Used for every meditation that isn't in your own voice"
+          colors={colors}
+        />
+
+        <View style={styles.voiceRow}>
+          <DefaultVoiceCard
+            label="Female"
+            description="Warm, gentle"
+            active={selectedDefaultVoice === "female"}
+            loading={voiceBusy === "female"}
+            onPress={() => pickDefaultVoice("female")}
+            colors={colors}
+          />
+          <DefaultVoiceCard
+            label="Male"
+            description="Steady, grounded"
+            active={selectedDefaultVoice === "male"}
+            loading={voiceBusy === "male"}
+            onPress={() => pickDefaultVoice("male")}
+            colors={colors}
+          />
+        </View>
+
+        {/* Your voice section */}
+        <SectionHeader
+          title="Your Voice"
+          subtitle={
+            user?.customVoiceId
+              ? "Your custom-voice meditation"
+              : "Hear one meditation in your own voice — free"
+          }
+          colors={colors}
+        />
+
+        {user?.customVoiceId && chosenMeditation ? (
+          <View
+            style={[
+              styles.card,
+              {
+                backgroundColor: "rgba(255,255,255,0.025)",
+                borderColor: "rgba(212,175,55,0.40)",
+              },
+            ]}
+          >
+            <View style={styles.voiceStatusHeader}>
               <View
                 style={[
                   styles.voiceStatusIcon,
                   { backgroundColor: colors.gold },
                 ]}
               >
-                <Feather name="check" size={20} color={colors.deepNavy} />
+                <Feather name="check" size={18} color={colors.deepNavy} />
               </View>
               <Text
                 style={[
-                  styles.voiceStatusTitle,
+                  styles.cardTitle,
                   { color: colors.cream, fontFamily: "Inter_600SemiBold" },
                 ]}
               >
                 Your voice is ready
               </Text>
-              <Text
+            </View>
+            <Text
+              style={[
+                styles.cardBody,
+                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+              ]}
+            >
+              "{chosenMeditation.title}" plays in your own voice and appears
+              first when you press Loop All. The other three meditations play
+              in your default voice.
+            </Text>
+            {isLocked ? (
+              <View
                 style={[
-                  styles.voiceStatusBody,
-                  { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+                  styles.lockedBanner,
+                  {
+                    backgroundColor: colors.highlight,
+                    borderColor: "rgba(212,175,55,0.40)",
+                  },
                 ]}
               >
-                "{chosenMeditation.title}" plays in your own voice and appears
-                first when you press Loop All. The other three meditations play
-                in your default voice.
-              </Text>
-              {isLocked ? (
-                <View
+                <Feather name="lock" size={14} color={colors.gold} />
+                <Text
                   style={[
-                    styles.lockedBanner,
+                    styles.lockedBannerText,
                     {
-                      backgroundColor: colors.highlight,
-                      borderColor: colors.gold,
+                      color: colors.cream,
+                      fontFamily: "Inter_500Medium",
                     },
                   ]}
                 >
-                  <Feather name="lock" size={14} color={colors.gold} />
-                  <Text
-                    style={[
-                      styles.lockedBannerText,
-                      {
-                        color: colors.cream,
-                        fontFamily: "Inter_500Medium",
-                      },
-                    ]}
-                  >
-                    Free upgrade used — voice and meditation are locked in.
-                  </Text>
-                </View>
-              ) : null}
-              <View style={styles.voiceStatusActions}>
-                {isLocked ? null : (
-                  <Pressable
-                    onPress={startUpgrade}
-                    style={({ pressed }) => [
-                      styles.secondaryBtn,
-                      {
-                        backgroundColor: colors.highlight,
-                        borderColor: colors.gold,
-                        opacity: pressed ? 0.85 : 1,
-                      },
-                    ]}
-                  >
-                    <Feather name="refresh-ccw" size={14} color={colors.gold} />
-                    <Text
-                      style={[
-                        styles.secondaryBtnText,
-                        { color: colors.gold, fontFamily: "Inter_500Medium" },
-                      ]}
-                    >
-                      Re-record
-                    </Text>
-                  </Pressable>
-                )}
+                  Free upgrade used — voice and meditation are locked in.
+                </Text>
+              </View>
+            ) : null}
+            <View style={styles.voiceStatusActions}>
+              {isLocked ? null : (
                 <Pressable
-                  onPress={handleDeleteVoice}
-                  disabled={deleting}
+                  onPress={startUpgrade}
+                  accessibilityRole="button"
+                  accessibilityLabel="Re-record your voice"
                   style={({ pressed }) => [
-                    styles.secondaryBtn,
+                    styles.btnSecondary,
                     {
-                      backgroundColor: "transparent",
-                      borderColor: colors.destructive,
-                      opacity: deleting ? 0.5 : pressed ? 0.85 : 1,
+                      flex: 1,
+                      backgroundColor: "rgba(255,255,255,0.04)",
+                      borderColor: "rgba(212,175,55,0.40)",
+                      opacity: pressed ? 0.85 : 1,
                     },
                   ]}
                 >
-                  {deleting ? (
-                    <ActivityIndicator size="small" color={colors.destructive} />
-                  ) : (
-                    <Feather
-                      name="trash-2"
-                      size={14}
-                      color={colors.destructive}
-                    />
-                  )}
+                  <Feather name="refresh-ccw" size={14} color={colors.gold} />
                   <Text
                     style={[
-                      styles.secondaryBtnText,
-                      {
-                        color: colors.destructive,
-                        fontFamily: "Inter_500Medium",
-                      },
+                      styles.btnSecondaryText,
+                      { color: colors.gold, fontFamily: "Inter_600SemiBold" },
                     ]}
                   >
-                    Delete
+                    Re-record
                   </Text>
                 </Pressable>
-              </View>
+              )}
+              <Pressable
+                onPress={handleDeleteVoice}
+                disabled={deleting}
+                accessibilityRole="button"
+                accessibilityLabel="Delete your voice"
+                style={({ pressed }) => [
+                  styles.btnSecondary,
+                  {
+                    flex: 1,
+                    backgroundColor: "rgba(255,255,255,0.04)",
+                    borderColor: colors.destructive,
+                    opacity: deleting ? 0.5 : pressed ? 0.85 : 1,
+                  },
+                ]}
+              >
+                {deleting ? (
+                  <ActivityIndicator size="small" color={colors.destructive} />
+                ) : (
+                  <Feather
+                    name="trash-2"
+                    size={14}
+                    color={colors.destructive}
+                  />
+                )}
+                <Text
+                  style={[
+                    styles.btnSecondaryText,
+                    {
+                      color: colors.destructive,
+                      fontFamily: "Inter_600SemiBold",
+                    },
+                  ]}
+                >
+                  Delete
+                </Text>
+              </Pressable>
             </View>
-          ) : (
+          </View>
+        ) : (
+          <View
+            style={[
+              styles.card,
+              {
+                backgroundColor: "rgba(255,255,255,0.025)",
+                borderColor: "rgba(212,175,55,0.28)",
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.cardTitle,
+                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Record your own voice
+            </Text>
+            <Text
+              style={[
+                styles.cardBody,
+                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+              ]}
+            >
+              Affirmations land deeper in your own voice. Record a short
+              sample and we'll generate one meditation in your voice — free.
+            </Text>
             <Pressable
               onPress={startUpgrade}
+              accessibilityRole="button"
+              accessibilityLabel="Record your voice"
               style={({ pressed }) => [
-                styles.upgradeCta,
+                styles.btnPrimary,
                 {
                   backgroundColor: colors.gold,
-                  opacity: pressed ? 0.9 : 1,
+                  opacity: pressed ? 0.85 : 1,
                 },
               ]}
             >
-              <Feather name="mic" size={18} color={colors.deepNavy} />
+              <Feather name="mic" size={15} color={colors.deepNavy} />
               <Text
                 style={[
-                  styles.upgradeCtaText,
+                  styles.btnPrimaryText,
                   { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
                 ]}
               >
-                Record your voice — free
+                Record your voice
               </Text>
             </Pressable>
-          )}
-        </Section>
+          </View>
+        )}
       </ScrollView>
     </View>
   );
 }
 
-interface SectionProps {
-  label: string;
-  hint?: string;
-  children: React.ReactNode;
+interface SectionHeaderProps {
+  title: string;
+  subtitle: string;
   colors: ReturnType<typeof useColors>;
 }
 
-function Section({ label, hint, children, colors }: SectionProps) {
+function SectionHeader({ title, subtitle, colors }: SectionHeaderProps) {
   return (
-    <View style={styles.section}>
+    <View style={styles.sectionHeader}>
       <Text
         style={[
-          styles.sectionLabel,
-          { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+          styles.sectionTitle,
+          { color: colors.cream, fontFamily: "Inter_600SemiBold" },
         ]}
       >
-        {label.toUpperCase()}
+        {title}
       </Text>
-      {hint ? (
-        <Text
-          style={[
-            styles.sectionHint,
-            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-          ]}
-        >
-          {hint}
-        </Text>
-      ) : null}
-      {children}
+      <Text
+        style={[
+          styles.sectionSubtitle,
+          { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+        ]}
+      >
+        {subtitle}
+      </Text>
     </View>
   );
 }
@@ -489,6 +577,9 @@ function DefaultVoiceCard({
     <Pressable
       onPress={onPress}
       disabled={loading}
+      accessibilityRole="button"
+      accessibilityLabel={`Set default voice to ${label}`}
+      accessibilityState={{ selected: active }}
       style={({ pressed }) => [
         styles.voiceCard,
         {
@@ -537,23 +628,84 @@ function DefaultVoiceCard({
 const styles = StyleSheet.create({
   container: { flex: 1 },
   scroll: { paddingHorizontal: 20 },
-  header: { marginBottom: 24 },
-  title: { fontSize: 30, letterSpacing: 0.5, marginBottom: 4 },
-  subtitle: { fontSize: 14, lineHeight: 22 },
-  section: { marginBottom: 28 },
-  sectionLabel: {
+
+  // Hero header — matches Library
+  header: { marginBottom: 20, gap: 6 },
+  eyebrow: {
     fontSize: 11,
-    letterSpacing: 2,
-    marginBottom: 6,
+    letterSpacing: 1.6,
+    textTransform: "uppercase",
   },
-  sectionHint: { fontSize: 12, lineHeight: 17, marginBottom: 12 },
-  accountCard: {
+  title: {
+    fontSize: 26,
+    lineHeight: 32,
+    letterSpacing: -0.4,
+  },
+  headerSubtitle: {
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: 2,
+  },
+
+  // Section headers — matches Library
+  sectionHeader: {
+    gap: 4,
+    marginTop: 32,
+    marginBottom: 16,
+  },
+  sectionTitle: {
+    fontSize: 18,
+    lineHeight: 24,
+    letterSpacing: -0.2,
+  },
+  sectionSubtitle: { fontSize: 12, lineHeight: 16 },
+
+  // Card surface — matches Library start card / mood card / playlist row
+  card: {
+    borderRadius: 20,
+    borderWidth: 1,
+    paddingHorizontal: 18,
+    paddingVertical: 18,
+    gap: 12,
+  },
+  cardTitle: {
+    fontSize: 16,
+    lineHeight: 22,
+    letterSpacing: -0.2,
+  },
+  cardBody: {
+    fontSize: 13,
+    lineHeight: 19,
+  },
+
+  // Buttons — matches Library Play Today / Browse Library
+  btnPrimary: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 13,
+    borderRadius: 12,
+    marginTop: 4,
+  },
+  btnPrimaryText: { fontSize: 14, letterSpacing: 0.2 },
+  btnSecondary: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  btnSecondaryText: { fontSize: 13, letterSpacing: 0.2 },
+
+  // Account
+  accountRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    padding: 14,
-    borderRadius: 14,
-    borderWidth: 1,
   },
   accountIcon: {
     width: 44,
@@ -566,29 +718,13 @@ const styles = StyleSheet.create({
   accountText: { flex: 1, minWidth: 0 },
   accountEmail: { fontSize: 14, marginBottom: 2 },
   accountMeta: { fontSize: 12 },
-  signOutBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  signOutText: { fontSize: 12, fontFamily: "Inter_500Medium" },
-  signInCta: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    padding: 16,
-    borderRadius: 14,
-    borderWidth: 1,
-  },
-  signInTextWrap: { flex: 1 },
-  signInTitle: { fontSize: 14, marginBottom: 2 },
-  signInSub: { fontSize: 12 },
+
+  // Default voice cards
   voiceRow: { flexDirection: "row", gap: 12 },
   voiceCard: {
     flex: 1,
     padding: 14,
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: 1,
     gap: 6,
     minHeight: 100,
@@ -596,10 +732,11 @@ const styles = StyleSheet.create({
   voiceCardLabel: { fontSize: 14 },
   voiceCardDesc: { fontSize: 11, lineHeight: 15 },
   voiceCardSpinner: { position: "absolute", top: 12, right: 12 },
-  voiceStatus: {
-    padding: 18,
-    borderRadius: 14,
-    borderWidth: 1,
+
+  // Your voice
+  voiceStatusHeader: {
+    flexDirection: "row",
+    alignItems: "center",
     gap: 12,
   },
   voiceStatusIcon: {
@@ -609,9 +746,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  voiceStatusTitle: { fontSize: 16 },
-  voiceStatusBody: { fontSize: 13, lineHeight: 19 },
-  voiceStatusActions: { flexDirection: "row", gap: 10, marginTop: 4 },
+  voiceStatusActions: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 4,
+  },
   lockedBanner: {
     flexDirection: "row",
     alignItems: "center",
@@ -622,23 +761,4 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   lockedBannerText: { flex: 1, fontSize: 12, lineHeight: 17 },
-  secondaryBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 10,
-    borderWidth: 1,
-  },
-  secondaryBtnText: { fontSize: 13 },
-  upgradeCta: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 10,
-    paddingVertical: 16,
-    borderRadius: 14,
-  },
-  upgradeCtaText: { fontSize: 15 },
 });
