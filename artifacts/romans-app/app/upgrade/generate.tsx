@@ -90,10 +90,14 @@ export default function UpgradeGenerateScreen() {
 
   const handleDone = () => {
     // Smooth hand-off back to the Library tab:
-    //   1. Switch the underlying tab to Library FIRST so it's the tab
-    //      revealed when the modal slides away — regardless of which
-    //      tab the user was on when they entered the upgrade flow.
-    //   2. Dismiss the upgrade modal stack.
+    //   1. Dismiss the upgrade modal stack FIRST. While the modal is
+    //      still mounted, router.navigate targets the modal's own
+    //      stack — not the tabs underneath — so any tab switch issued
+    //      before dismissAll() is silently a no-op against the tabs.
+    //   2. Then explicitly switch to the Library tab (the index route
+    //      inside the tabs group, not just the group as a whole) so
+    //      the user always lands on Library — regardless of which tab
+    //      was active when the upgrade flow was opened.
     //   3. Clear upgrade context state. playAll() reads the chosen
     //      meditation id and custom voice id from MeditationContext
     //      refs (set during the generation step), not from upgrade
@@ -101,8 +105,8 @@ export default function UpgradeGenerateScreen() {
     //   4. Defer playAll() until after the modal dismissal animation
     //      and any pending interactions settle, so audio doesn't begin
     //      while the modal is still visibly animating away.
-    router.navigate("/(tabs)");
     router.dismissAll();
+    router.navigate("/");
     reset();
     InteractionManager.runAfterInteractions(() => {
       playAll();

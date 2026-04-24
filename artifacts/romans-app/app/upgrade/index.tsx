@@ -45,13 +45,18 @@ export default function UpgradePickMeditationScreen() {
     if (idx < 0) return;
     // Smooth hand-off back to the Library tab — same pattern as the
     // voice-generation success screen:
-    //   1. Switch the underlying tab to Library FIRST so it's the tab
-    //      revealed when the modal slides away.
-    //   2. Dismiss the upgrade modal stack.
+    //   1. Dismiss the upgrade modal stack FIRST. While the modal is
+    //      still mounted, router.navigate targets the modal's own
+    //      stack — not the tabs underneath — so any tab switch issued
+    //      before dismissAll() is silently a no-op against the tabs.
+    //   2. Then explicitly switch to the Library tab (the index route
+    //      inside the tabs group, not just the group as a whole) so
+    //      the user always lands on Library — regardless of which tab
+    //      was active when the upgrade flow was opened.
     //   3. Defer playback until after the dismissal animation settles
     //      so audio doesn't begin while the modal is still visible.
-    router.navigate("/(tabs)");
     router.dismissAll();
+    router.navigate("/");
     InteractionManager.runAfterInteractions(() => {
       playMeditation(idx);
     });
