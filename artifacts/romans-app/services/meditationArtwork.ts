@@ -39,6 +39,13 @@ const BOOK_ARTWORK: BookArtworkMap = {
   // shaft of golden light breaking through stormy clouds. Used by the
   // "Strength in Christ" meditation (Philippians 4:13).
   philippians: require("../assets/images/meditations/philippians.jpg"),
+
+  // Psalms — used by the "Peace Guards My Mind" meditation (Psalm 46:10)
+  // and any other meditation whose scripture starts with "Psalm" or
+  // "Psalms". Both singular and plural forms are registered so either
+  // citation style resolves to the same image.
+  psalm: require("../assets/images/meditations/psalms.jpg"),
+  psalms: require("../assets/images/meditations/psalms.jpg"),
 };
 
 /**

@@ -570,14 +570,12 @@ export default function LibraryScreen() {
                     >
                       <View style={styles.cardRow}>
                         {/* Artwork slot. Resolution order:
-                            1. Per-meditation `artwork` field if set
-                               (used for the Psalms image on the Peace
-                               meditation).
-                            2. Scripture-driven lookup so any meditation
+                            1. Scripture-driven lookup so any meditation
                                whose book has bundled artwork registered
-                               (e.g. 1 John) automatically picks it up
-                               with no per-meditation wiring.
-                            3. The original gradient placeholder so
+                               (e.g. Psalms, 1 John, Philippians)
+                               automatically picks it up with no
+                               per-meditation wiring.
+                            2. The original gradient placeholder so
                                untouched meditations don't regress. */}
                         <View
                           style={[
@@ -588,9 +586,9 @@ export default function LibraryScreen() {
                             },
                           ]}
                         >
-                          {(meditation.artwork ?? artwork) ? (
+                          {artwork ? (
                             <Image
-                              source={meditation.artwork ?? artwork!}
+                              source={artwork}
                               style={StyleSheet.absoluteFillObject}
                               resizeMode="cover"
                             />
