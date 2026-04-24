@@ -12,6 +12,10 @@ export const usersTable = pgTable("users", {
   meditationGeneratedAt: timestamp("meditation_generated_at", {
     withTimezone: true,
   }),
+  expoPushToken: text("expo_push_token"),
+  pushTokenUpdatedAt: timestamp("push_token_updated_at", {
+    withTimezone: true,
+  }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),

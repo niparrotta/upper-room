@@ -80,4 +80,13 @@ Expo mobile app for Bible-based audio meditations.
   - `POST /api/meditations/clone-voice` (auth) — clones voice, persists `customVoiceId`/`customVoiceName`/`chosenMeditationId` on user
   - `POST /api/meditations/generate` (auth) — TTS in user's custom voice
   - `DELETE /api/meditations/voice` (auth) — clears custom voice
-- `lib/db/src/schema/users.ts` — `users` + `sessions` tables
+- `notifications.ts` (Task #130 — iOS push plumbing):
+  - `POST /api/notifications/register-token` (auth) — validates with `Expo.isExpoPushToken` and persists on `users.expo_push_token`
+  - `DELETE /api/notifications/register-token` (auth) — clears token (sign-out / permission revocation)
+  - `POST /api/notifications/test` (auth) — sends "Hello from Romans 12:2" to the user's stored token via `expo-server-sdk` (wraps chunking + ticket handling + DeviceNotRegistered cleanup in `lib/notifications.ts`)
+- `lib/db/src/schema/users.ts` — `users` (now includes `expo_push_token` + `push_token_updated_at`) + `sessions` tables
+
+**iOS Push Notifications (Task #130):**
+- Client: `services/notifications.ts` — sets foreground handler, requests permission (skips on web + simulator), gets token via `Notifications.getExpoPushTokenAsync({ projectId })`, POSTs to `/api/notifications/register-token` (deduped against `AsyncStorage["romans_expo_push_token"]`).
+- Wired in `app/_layout.tsx` `GatedNav` — listeners mounted once, registration runs whenever `auth.token` becomes set; sign-out in `AuthContext` calls `unregisterPushNotifications` before revoking the bearer.
+- `app.json` declares `ios.bundleIdentifier`, `ios.entitlements["aps-environment"]: "development"`, the `expo-notifications` plugin, and a placeholder `extra.eas.projectId` (`00000000-…`). Until the placeholder is replaced via a real `eas init` (run locally — see `artifacts/romans-app/README.md`), the client silently skips token registration. APNs key upload (`eas credentials`) and dev-build install (`eas build --profile development --platform ios`) are also one-time manual steps documented in that README.

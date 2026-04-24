@@ -21,6 +21,10 @@ import {
   useOnboarding,
 } from "@/context/OnboardingContext";
 import { PlaylistsProvider } from "@/context/PlaylistsContext";
+import {
+  addNotificationListeners,
+  registerForPushNotifications,
+} from "@/services/notifications";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -28,9 +32,28 @@ const queryClient = new QueryClient();
 
 function GatedNav() {
   const { ready: onboardingReady } = useOnboarding();
-  const { ready: authReady } = useAuth();
+  const { ready: authReady, token } = useAuth();
   const router = useRouter();
   const segments = useSegments();
+
+  // Wire up notification listeners once for the lifetime of the app. The
+  // handlers themselves are no-ops for now — they just log — but having
+  // them mounted proves the listener wiring works end-to-end and gives
+  // follow-up tasks an obvious place to add tap-to-route logic.
+  useEffect(() => {
+    const cleanup = addNotificationListeners();
+    return cleanup;
+  }, []);
+
+  // Register / re-register the device's push token whenever the auth
+  // token changes (sign-in, token refresh, account swap). The
+  // registration helper internally dedupes against AsyncStorage so this
+  // is cheap on cold-starts where the same user signs back in.
+  useEffect(() => {
+    if (!authReady) return;
+    if (!token) return;
+    void registerForPushNotifications(token);
+  }, [authReady, token]);
 
   useEffect(() => {
     if (!onboardingReady || !authReady) return;

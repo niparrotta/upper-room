@@ -24,6 +24,7 @@ import {
   apiSignUp,
   type PublicUser,
 } from "@/services/api";
+import { unregisterPushNotifications } from "@/services/notifications";
 import { secureDelete, secureGet, secureSet } from "@/services/secureStorage";
 
 const STORAGE_KEY_TOKEN = "romans_auth_token";
@@ -88,6 +89,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     if (token) {
+      // Best effort: tell the server to forget this device's push token
+      // BEFORE we revoke the bearer (the backend route requires auth).
+      try {
+        await unregisterPushNotifications(token);
+      } catch (err) {
+        console.warn("[Auth] push-unregister error:", err);
+      }
       try {
         await apiSignOut(token);
       } catch (err) {
