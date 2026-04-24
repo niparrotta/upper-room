@@ -1,0 +1,184 @@
+import { Feather } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
+import React from "react";
+import {
+  Linking,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { useColors } from "@/hooks/useColors";
+
+const SCRIPTURE = `"Do not conform to the pattern of this world, but be transformed by the renewing of your mind. Then you will be able to test and approve what God's will is — his good, pleasing and perfect will."\n\n— Romans 12:2`;
+
+export default function AboutScreen() {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+
+  const topPad = Platform.OS === "web" ? 67 + 20 : insets.top + 20;
+  const botPad = Platform.OS === "web" ? 34 + 100 : insets.bottom + 100;
+
+  return (
+    <View style={[styles.container, { backgroundColor: colors.deepNavy }]}>
+      <LinearGradient
+        colors={[colors.deepNavy, colors.midNavy]}
+        style={StyleSheet.absoluteFillObject}
+      />
+
+      <ScrollView
+        contentContainerStyle={[styles.scroll, { paddingTop: topPad, paddingBottom: botPad }]}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Scripture card */}
+        <View style={[styles.scriptureCard, { backgroundColor: colors.card, borderColor: colors.gold }]}>
+          <LinearGradient
+            colors={[colors.highlightStrong, "transparent"]}
+            style={StyleSheet.absoluteFillObject}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+          />
+          <Text style={[styles.scriptureText, { color: colors.cream, fontFamily: "Inter_400Regular" }]}>
+            {SCRIPTURE}
+          </Text>
+        </View>
+
+        {/* About */}
+        <Text style={[styles.sectionTitle, { color: colors.gold, fontFamily: "Inter_500Medium" }]}>
+          About This App
+        </Text>
+        <Text style={[styles.body, { color: colors.creamMuted, fontFamily: "Inter_400Regular" }]}>
+          Romans 12:2 is a meditation app built on the Word of God. Each meditation is crafted from scripture and designed to renew your mind through repetition, stillness, and belief.
+        </Text>
+        <Text style={[styles.body, { color: colors.creamMuted, fontFamily: "Inter_400Regular" }]}>
+          Science and scripture agree: what we repeatedly hear and believe shapes who we become. These meditations are meant to be listened to daily — in the morning, before sleep, or in moments of anxiety.
+        </Text>
+
+        {/* How it works */}
+        <Text style={[styles.sectionTitle, { color: colors.gold, fontFamily: "Inter_500Medium" }]}>
+          How to Use
+        </Text>
+
+        {[
+          {
+            icon: "headphones",
+            title: "Daily Listening",
+            desc: "Listen to all 3 meditations each day. Enable loop and let them play from your locked phone.",
+          },
+          {
+            icon: "mic",
+            title: "Your Own Voice",
+            desc: "Research shows affirmations are more powerful in your own voice. Upload a voice sample and hear God's Word spoken by you.",
+          },
+          {
+            icon: "repeat",
+            title: "Loop & Rest",
+            desc: "Enable looping and fall asleep to the Word. Let it wash over your mind as you rest.",
+          },
+        ].map((item, i) => (
+          <View
+            key={i}
+            style={[styles.howCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+          >
+            <View style={[styles.howIcon, { backgroundColor: colors.highlight, borderColor: colors.border }]}>
+              <Feather name={item.icon as any} size={20} color={colors.gold} />
+            </View>
+            <View style={styles.howText}>
+              <Text style={[styles.howTitle, { color: colors.cream, fontFamily: "Inter_600SemiBold" }]}>
+                {item.title}
+              </Text>
+              <Text style={[styles.howDesc, { color: colors.creamMuted, fontFamily: "Inter_400Regular" }]}>
+                {item.desc}
+              </Text>
+            </View>
+          </View>
+        ))}
+
+        {/* Free meditations */}
+        <View style={[styles.freeSection, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[styles.freeTitle, { color: colors.cream, fontFamily: "Inter_600SemiBold" }]}>
+            Free Forever
+          </Text>
+          <Text style={[styles.freeDesc, { color: colors.creamMuted, fontFamily: "Inter_400Regular" }]}>
+            All 3 meditations — Peace, Forgiveness, and Slow to Anger — are completely free. Generate them in your voice, loop them endlessly, and let the Word renew your mind.
+          </Text>
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  scroll: { paddingHorizontal: 20 },
+  scriptureCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 20,
+    marginBottom: 32,
+    overflow: "hidden",
+  },
+  scriptureText: {
+    fontSize: 15,
+    lineHeight: 26,
+    fontStyle: "italic",
+  },
+  sectionTitle: {
+    fontSize: 12,
+    letterSpacing: 2,
+    textTransform: "uppercase",
+    marginBottom: 12,
+  },
+  body: {
+    fontSize: 14,
+    lineHeight: 24,
+    marginBottom: 14,
+  },
+  howCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 16,
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 14,
+    marginBottom: 10,
+  },
+  howIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 2,
+  },
+  howText: {
+    flex: 1,
+  },
+  howTitle: {
+    fontSize: 15,
+    marginBottom: 4,
+  },
+  howDesc: {
+    fontSize: 13,
+    lineHeight: 20,
+  },
+  freeSection: {
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 20,
+    marginTop: 14,
+    gap: 10,
+  },
+  freeTitle: {
+    fontSize: 18,
+  },
+  freeDesc: {
+    fontSize: 14,
+    lineHeight: 22,
+  },
+});
