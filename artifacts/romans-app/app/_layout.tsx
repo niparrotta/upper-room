@@ -78,7 +78,18 @@ function GatedNav() {
       <Stack.Screen name="playlist" options={{ headerShown: false }} />
       <Stack.Screen
         name="player"
-        options={{ headerShown: false, presentation: "modal" }}
+        options={{
+          headerShown: false,
+          presentation: "modal",
+          // Make the tap-to-expand feel like a smooth, calm rise from the
+          // mini-player rather than a hard navigation. iOS uses its native
+          // modal slide; on Android / web we explicitly request a
+          // slide-from-bottom + fade so the transition is consistent
+          // across platforms.
+          animation: "slide_from_bottom",
+          animationDuration: 320,
+          gestureEnabled: true,
+        }}
       />
       <Stack.Screen
         name="upgrade"

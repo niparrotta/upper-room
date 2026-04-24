@@ -2,8 +2,16 @@ import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import React, { useMemo } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useEffect, useMemo, useRef } from "react";
+import {
+  Animated,
+  Easing,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
@@ -25,6 +33,11 @@ const CATEGORY_GRADIENTS: Record<MeditationCategory, [string, string]> = {
   Grief: ["rgba(122, 102, 168, 0.65)", "rgba(38, 32, 68, 0.95)"],
   Confidence: ["rgba(201, 169, 110, 0.55)", "rgba(98, 76, 42, 0.95)"],
 };
+
+// Polling cadence in MeditationContext for the playback position. We use the
+// same value here to predict ~one frame of motion ahead so the progress bar
+// glides smoothly between updates instead of stepping every poll tick.
+const POLL_INTERVAL_MS = 250;
 
 /**
  * Returns the approximate height of the bottom tab bar (including safe
@@ -54,6 +67,15 @@ type Props = {
  * currently playing meditation. Tapping the row (anywhere except the
  * play/pause button) opens the full screen player route. Renders nothing
  * when no track is loaded.
+ *
+ * Spotify-style polish:
+ *   • Progress bar glides smoothly between context position polls instead
+ *     of stepping each tick.
+ *   • A gentle gold pulse halo sits behind the play button only while
+ *     audio is actively playing — paused / stopped state is still.
+ *   • Track changes cross-fade the artwork and text so swapping
+ *     meditations doesn't flicker / blank-and-pop.
+ *   • A subtle "Up next" hint surfaces when more than one item is queued.
  */
 export function MiniPlayer({ bottomOffset }: Props) {
   const colors = useColors();
@@ -64,6 +86,8 @@ export function MiniPlayer({ bottomOffset }: Props) {
   const {
     currentTrack,
     currentMeditationIndex,
+    currentQueue,
+    nextTrack,
     isPlaying,
     isPaused,
     pause,
@@ -73,12 +97,127 @@ export function MiniPlayer({ bottomOffset }: Props) {
     playbackDurationMs,
   } = useMeditation();
 
-  const progress = useMemo(() => {
-    if (!playbackDurationMs || playbackDurationMs <= 0) return 0;
-    const ratio = playbackPositionMs / playbackDurationMs;
-    if (!isFinite(ratio)) return 0;
-    return Math.max(0, Math.min(1, ratio));
-  }, [playbackPositionMs, playbackDurationMs]);
+  const trackId = currentTrack?.id ?? null;
+  const isActivelyPlaying = isPlaying && !isPaused;
+
+  // ── Smooth progress interpolation ──────────────────────────────────────
+  // The context polls position every POLL_INTERVAL_MS. Instead of jumping
+  // to the new value each tick, animate from the current displayed value
+  // to a value slightly ahead of the latest poll so the bar drifts forward
+  // by the time the next sample arrives. Snap immediately on pause /
+  // track change so we never lie about position to the user.
+  const progressAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!playbackDurationMs || playbackDurationMs <= 0) {
+      progressAnim.stopAnimation();
+      progressAnim.setValue(0);
+      return;
+    }
+    const target = Math.max(
+      0,
+      Math.min(1, playbackPositionMs / playbackDurationMs),
+    );
+    if (isActivelyPlaying) {
+      const predicted = Math.max(
+        0,
+        Math.min(1, (playbackPositionMs + POLL_INTERVAL_MS) / playbackDurationMs),
+      );
+      Animated.timing(progressAnim, {
+        toValue: predicted,
+        duration: POLL_INTERVAL_MS,
+        easing: Easing.linear,
+        useNativeDriver: false,
+      }).start();
+    } else {
+      progressAnim.stopAnimation();
+      progressAnim.setValue(target);
+    }
+  }, [
+    playbackPositionMs,
+    playbackDurationMs,
+    isActivelyPlaying,
+    progressAnim,
+  ]);
+
+  // Reset the bar instantly when the user moves to a different track so it
+  // doesn't appear to "rewind" from the previous fill.
+  useEffect(() => {
+    progressAnim.stopAnimation();
+    progressAnim.setValue(0);
+  }, [trackId, progressAnim]);
+
+  const progressWidth = progressAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ["0%", "100%"],
+    extrapolate: "clamp",
+  });
+
+  // ── Alive pulse halo around the play button ────────────────────────────
+  // Drives the opacity of a soft gold glow only while audio is actively
+  // playing. Paused / stopped state is completely still.
+  const pulseAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!isActivelyPlaying) {
+      pulseAnim.stopAnimation();
+      pulseAnim.setValue(0);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, {
+          toValue: 1,
+          duration: 1400,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseAnim, {
+          toValue: 0,
+          duration: 1400,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => {
+      loop.stop();
+    };
+  }, [isActivelyPlaying, pulseAnim]);
+
+  const haloOpacity = pulseAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.18, 0.55],
+  });
+  const haloScale = pulseAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 1.18],
+  });
+
+  // ── Track-change cross-fade ────────────────────────────────────────────
+  // When the current track id changes we briefly dim the artwork + text
+  // and bring them back up. This removes the visible "blank-then-pop"
+  // when the queue advances or the user taps a new card.
+  const fadeAnim = useRef(new Animated.Value(1)).current;
+  const lastTrackIdRef = useRef<string | null>(trackId);
+
+  useEffect(() => {
+    if (trackId === lastTrackIdRef.current) return;
+    lastTrackIdRef.current = trackId;
+    if (!trackId) return;
+    fadeAnim.setValue(0.25);
+    Animated.timing(fadeAnim, {
+      toValue: 1,
+      duration: 260,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: true,
+    }).start();
+  }, [trackId, fadeAnim]);
+
+  const showUpNextHint = useMemo(() => {
+    return currentQueue.length > 1 && !!nextTrack;
+  }, [currentQueue.length, nextTrack]);
 
   if (!currentTrack || currentMeditationIndex < 0) return null;
 
@@ -114,12 +253,18 @@ export function MiniPlayer({ bottomOffset }: Props) {
         onPress={handleOpen}
         accessibilityRole="button"
         accessibilityLabel={`Open player for ${currentTrack.title}`}
+        accessibilityHint="Opens the full meditation player"
         style={({ pressed }) => [
           styles.card,
           {
-            backgroundColor: "rgba(19, 25, 41, 0.96)",
-            borderColor: "rgba(212,175,55,0.40)",
-            opacity: pressed ? 0.92 : 1,
+            backgroundColor: "rgba(17, 23, 39, 0.97)",
+            borderColor: isActivelyPlaying
+              ? "rgba(212,175,55,0.55)"
+              : "rgba(212,175,55,0.32)",
+            shadowColor: isActivelyPlaying ? colors.gold : "#000",
+            shadowOpacity: isActivelyPlaying ? 0.28 : 0.35,
+            opacity: pressed ? 0.94 : 1,
+            transform: [{ scale: pressed ? 0.995 : 1 }],
           },
         ]}
       >
@@ -130,23 +275,26 @@ export function MiniPlayer({ bottomOffset }: Props) {
             { backgroundColor: "rgba(255,255,255,0.10)" },
           ]}
         >
-          <View
+          <Animated.View
             style={[
               styles.progressFill,
               {
                 backgroundColor: colors.gold,
-                width: `${Math.round(progress * 100)}%`,
+                width: progressWidth,
               },
             ]}
           />
         </View>
 
         <View style={styles.row}>
-          {/* Category-tinted cover */}
-          <View
+          {/* Category-tinted cover (cross-fades on track change) */}
+          <Animated.View
             style={[
               styles.cover,
-              { borderColor: "rgba(212,175,55,0.35)" },
+              {
+                borderColor: "rgba(212,175,55,0.35)",
+                opacity: fadeAnim,
+              },
             ]}
           >
             <LinearGradient
@@ -163,10 +311,10 @@ export function MiniPlayer({ bottomOffset }: Props) {
             >
               {currentTrack.category.slice(0, 1)}
             </Text>
-          </View>
+          </Animated.View>
 
-          {/* Title + scripture */}
-          <View style={styles.text}>
+          {/* Title + scripture (cross-fades on track change) */}
+          <Animated.View style={[styles.text, { opacity: fadeAnim }]}>
             <Text
               numberOfLines={1}
               style={[
@@ -176,39 +324,80 @@ export function MiniPlayer({ bottomOffset }: Props) {
             >
               {currentTrack.title}
             </Text>
-            <Text
-              numberOfLines={1}
+            <View style={styles.subtitleRow}>
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.subtitle,
+                  { color: colors.gold, fontFamily: "Inter_400Regular" },
+                ]}
+              >
+                {currentTrack.scripture}
+              </Text>
+              {showUpNextHint ? (
+                <View
+                  style={styles.upNextChip}
+                  accessibilityElementsHidden
+                  importantForAccessibility="no"
+                >
+                  <Feather
+                    name="skip-forward"
+                    size={9}
+                    color={colors.creamMuted}
+                  />
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.upNextText,
+                      {
+                        color: colors.creamMuted,
+                        fontFamily: "Inter_500Medium",
+                      },
+                    ]}
+                  >
+                    Up next
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          </Animated.View>
+
+          {/* Play/Pause with subtle "alive" pulse halo */}
+          <View style={styles.playWrap}>
+            <Animated.View
+              pointerEvents="none"
               style={[
-                styles.subtitle,
-                { color: colors.gold, fontFamily: "Inter_400Regular" },
+                styles.playHalo,
+                {
+                  backgroundColor: colors.gold,
+                  opacity: haloOpacity,
+                  transform: [{ scale: haloScale }],
+                },
+              ]}
+            />
+            <Pressable
+              onPress={handlePlayPause}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel={
+                isPlaying && !isPaused ? "Pause" : "Play"
+              }
+              style={({ pressed }) => [
+                styles.playBtn,
+                {
+                  backgroundColor: colors.gold,
+                  opacity: pressed ? 0.85 : 1,
+                  transform: [{ scale: pressed ? 0.95 : 1 }],
+                },
               ]}
             >
-              {currentTrack.scripture}
-            </Text>
+              <Feather
+                name={showingPaused || !isPlaying ? "play" : "pause"}
+                size={18}
+                color={colors.deepNavy}
+              />
+            </Pressable>
           </View>
-
-          {/* Play/Pause */}
-          <Pressable
-            onPress={handlePlayPause}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel={
-              isPlaying && !isPaused ? "Pause" : "Play"
-            }
-            style={({ pressed }) => [
-              styles.playBtn,
-              {
-                backgroundColor: colors.gold,
-                opacity: pressed ? 0.85 : 1,
-              },
-            ]}
-          >
-            <Feather
-              name={showingPaused || !isPlaying ? "play" : "pause"}
-              size={18}
-              color={colors.deepNavy}
-            />
-          </Pressable>
         </View>
       </Pressable>
     </View>
@@ -223,14 +412,12 @@ const styles = StyleSheet.create({
   },
   card: {
     height: MINI_PLAYER_HEIGHT,
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     overflow: "hidden",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-    elevation: 8,
+    shadowOffset: { width: 0, height: 6 },
+    shadowRadius: 14,
+    elevation: 10,
   },
   progressTrack: {
     height: 2,
@@ -243,7 +430,8 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 8,
+    paddingLeft: 8,
+    paddingRight: 10,
     gap: 10,
   },
   cover: {
@@ -270,11 +458,43 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     letterSpacing: -0.1,
   },
+  subtitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: 1,
+    gap: 8,
+  },
   subtitle: {
+    flexShrink: 1,
     fontSize: 11,
     lineHeight: 14,
     letterSpacing: 0.2,
-    marginTop: 1,
+  },
+  upNextChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 999,
+    backgroundColor: "rgba(255,255,255,0.06)",
+  },
+  upNextText: {
+    fontSize: 9,
+    lineHeight: 12,
+    letterSpacing: 0.4,
+  },
+  playWrap: {
+    width: 36,
+    height: 36,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  playHalo: {
+    position: "absolute",
+    width: 44,
+    height: 44,
+    borderRadius: 22,
   },
   playBtn: {
     width: 36,
