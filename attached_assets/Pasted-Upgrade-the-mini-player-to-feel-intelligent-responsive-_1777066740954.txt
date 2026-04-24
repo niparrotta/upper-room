@@ -1,0 +1,140 @@
+Upgrade the mini player to feel intelligent, responsive, and seamless like Spotify, without changing core app logic.
+
+IMPORTANT:
+Do NOT break playback.
+Do NOT change ElevenLabs generation.
+Do NOT change data structures.
+Do NOT rebuild the audio system.
+Enhance behavior and UI only.
+Keep everything stable.
+
+GOAL:
+Mini player should always feel aware of:
+- what is playing
+- where the user is in the app
+- what comes next
+
+---
+
+1. Always visible (smart presence)
+
+The mini player should:
+- appear whenever audio is playing or paused
+- stay visible across all pages
+- smoothly transition between screens
+- never disappear unexpectedly
+
+---
+
+2. Tap to expand
+
+When user taps the mini player:
+- expand into full Now Playing screen
+- animate smoothly (slide up or fade)
+- keep playback uninterrupted
+
+---
+
+3. Clear information
+
+Mini player should always show:
+- meditation title
+- category or scripture
+- artwork (or placeholder)
+- play/pause button
+
+Keep it minimal but clear.
+
+---
+
+4. Smart play state
+
+If audio is playing:
+- show pause icon
+- subtle visual indicator (glow, pulse, or progress)
+
+If paused:
+- show play icon
+- no animation
+
+---
+
+5. Smooth progress bar
+
+Mini player progress should:
+- move fluidly (not jump)
+- update frequently
+- reflect current playback position accurately
+
+Do not change audio logic, only improve visual update behavior.
+
+---
+
+6. Queue awareness (light)
+
+If a queue exists:
+- show subtle “Up next” indicator or icon
+- do not overload UI
+- do not build complex queue UI here
+
+---
+
+7. Continue where user left off
+
+If user navigates away and returns:
+- mini player restores last playing meditation
+- position is preserved
+- playback state is preserved
+
+---
+
+8. Avoid duplication
+
+Mini player should NOT:
+- duplicate large controls already shown elsewhere
+- conflict with Now Playing screen
+
+Mini player = quick control  
+Now Playing = full control
+
+---
+
+9. Smooth transitions
+
+When:
+- switching meditations
+- pressing next
+- pressing play from a card
+
+Mini player should update instantly and smoothly:
+- no flicker
+- no reset feeling
+- no delay
+
+---
+
+10. Premium feel
+
+Keep:
+- dark navy background
+- gold accents
+- subtle glow or depth
+- rounded corners
+
+Make it feel:
+- calm
+- responsive
+- alive
+
+---
+
+FINAL GOAL:
+
+User should feel:
+- always in control
+- never confused
+- never interrupted
+
+Mini player should feel like a continuous companion, not a separate component.
+
+No new features. Only smarter behavior and smoother UI.
