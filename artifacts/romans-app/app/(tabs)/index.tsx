@@ -18,6 +18,7 @@ import { AddToPlaylistSheet } from "@/components/AddToPlaylistSheet";
 import { MeditationRow } from "@/components/MeditationRow";
 import { MINI_PLAYER_HEIGHT } from "@/components/MiniPlayer";
 import { PlaylistCardMenu } from "@/components/PlaylistCardMenu";
+import { useAuth } from "@/context/AuthContext";
 import {
   CATEGORY_LABEL,
   CATEGORY_META,
@@ -28,6 +29,7 @@ import {
 } from "@/context/MeditationContext";
 import { usePlaylists } from "@/context/PlaylistsContext";
 import { useColors } from "@/hooks/useColors";
+import { isUnlimitedEmail } from "@/services/access";
 
 const CATEGORIES: MeditationCategory[] = ["Peace", "Anxiety", "Grief", "Confidence"];
 
@@ -65,6 +67,12 @@ export default function LibraryScreen() {
     loopMeditationsByIds,
   } = useMeditation();
   const { playlists } = usePlaylists();
+  const { user } = useAuth();
+
+  // Paid-only: Emotional Playlists are hidden for free / signed-out users —
+  // see services/access.ts. A null/undefined user resolves to false so signed
+  // out always hides the section. Drives the single conditional below.
+  const canSeeEmotionalPlaylists = isUnlimitedEmail(user?.email);
 
   // Add-to-playlist sheet (per meditation)
   const [addToPlaylistFor, setAddToPlaylistFor] = React.useState<string | null>(
@@ -394,6 +402,15 @@ export default function LibraryScreen() {
         </View>
 
         {/* ─── Emotional Playlists section ───────────────────────────── */}
+        {/*
+          Paid-only: Emotional Playlists are hidden for free / signed-out
+          users — see services/access.ts. The header AND the mood grid are
+          gated together so no spacer/divider is left behind when hidden,
+          and the layout flows from All Meditations directly into My
+          Playlists. Do not split this conditional — see task-139.
+        */}
+        {canSeeEmotionalPlaylists && (
+          <>
         <View style={styles.sectionHeader}>
           <Text
             style={[
@@ -553,6 +570,8 @@ export default function LibraryScreen() {
             );
           })}
         </View>
+          </>
+        )}
 
         {/* ─── My Playlists section ──────────────────────────────────── */}
         <View style={styles.sectionHeaderWithAction}>
