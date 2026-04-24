@@ -27,24 +27,40 @@ export function isUnlimitedEmail(email: string | null | undefined): boolean {
 
 /**
  * Single seam for "is this user a premium user?" — used everywhere on the
- * client to decide whether premium-only meditations are visible/playable.
+ * client to decide whether premium-only meditations are visible/playable
+ * and which tier indicators to render.
  *
- * For now this is backed by the existing unlimited-emails allowlist so the
- * owner can preview premium content during testing. The day we wire a real
- * subscription system (Stripe / RevenueCat / Apple IAP / etc.), this is
- * the ONE place to swap the implementation — every gating helper funnels
- * through it. Do NOT inline `isUnlimitedEmail` at any other client call
- * site for premium decisions; future readers should be able to grep
- * `isPremiumUser` and find every piece of code that depends on premium
- * status.
+ * Source of truth ordering:
+ *   1. The server-stamped `tier` field on the user payload (preferred).
+ *      The auth route fills this in via `getUserTier()` so the client
+ *      never has to know about the email allowlist for display purposes.
+ *   2. Fall back to the client-side email allowlist below for older
+ *      server payloads that don't yet include `tier`, AND for callers
+ *      that pass a bare `{ email }` shape (no `tier` field) — most
+ *      notably the owner-only affordance check inside
+ *      `MeditationContext` (`isOwnerRef`) which keys on email by design.
  *
- * KEEP IN SYNC WITH: artifacts/api-server/src/lib/access.ts (`isPremiumUser`).
- * The server is the source of truth and enforces premium gating on the
- * generate endpoint; this client mirror is only for visibility decisions.
+ * The day we wire a real subscription system (Stripe / RevenueCat / Apple
+ * IAP / etc.), the server's `getUserTier`/`isPremiumUser` helpers are
+ * the ONE place to swap the implementation. This client mirror exists
+ * only as a defensive fallback and for owner-only visibility decisions.
+ *
+ * KEEP IN SYNC WITH: artifacts/api-server/src/lib/access.ts
+ * (`isPremiumUser` / `getUserTier`). The server is the source of truth
+ * and enforces premium gating on the generate endpoint; this client
+ * mirror is only for visibility decisions.
  */
 export function isPremiumUser(
-  user: { email: string | null | undefined } | null | undefined,
+  user:
+    | {
+        email: string | null | undefined;
+        tier?: "free" | "premium";
+      }
+    | null
+    | undefined,
 ): boolean {
   if (!user) return false;
+  if (user.tier === "premium") return true;
+  if (user.tier === "free") return false;
   return isUnlimitedEmail(user.email);
 }

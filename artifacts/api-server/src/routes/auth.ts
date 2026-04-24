@@ -5,6 +5,7 @@ import { z } from "zod";
 import { generateToken, hashPassword, verifyPassword } from "../lib/auth";
 import { requireAuth } from "../middlewares/requireAuth";
 import {
+  getUserTier,
   isTestAccountEmail,
   isUnlimitedEmail,
   TEST_ACCOUNT_EMAIL,
@@ -48,6 +49,14 @@ function publicUser(user: User) {
     chosenMeditationId: user.chosenMeditationId,
     meditationGeneratedAt: user.meditationGeneratedAt,
     freeGenerationUsed: freeGenerationUsed(user),
+    /**
+     * Tier label derived server-side from `isPremiumUser`. The client
+     * uses this to render "Free" vs "Premium" indicators across the
+     * app without having to know about the underlying email allowlist.
+     * Newer servers always include it; older clients can fall back to
+     * the existing client mirror in services/access.ts.
+     */
+    tier: getUserTier(user),
     createdAt: user.createdAt,
   };
 }

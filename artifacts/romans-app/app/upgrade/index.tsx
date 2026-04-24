@@ -15,6 +15,7 @@ import { MEDITATIONS, useMeditation } from "@/context/MeditationContext";
 import { useUpgrade } from "@/context/UpgradeContext";
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
+import { isPremiumUser } from "@/services/access";
 import { hasUsedFreeGeneration } from "@/services/api";
 
 export default function UpgradePickMeditationScreen() {
@@ -28,6 +29,13 @@ export default function UpgradePickMeditationScreen() {
   const lockedMeditation = user?.chosenMeditationId
     ? MEDITATIONS.find((m) => m.id === user.chosenMeditationId) ?? null
     : null;
+  // Premium users get a dedicated "you have Premium" view with a Close
+  // button — no meditation picker, no locked-state messaging. This
+  // branch is checked BEFORE the locked branch below because Premium
+  // users may also have a chosenMeditationId from prior generations
+  // and we don't want to surface "you've used your free upgrade"
+  // copy to someone on the paid plan.
+  const isPremium = isPremiumUser(user);
 
   const choose = (id: string) => {
     if (isLocked) return;
@@ -61,6 +69,90 @@ export default function UpgradePickMeditationScreen() {
       playMeditation(idx);
     });
   };
+
+  if (isPremium) {
+    // Both Close affordances use the same deterministic dismiss-to-Library
+    // pattern that the locked branch's "Play in the library" CTA uses
+    // (`dismissAll` + `navigate("/")`). Premium users land here when they
+    // tap the upsell card on Library or the Upgrade button on Profile —
+    // either way the natural "back" target is the Library tab, and we
+    // don't want `router.back()` to leak them into a stale modal stack
+    // depending on entry path.
+    const handlePremiumClose = () => {
+      router.dismissAll();
+      router.navigate("/");
+    };
+    return (
+      <SafeAreaView style={styles.safe}>
+        <ScrollView contentContainerStyle={styles.scroll}>
+          <Pressable
+            onPress={handlePremiumClose}
+            hitSlop={12}
+            style={styles.backRow}
+          >
+            <Feather name="x" size={22} color={colors.creamMuted} />
+            <Text
+              style={[
+                styles.backText,
+                {
+                  color: colors.creamMuted,
+                  fontFamily: "Inter_500Medium",
+                },
+              ]}
+            >
+              Close
+            </Text>
+          </Pressable>
+
+          <View
+            style={[
+              styles.readyBadge,
+              { backgroundColor: colors.gold },
+            ]}
+          >
+            <Feather name="star" size={22} color={colors.deepNavy} />
+          </View>
+
+          <Text
+            style={[
+              styles.title,
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            You have Premium
+          </Text>
+          <Text
+            style={[
+              styles.subtitle,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            You can generate any meditation in your own voice as many times as
+            you like, and Premium meditations are unlocked. Pick a meditation
+            from the library whenever you&apos;re ready.
+          </Text>
+
+          <Pressable
+            onPress={handlePremiumClose}
+            style={({ pressed }) => [
+              styles.cta,
+              { backgroundColor: colors.gold, opacity: pressed ? 0.85 : 1 },
+            ]}
+          >
+            <Feather name="check" size={18} color={colors.deepNavy} />
+            <Text
+              style={[
+                styles.ctaText,
+                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Close
+            </Text>
+          </Pressable>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
 
   if (isLocked && lockedMeditation) {
     return (

@@ -31,6 +31,7 @@ import { useAuth } from "@/context/AuthContext";
 import { MEDITATIONS, useMeditation } from "@/context/MeditationContext";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { useColors } from "@/hooks/useColors";
+import { isPremiumUser } from "@/services/access";
 import { apiDeleteVoice, hasUsedFreeGeneration } from "@/services/api";
 import type { DefaultVoice } from "@/services/bundledAudio";
 
@@ -55,6 +56,11 @@ export default function ProfileScreen() {
     ? MEDITATIONS.find((m) => m.id === user.chosenMeditationId) ?? null
     : null;
   const isLocked = hasUsedFreeGeneration(user);
+  // Tier indicator drives the Plan section. Reads the server-stamped
+  // `tier` field via `isPremiumUser` (with the email-allowlist mirror as
+  // a defensive fallback for older payloads). Signed-out users have no
+  // plan to show.
+  const isPremium = isPremiumUser(user);
 
   const pickDefaultVoice = async (v: DefaultVoice) => {
     if (voiceBusy || selectedDefaultVoice === v) return;
@@ -307,6 +313,118 @@ export default function ProfileScreen() {
           </View>
         )}
 
+        {/* Plan section — shows the tier of the signed-in user.
+            Hidden for signed-out users since they have no account. */}
+        {user ? (
+          <>
+            <SectionHeader
+              title="Plan"
+              subtitle={
+                isPremium
+                  ? "Premium unlocks unlimited voice generations"
+                  : "Free includes one custom voice generation"
+              }
+              colors={colors}
+            />
+            <View
+              style={[
+                styles.card,
+                {
+                  backgroundColor: "rgba(255,255,255,0.025)",
+                  borderColor: isPremium
+                    ? "rgba(212,175,55,0.55)"
+                    : "rgba(212,175,55,0.28)",
+                },
+              ]}
+            >
+              <View style={styles.planHeader}>
+                <View
+                  style={[
+                    styles.planBadge,
+                    {
+                      backgroundColor: isPremium
+                        ? colors.gold
+                        : "rgba(255,255,255,0.06)",
+                      borderColor: isPremium
+                        ? colors.gold
+                        : "rgba(212,175,55,0.40)",
+                    },
+                  ]}
+                >
+                  <Feather
+                    name={isPremium ? "star" : "user"}
+                    size={13}
+                    color={isPremium ? colors.deepNavy : colors.gold}
+                  />
+                  <Text
+                    style={[
+                      styles.planBadgeText,
+                      {
+                        color: isPremium ? colors.deepNavy : colors.gold,
+                        fontFamily: "Inter_600SemiBold",
+                      },
+                    ]}
+                  >
+                    {isPremium ? "PREMIUM" : "FREE"}
+                  </Text>
+                </View>
+                <Text
+                  style={[
+                    styles.planTitle,
+                    { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                  ]}
+                >
+                  {isPremium ? "Premium Plan" : "Free Plan"}
+                </Text>
+              </View>
+              <View style={styles.planFeatureList}>
+                <PlanFeatureRow
+                  icon="check"
+                  text={
+                    isPremium
+                      ? "Unlimited voice generations"
+                      : "One free custom voice generation"
+                  }
+                  colors={colors}
+                />
+                <PlanFeatureRow
+                  icon="check"
+                  text={
+                    isPremium
+                      ? "Access to Premium meditations"
+                      : "All free meditations included"
+                  }
+                  colors={colors}
+                />
+              </View>
+              {isPremium ? null : (
+                <Pressable
+                  onPress={startUpgrade}
+                  accessibilityRole="button"
+                  accessibilityLabel="Upgrade to Premium"
+                  style={({ pressed }) => [
+                    styles.btnPrimary,
+                    {
+                      backgroundColor: colors.gold,
+                      opacity: pressed ? 0.85 : 1,
+                    },
+                  ]}
+                >
+                  <Feather name="arrow-up-circle" size={15} color={colors.deepNavy} />
+                  <Text
+                    style={[
+                      styles.btnPrimaryText,
+                      { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+                    ]}
+                  >
+                    Upgrade
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          </>
+        ) : null}
+
         {/* Default voice section */}
         <SectionHeader
           title="Default Voice"
@@ -523,6 +641,38 @@ export default function ProfileScreen() {
           </View>
         )}
       </ScrollView>
+    </View>
+  );
+}
+
+interface PlanFeatureRowProps {
+  icon: keyof typeof Feather.glyphMap;
+  text: string;
+  colors: ReturnType<typeof useColors>;
+}
+
+function PlanFeatureRow({ icon, text, colors }: PlanFeatureRowProps) {
+  return (
+    <View style={styles.planFeatureRow}>
+      <View
+        style={[
+          styles.planFeatureIcon,
+          {
+            backgroundColor: "rgba(212,175,55,0.16)",
+            borderColor: "rgba(212,175,55,0.40)",
+          },
+        ]}
+      >
+        <Feather name={icon} size={11} color={colors.gold} />
+      </View>
+      <Text
+        style={[
+          styles.planFeatureText,
+          { color: colors.cream, fontFamily: "Inter_400Regular" },
+        ]}
+      >
+        {text}
+      </Text>
     </View>
   );
 }
@@ -761,4 +911,52 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   lockedBannerText: { flex: 1, fontSize: 12, lineHeight: 17 },
+
+  // Plan / tier
+  planHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    flexWrap: "wrap",
+  },
+  planBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingVertical: 4,
+    paddingHorizontal: 9,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  planBadgeText: {
+    fontSize: 10,
+    letterSpacing: 1.4,
+  },
+  planTitle: {
+    fontSize: 16,
+    lineHeight: 22,
+    letterSpacing: -0.2,
+  },
+  planFeatureList: {
+    gap: 8,
+    marginTop: 2,
+  },
+  planFeatureRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  planFeatureIcon: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  planFeatureText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
+  },
 });

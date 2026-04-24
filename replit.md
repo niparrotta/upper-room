@@ -58,6 +58,14 @@ Expo mobile app for Bible-based audio meditations.
 - **Special-case emails (`artifacts/api-server/src/lib/access.ts`):**
   - Owner allowlist (`niparrotta@gmail.com`) — bypasses the one-meditation-per-user lock everywhere it's enforced (clone-voice, generate, `wrong_meditation` check) and reads `freeGenerationUsed: false` in `/auth/me`
   - Test account (`tester@romans122.app`) — every successful sign-in resets the user back to a brand-new state: nulls `customVoiceId` / `customVoiceName` / `chosenMeditationId` / `meditationGeneratedAt`, deletes per-user cached audio under `.audio_cache/custom_<userId>_*.mp3`, best-effort deletes the cloned ElevenLabs voice, and clears prior session tokens. Auto-creates the account on first sign-in. Logged with `[test-account-reset]` lines.
+- **User tier (Free vs Premium):**
+  - Server stamps `tier: "free" | "premium"` on every `publicUser()` payload via `getUserTier()` in `artifacts/api-server/src/lib/access.ts`. Currently `premium` ⇔ `isPremiumUser` ⇔ on the email allowlist.
+  - Client mirror in `artifacts/romans-app/services/access.ts` (`isPremiumUser`) prefers the server-stamped `tier` field and falls back to `isUnlimitedEmail` for older payloads and for owner-only affordances (`MeditationContext.isOwnerRef` lets cached custom files play for any meditation when the signed-in email is allowlisted).
+  - UI surfaces:
+    - **Profile (`app/(tabs)/profile.tsx`)** — "Plan" section under Account: FREE/PREMIUM badge, plan title, two feature rows, and an Upgrade button for free users. Hidden for signed-out users.
+    - **Library (`app/(tabs)/index.tsx`)** — small gold PREMIUM pill in the LIBRARY eyebrow row for premium users; "Upgrade to Premium" upsell card just below Start Listening for signed-in free users.
+    - **`/upgrade` (`app/upgrade/index.tsx`)** — Premium branch checked BEFORE the locked branch: shows "You have Premium" view with a Close CTA. Free users keep the existing meditation picker / locked-state flow.
+  - Server is single source of truth for premium gating (the generate endpoint enforces `premium_required` 403); these client surfaces are visibility only.
 
 **Audio architecture (3 layers):**
 1. **Bundled defaults** — `services/bundledAudio.ts` resolves `Asset.fromModule(require(...))` for all 8 default-voice MP3s and pre-warms them on app launch

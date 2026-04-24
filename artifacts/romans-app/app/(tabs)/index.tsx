@@ -30,7 +30,7 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { usePlaylists } from "@/context/PlaylistsContext";
 import { useColors } from "@/hooks/useColors";
-import { isUnlimitedEmail } from "@/services/access";
+import { isPremiumUser, isUnlimitedEmail } from "@/services/access";
 
 const CATEGORIES: MeditationCategory[] = ["Peace", "Anxiety", "Grief", "Confidence"];
 
@@ -74,6 +74,16 @@ export default function LibraryScreen() {
     (!!user.customVoiceId ||
       playlists.length > 0 ||
       isUnlimitedEmail(user.email));
+
+  // Tier indicator drives the small "Premium" pill and the Free upsell
+  // card just below the Start Listening card. Reads the server-stamped
+  // tier via `isPremiumUser` (with the email-allowlist mirror as a
+  // defensive fallback for older payloads). Signed-out users see no
+  // tier pill — the upsell only nudges authenticated free users since
+  // the upgrade flow itself starts with a sign-in prompt and the
+  // onboarding flow already covers brand-new users.
+  const isPremium = !!user && isPremiumUser(user);
+  const showFreeUpsell = !!user && !isPremium;
 
   // Add-to-playlist sheet (per meditation)
   const [addToPlaylistFor, setAddToPlaylistFor] = React.useState<string | null>(
@@ -214,6 +224,11 @@ export default function LibraryScreen() {
   const handleAddToPlaylist = (meditationId: string) => {
     Haptics.selectionAsync();
     setAddToPlaylistFor(meditationId);
+  };
+
+  const handleOpenUpgrade = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    router.push("/upgrade");
   };
 
   // ─── Section JSX (declared once, reordered below) ────────────────
@@ -754,14 +769,44 @@ export default function LibraryScreen() {
       >
         {/* Header */}
         <View style={styles.header}>
-          <Text
-            style={[
-              styles.eyebrow,
-              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            LIBRARY
-          </Text>
+          <View style={styles.eyebrowRow}>
+            <Text
+              style={[
+                styles.eyebrow,
+                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              LIBRARY
+            </Text>
+            {/* Tier pill — shown only for signed-in Premium users so the
+                Library header surfaces "you're on the paid plan" without
+                making free users feel labeled. Free users see the upsell
+                card below instead. */}
+            {isPremium ? (
+              <View
+                style={[
+                  styles.tierPill,
+                  {
+                    backgroundColor: colors.gold,
+                    borderColor: colors.gold,
+                  },
+                ]}
+              >
+                <Feather name="star" size={11} color={colors.deepNavy} />
+                <Text
+                  style={[
+                    styles.tierPillText,
+                    {
+                      color: colors.deepNavy,
+                      fontFamily: "Inter_600SemiBold",
+                    },
+                  ]}
+                >
+                  PREMIUM
+                </Text>
+              </View>
+            ) : null}
+          </View>
           <Text
             style={[
               styles.title,
@@ -857,6 +902,58 @@ export default function LibraryScreen() {
           </Pressable>
         </View>
 
+        {/* Free upsell card — appears just below Start Listening for
+            authenticated free users. Single, low-key entry point to
+            /upgrade so we don't litter the Library with multiple
+            upsells. Premium users (and signed-out users) see nothing
+            here. */}
+        {showFreeUpsell ? (
+          <Pressable
+            onPress={handleOpenUpgrade}
+            accessibilityRole="button"
+            accessibilityLabel="Upgrade to Premium"
+            style={({ pressed }) => [
+              styles.upsellCard,
+              {
+                backgroundColor: "rgba(212,175,55,0.08)",
+                borderColor: "rgba(212,175,55,0.45)",
+                opacity: pressed ? 0.9 : 1,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.upsellIcon,
+                {
+                  backgroundColor: "rgba(212,175,55,0.18)",
+                  borderColor: "rgba(212,175,55,0.55)",
+                },
+              ]}
+            >
+              <Feather name="star" size={15} color={colors.gold} />
+            </View>
+            <View style={styles.upsellTextWrap}>
+              <Text
+                style={[
+                  styles.upsellTitle,
+                  { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                Upgrade to Premium
+              </Text>
+              <Text
+                style={[
+                  styles.upsellSubtitle,
+                  { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+                ]}
+              >
+                Unlimited voice generations and Premium meditations
+              </Text>
+            </View>
+            <Feather name="chevron-right" size={18} color={colors.gold} />
+          </Pressable>
+        ) : null}
+
         {/* Preparing status */}
         {isPreparing && (
           <View
@@ -915,10 +1012,60 @@ const styles = StyleSheet.create({
     marginBottom: 20,
     gap: 6,
   },
+  eyebrowRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
   eyebrow: {
     fontSize: 11,
     letterSpacing: 1.6,
     textTransform: "uppercase",
+  },
+  tierPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  tierPillText: {
+    fontSize: 10,
+    letterSpacing: 1.4,
+  },
+  upsellCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    marginTop: 14,
+  },
+  upsellIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  upsellTextWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  upsellTitle: {
+    fontSize: 14,
+    lineHeight: 19,
+    letterSpacing: -0.1,
+  },
+  upsellSubtitle: {
+    fontSize: 12,
+    lineHeight: 16,
   },
   title: {
     fontSize: 26,

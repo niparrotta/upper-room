@@ -47,6 +47,22 @@ export function isPremiumUser(
   return isUnlimitedEmail(user.email);
 }
 
+/**
+ * Public-facing tier label. Mirrors `isPremiumUser` exactly — kept as a
+ * separate helper so the auth route can stamp a stable `tier` field onto
+ * the public user payload without leaking the email allowlist or any
+ * other implementation detail to the client. Every screen that needs
+ * to render "Free" vs "Premium" reads this field instead of recomputing
+ * the rule client-side.
+ */
+export type UserTier = "free" | "premium";
+
+export function getUserTier(
+  user: { email: string | null | undefined } | null | undefined,
+): UserTier {
+  return isPremiumUser(user) ? "premium" : "free";
+}
+
 // ─── Per-meditation visibility / lock rules ────────────────────────────────
 //
 // Minimal shape we need from a meditation to make the gating decision —

@@ -4,6 +4,8 @@
 
 export const BASE_URL = `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
 
+export type UserTier = "free" | "premium";
+
 export interface PublicUser {
   id: string;
   email: string;
@@ -25,6 +27,16 @@ export interface PublicUser {
    * fallback below for older payloads.
    */
   freeGenerationUsed?: boolean;
+  /**
+   * Server-computed tier label. Drives every "Free" vs "Premium" indicator
+   * across the app (Profile, Library, upgrade flow). Newer servers always
+   * include it; client mirrors in services/access.ts remain as a defensive
+   * fallback for older payloads and as the source for owner-only
+   * affordances that intentionally key on the email allowlist (e.g.
+   * letting the owner play any cached custom-voice file in the library
+   * regardless of their chosen meditation).
+   */
+  tier?: UserTier;
   createdAt: string;
 }
 
