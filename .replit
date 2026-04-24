@@ -36,5 +36,9 @@ externalPort = 3001
 localPort = 21225
 externalPort = 3000
 
+[[ports]]
+localPort = 21226
+externalPort = 3002
+
 [nix]
 channel = "stable-25_05"
