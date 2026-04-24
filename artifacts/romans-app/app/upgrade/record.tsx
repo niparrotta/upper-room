@@ -15,8 +15,10 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { useAuth } from "@/context/AuthContext";
 import { useUpgrade } from "@/context/UpgradeContext";
 import { useColors } from "@/hooks/useColors";
+import { hasUsedFreeGeneration } from "@/services/api";
 
 const MIN_RECORDING_SECONDS = 30;
 
@@ -26,6 +28,7 @@ const VOICE_SAMPLE_SCRIPT =
 export default function UpgradeRecordScreen() {
   const colors = useColors();
   const router = useRouter();
+  const { user } = useAuth();
   const { chosenMeditationId, setRecordingUri, recordingUri } = useUpgrade();
 
   const [state, setState] = useState<"idle" | "recording" | "recorded">(
@@ -58,6 +61,15 @@ export default function UpgradeRecordScreen() {
       router.replace("/upgrade");
     }
   }, [chosenMeditationId, router]);
+
+  // Locked users can never reach the recording step — the picker should
+  // already short-circuit, but if a user lands here via deep link or back
+  // stack, redirect them to the locked "ready" view.
+  useEffect(() => {
+    if (hasUsedFreeGeneration(user)) {
+      router.replace("/upgrade");
+    }
+  }, [user, router]);
 
   const startRecording = async () => {
     try {

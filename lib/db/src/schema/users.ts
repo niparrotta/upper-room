@@ -9,6 +9,9 @@ export const usersTable = pgTable("users", {
   customVoiceId: text("custom_voice_id"),
   customVoiceName: text("custom_voice_name"),
   chosenMeditationId: text("chosen_meditation_id"),
+  meditationGeneratedAt: timestamp("meditation_generated_at", {
+    withTimezone: true,
+  }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),

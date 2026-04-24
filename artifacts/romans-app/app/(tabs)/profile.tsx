@@ -30,7 +30,7 @@ import { useAuth } from "@/context/AuthContext";
 import { MEDITATIONS } from "@/context/MeditationContext";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { useColors } from "@/hooks/useColors";
-import { apiDeleteVoice } from "@/services/api";
+import { apiDeleteVoice, hasUsedFreeGeneration } from "@/services/api";
 import type { DefaultVoice } from "@/services/bundledAudio";
 
 export default function ProfileScreen() {
@@ -49,6 +49,7 @@ export default function ProfileScreen() {
   const chosenMeditation = user?.chosenMeditationId
     ? MEDITATIONS.find((m) => m.id === user.chosenMeditationId) ?? null
     : null;
+  const isLocked = hasUsedFreeGeneration(user);
 
   const pickDefaultVoice = async (v: DefaultVoice) => {
     if (voiceBusy || selectedDefaultVoice === v) return;
@@ -304,28 +305,54 @@ export default function ProfileScreen() {
                 first when you press Loop All. The other three meditations play
                 in your default voice.
               </Text>
-              <View style={styles.voiceStatusActions}>
-                <Pressable
-                  onPress={startUpgrade}
-                  style={({ pressed }) => [
-                    styles.secondaryBtn,
+              {isLocked ? (
+                <View
+                  style={[
+                    styles.lockedBanner,
                     {
                       backgroundColor: colors.highlight,
                       borderColor: colors.gold,
-                      opacity: pressed ? 0.85 : 1,
                     },
                   ]}
                 >
-                  <Feather name="refresh-ccw" size={14} color={colors.gold} />
+                  <Feather name="lock" size={14} color={colors.gold} />
                   <Text
                     style={[
-                      styles.secondaryBtnText,
-                      { color: colors.gold, fontFamily: "Inter_500Medium" },
+                      styles.lockedBannerText,
+                      {
+                        color: colors.cream,
+                        fontFamily: "Inter_500Medium",
+                      },
                     ]}
                   >
-                    Re-record
+                    Free upgrade used — voice and meditation are locked in.
                   </Text>
-                </Pressable>
+                </View>
+              ) : null}
+              <View style={styles.voiceStatusActions}>
+                {isLocked ? null : (
+                  <Pressable
+                    onPress={startUpgrade}
+                    style={({ pressed }) => [
+                      styles.secondaryBtn,
+                      {
+                        backgroundColor: colors.highlight,
+                        borderColor: colors.gold,
+                        opacity: pressed ? 0.85 : 1,
+                      },
+                    ]}
+                  >
+                    <Feather name="refresh-ccw" size={14} color={colors.gold} />
+                    <Text
+                      style={[
+                        styles.secondaryBtnText,
+                        { color: colors.gold, fontFamily: "Inter_500Medium" },
+                      ]}
+                    >
+                      Re-record
+                    </Text>
+                  </Pressable>
+                )}
                 <Pressable
                   onPress={handleDeleteVoice}
                   disabled={deleting}
@@ -562,6 +589,16 @@ const styles = StyleSheet.create({
   voiceStatusTitle: { fontSize: 16 },
   voiceStatusBody: { fontSize: 13, lineHeight: 19 },
   voiceStatusActions: { flexDirection: "row", gap: 10, marginTop: 4 },
+  lockedBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  lockedBannerText: { flex: 1, fontSize: 12, lineHeight: 17 },
   secondaryBtn: {
     flexDirection: "row",
     alignItems: "center",

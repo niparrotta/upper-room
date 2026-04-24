@@ -19,6 +19,7 @@ function publicUser(user: User) {
     customVoiceId: user.customVoiceId,
     customVoiceName: user.customVoiceName,
     chosenMeditationId: user.chosenMeditationId,
+    meditationGeneratedAt: user.meditationGeneratedAt,
     createdAt: user.createdAt,
   };
 }

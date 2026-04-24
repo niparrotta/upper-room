@@ -10,21 +10,26 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { MEDITATIONS } from "@/context/MeditationContext";
+import { MEDITATIONS, useMeditation } from "@/context/MeditationContext";
 import { useUpgrade } from "@/context/UpgradeContext";
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
+import { hasUsedFreeGeneration } from "@/services/api";
 
 export default function UpgradePickMeditationScreen() {
   const colors = useColors();
   const router = useRouter();
   const { setChosenMeditationId } = useUpgrade();
   const { user } = useAuth();
+  const { playMeditation } = useMeditation();
 
-  const lockedId = user?.chosenMeditationId ?? null;
+  const isLocked = hasUsedFreeGeneration(user);
+  const lockedMeditation = user?.chosenMeditationId
+    ? MEDITATIONS.find((m) => m.id === user.chosenMeditationId) ?? null
+    : null;
 
   const choose = (id: string) => {
-    if (lockedId && lockedId !== id) return;
+    if (isLocked) return;
     setChosenMeditationId(id);
     if (user) {
       router.push("/upgrade/record");
@@ -32,6 +37,81 @@ export default function UpgradePickMeditationScreen() {
       router.push("/upgrade/auth");
     }
   };
+
+  const handlePlayLocked = () => {
+    if (!lockedMeditation) return;
+    const idx = MEDITATIONS.findIndex((m) => m.id === lockedMeditation.id);
+    if (idx < 0) return;
+    router.dismissAll();
+    playMeditation(idx);
+  };
+
+  if (isLocked && lockedMeditation) {
+    return (
+      <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+        <ScrollView contentContainerStyle={styles.scroll}>
+          <Pressable
+            onPress={() => router.back()}
+            hitSlop={12}
+            style={styles.backRow}
+          >
+            <Feather name="x" size={22} color={colors.creamMuted} />
+            <Text style={[styles.backText, { color: colors.creamMuted }]}>
+              Close
+            </Text>
+          </Pressable>
+
+          <View
+            style={[
+              styles.readyBadge,
+              { backgroundColor: colors.gold },
+            ]}
+          >
+            <Feather name="check" size={20} color={colors.deepNavy} />
+          </View>
+
+          <Text style={[styles.title, { color: colors.cream }]}>
+            Your free meditation is ready
+          </Text>
+          <Text style={[styles.subtitle, { color: colors.creamMuted }]}>
+            You&apos;ve already used your free upgrade. &ldquo;{lockedMeditation.title}&rdquo;
+            is saved in your own voice and plays whenever you tap it. The other
+            three meditations keep playing in your default voice.
+          </Text>
+
+          <View
+            style={[
+              styles.savedCard,
+              { backgroundColor: colors.midNavy, borderColor: colors.gold },
+            ]}
+          >
+            <Text style={[styles.savedEyebrow, { color: colors.gold }]}>
+              SAVED IN YOUR VOICE
+            </Text>
+            <Text style={[styles.savedTitle, { color: colors.cream }]}>
+              {lockedMeditation.title}
+            </Text>
+            <Text style={[styles.savedMeta, { color: colors.creamMuted }]}>
+              {lockedMeditation.scripture} · {lockedMeditation.category}
+            </Text>
+          </View>
+
+          <Pressable
+            onPress={handlePlayLocked}
+            style={({ pressed }) => [
+              styles.cta,
+              { backgroundColor: colors.gold, opacity: pressed ? 0.85 : 1 },
+            ]}
+          >
+            <Feather name="play" size={18} color={colors.deepNavy} />
+            <Text style={[styles.ctaText, { color: colors.deepNavy }]}>
+              Play in the library
+            </Text>
+          </Pressable>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
@@ -56,59 +136,30 @@ export default function UpgradePickMeditationScreen() {
           the default voice you chose.
         </Text>
 
-        {lockedId ? (
-          <View
-            style={[
-              styles.lockedNotice,
-              { backgroundColor: colors.highlight, borderColor: colors.gold },
-            ]}
-          >
-            <Feather name="lock" size={16} color={colors.gold} />
-            <Text style={[styles.lockedText, { color: colors.cream }]}>
-              You already chose a meditation. You can re-record it, but you
-              can&apos;t switch to a different one.
-            </Text>
-          </View>
-        ) : null}
-
         <View style={styles.list}>
-          {MEDITATIONS.map((m) => {
-            const isLocked = lockedId !== null && lockedId !== m.id;
-            const isChosen = lockedId === m.id;
-            return (
-              <Pressable
-                key={m.id}
-                onPress={() => choose(m.id)}
-                disabled={isLocked}
-                style={({ pressed }) => [
-                  styles.row,
-                  {
-                    backgroundColor: colors.midNavy,
-                    borderColor: pressed
-                      ? colors.gold
-                      : isChosen
-                        ? colors.gold
-                        : colors.lightNavy,
-                    opacity: isLocked ? 0.4 : 1,
-                  },
-                ]}
-              >
-                <View style={styles.rowText}>
-                  <Text style={[styles.rowTitle, { color: colors.cream }]}>
-                    {m.title}
-                  </Text>
-                  <Text style={[styles.rowMeta, { color: colors.creamMuted }]}>
-                    {m.scripture} · {m.category}
-                  </Text>
-                </View>
-                <Feather
-                  name={isChosen ? "check-circle" : "chevron-right"}
-                  size={22}
-                  color={colors.gold}
-                />
-              </Pressable>
-            );
-          })}
+          {MEDITATIONS.map((m) => (
+            <Pressable
+              key={m.id}
+              onPress={() => choose(m.id)}
+              style={({ pressed }) => [
+                styles.row,
+                {
+                  backgroundColor: colors.midNavy,
+                  borderColor: pressed ? colors.gold : colors.lightNavy,
+                },
+              ]}
+            >
+              <View style={styles.rowText}>
+                <Text style={[styles.rowTitle, { color: colors.cream }]}>
+                  {m.title}
+                </Text>
+                <Text style={[styles.rowMeta, { color: colors.creamMuted }]}>
+                  {m.scripture} · {m.category}
+                </Text>
+              </View>
+              <Feather name="chevron-right" size={22} color={colors.gold} />
+            </Pressable>
+          ))}
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -123,16 +174,33 @@ const styles = StyleSheet.create({
   eyebrow: { fontSize: 11, letterSpacing: 2.5, fontWeight: "600", marginBottom: 12 },
   title: { fontSize: 26, fontWeight: "700", lineHeight: 32, marginBottom: 12 },
   subtitle: { fontSize: 15, lineHeight: 22, marginBottom: 24 },
-  lockedNotice: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 10,
-    padding: 14,
-    borderRadius: 12,
+  readyBadge: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 20,
+  },
+  savedCard: {
+    padding: 18,
+    borderRadius: 14,
     borderWidth: 1,
     marginBottom: 24,
+    gap: 6,
   },
-  lockedText: { flex: 1, fontSize: 13, lineHeight: 18 },
+  savedEyebrow: { fontSize: 11, letterSpacing: 2, fontWeight: "600" },
+  savedTitle: { fontSize: 18, fontWeight: "700" },
+  savedMeta: { fontSize: 13 },
+  cta: {
+    paddingVertical: 16,
+    borderRadius: 14,
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "center",
+    gap: 10,
+  },
+  ctaText: { fontSize: 16, fontWeight: "700" },
   list: { gap: 12 },
   row: {
     flexDirection: "row",

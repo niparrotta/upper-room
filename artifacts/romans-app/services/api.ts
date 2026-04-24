@@ -10,7 +10,26 @@ export interface PublicUser {
   customVoiceId: string | null;
   customVoiceName: string | null;
   chosenMeditationId: string | null;
+  /**
+   * Timestamp of the user's one and only free TTS generation.
+   * Once set, the server rejects any further generate / clone-voice attempts.
+   * Pre-existing users with both `customVoiceId` and `chosenMeditationId`
+   * are also treated as locked even if this field is null (server-side
+   * back-compat — `hasUsedFreeGeneration`).
+   */
+  meditationGeneratedAt: string | null;
   createdAt: string;
+}
+
+/**
+ * Mirrors the server-side `hasUsedFreeGeneration` helper: a user has used
+ * their one free generation when the marker is set OR (back-compat for
+ * users that pre-date the marker) they already have voice + chosen meditation.
+ */
+export function hasUsedFreeGeneration(user: PublicUser | null): boolean {
+  if (!user) return false;
+  if (user.meditationGeneratedAt) return true;
+  return Boolean(user.customVoiceId && user.chosenMeditationId);
 }
 
 export interface AuthResponse {

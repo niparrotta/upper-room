@@ -16,7 +16,7 @@ import { useAuth } from "@/context/AuthContext";
 import { MEDITATIONS, useMeditation } from "@/context/MeditationContext";
 import { useUpgrade } from "@/context/UpgradeContext";
 import { useColors } from "@/hooks/useColors";
-import { apiCloneVoice } from "@/services/api";
+import { apiCloneVoice, hasUsedFreeGeneration } from "@/services/api";
 
 type Stage = "idle" | "uploading" | "cloning" | "generating" | "done" | "error";
 
@@ -36,6 +36,12 @@ export default function UpgradeGenerateScreen() {
   useEffect(() => {
     if (startedRef.current) return;
     if (!meditation || !recordingUri || !token) {
+      router.replace("/upgrade");
+      return;
+    }
+    // Locked users can never generate again — bounce them back to the
+    // upgrade index, which renders the "your free meditation is ready" view.
+    if (hasUsedFreeGeneration(user)) {
       router.replace("/upgrade");
       return;
     }

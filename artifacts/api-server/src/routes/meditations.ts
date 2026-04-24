@@ -68,6 +68,38 @@ const MEDITATIONS = [
 
 const MEDITATION_IDS = new Set(MEDITATIONS.map((m) => m.id));
 
+// Free tier is one-and-done: a user has used their free generation if they
+// have an explicit marker, OR (back-compat for users created before the
+// marker existed) if they already have both a custom voice + chosen meditation.
+function hasUsedFreeGeneration(user: {
+  meditationGeneratedAt: Date | null;
+  customVoiceId: string | null;
+  chosenMeditationId: string | null;
+}): boolean {
+  if (user.meditationGeneratedAt) return true;
+  return Boolean(user.customVoiceId && user.chosenMeditationId);
+}
+
+const ALREADY_GENERATED_MESSAGE =
+  "Your free meditation has already been generated.";
+
+// Server-side cache for a user's custom-voice generation. Keyed so the file
+// is unique per user + voice + meditation + text version: any of those
+// changing busts the cache. We use this so that a locked user reinstalling
+// the app can re-fetch their already-generated audio without re-hitting
+// ElevenLabs (preserves "saved forever" without spending credits twice).
+function customAudioCachePath(
+  userId: string,
+  voiceId: string,
+  meditationId: string,
+  textHash: string,
+): string {
+  return path.join(
+    SERVER_AUDIO_CACHE_DIR,
+    `custom_${userId}_${voiceId}_${meditationId}_${textHash}.mp3`,
+  );
+}
+
 // GET /api/meditations — list all meditations
 router.get("/", (_req, res) => {
   res.json({ meditations: MEDITATIONS });
@@ -89,6 +121,37 @@ router.post("/generate", requireAuth, async (req, res) => {
   const meditation = MEDITATIONS.find((m) => m.id === meditationId);
   if (!meditation) {
     res.status(400).json({ error: "Meditation not found" });
+    return;
+  }
+
+  // Cache-first: if we already generated this exact (user, voice, meditation,
+  // text) tuple, serve the cached bytes. This makes a re-install / cache wipe
+  // re-fetch its existing audio without spending another ElevenLabs credit
+  // and without running into the lock below.
+  const textHash = hashText(meditation.text);
+  const cachePath = customAudioCachePath(
+    user.id,
+    user.customVoiceId,
+    meditation.id,
+    textHash,
+  );
+  if (fs.existsSync(cachePath)) {
+    res.setHeader("Content-Type", "audio/mpeg");
+    res.setHeader("Cache-Control", "private, max-age=86400");
+    fs.createReadStream(cachePath).pipe(res);
+    return;
+  }
+
+  // One-and-done lock: once a free user has had a successful generation,
+  // no further generations are allowed — even for the same meditation.
+  // (If they're locked but the cache is missing for the requested tuple,
+  //  it means they're asking for a *different* meditation than the one
+  //  they originally generated — reject.)
+  if (hasUsedFreeGeneration(user)) {
+    res.status(403).json({
+      error: "already_generated",
+      message: ALREADY_GENERATED_MESSAGE,
+    });
     return;
   }
 
@@ -131,18 +194,35 @@ router.post("/generate", requireAuth, async (req, res) => {
       return;
     }
 
-    // Persist chosen meditation if not yet set
-    if (!user.chosenMeditationId) {
-      await db
-        .update(usersTable)
-        .set({ chosenMeditationId: meditation.id, updatedAt: new Date() })
-        .where(eq(usersTable.id, user.id));
-    }
+    // Persist chosen meditation (if not yet set) AND mark the free generation
+    // as used. Same transaction so a successful TTS response always locks
+    // the user — there is no path to a second free generation after this.
+    const now = new Date();
+    const updates: Partial<typeof usersTable.$inferInsert> = {
+      meditationGeneratedAt: now,
+      updatedAt: now,
+    };
+    if (!user.chosenMeditationId) updates.chosenMeditationId = meditation.id;
+    await db
+      .update(usersTable)
+      .set(updates)
+      .where(eq(usersTable.id, user.id));
 
     const audioBuffer = await response.arrayBuffer();
+    const audioBytes = Buffer.from(audioBuffer);
+
+    // Persist server-side so a future reinstall / cache wipe can re-fetch
+    // this exact audio without re-billing ElevenLabs and without tripping
+    // the lock check above.
+    try {
+      fs.writeFileSync(cachePath, audioBytes);
+    } catch (writeErr) {
+      req.log.warn({ writeErr }, "Failed to write custom audio cache file");
+    }
+
     res.setHeader("Content-Type", "audio/mpeg");
-    res.setHeader("Content-Length", audioBuffer.byteLength);
-    res.send(Buffer.from(audioBuffer));
+    res.setHeader("Content-Length", audioBytes.length);
+    res.send(audioBytes);
   } catch (err) {
     req.log.error({ err }, "TTS generation error");
     res.status(500).json({ error: "Internal server error" });
@@ -236,6 +316,16 @@ router.post("/clone-voice", requireAuth, async (req, res) => {
 
   if (meditationId && !MEDITATION_IDS.has(meditationId)) {
     res.status(400).json({ error: "Invalid meditationId" });
+    return;
+  }
+
+  // One-and-done lock applies to the clone endpoint too — otherwise a
+  // locked user could replace their voice and effectively re-generate.
+  if (hasUsedFreeGeneration(user)) {
+    res.status(403).json({
+      error: "already_generated",
+      message: ALREADY_GENERATED_MESSAGE,
+    });
     return;
   }
 
