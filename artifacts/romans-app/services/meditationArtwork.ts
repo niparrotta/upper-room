@@ -28,6 +28,12 @@ const BOOK_ARTWORK: BookArtworkMap = {
   "1 john": require("../assets/images/meditations/1-john.jpg"),
   "2 john": require("../assets/images/meditations/1-john.jpg"),
   "3 john": require("../assets/images/meditations/1-john.jpg"),
+
+  // Shared Peter artwork — used for both 1 Peter and 2 Peter. The same
+  // source file backs each entry so swapping in a new image only requires
+  // replacing one file.
+  "1 peter": require("../assets/images/meditations/peter.jpg"),
+  "2 peter": require("../assets/images/meditations/peter.jpg"),
 };
 
 /**
