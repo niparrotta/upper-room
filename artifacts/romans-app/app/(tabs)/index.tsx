@@ -76,7 +76,9 @@ export default function LibraryScreen() {
   );
 
   const topPad = Platform.OS === "web" ? 67 + 16 : insets.top + 16;
-  const botPad = Platform.OS === "web" ? 34 + 140 : insets.bottom + 140;
+  // Tab bar (~60-84px) + Now Playing card area + 120px breathing room
+  // ensures the last "All Meditations" row is fully clear of the bottom tab bar.
+  const botPad = Platform.OS === "web" ? 34 + 220 : insets.bottom + 220;
 
   const allIndices = MEDITATIONS.map((_, i) => i);
   const isPlayAllActive =
@@ -526,8 +528,8 @@ export default function LibraryScreen() {
         </View>
 
         {/* ─── My Playlists section ──────────────────────────────────── */}
-        <View style={styles.sectionHeaderRow}>
-          <View style={styles.sectionHeaderText}>
+        <View style={styles.sectionHeaderWithAction}>
+          <View style={styles.sectionHeaderTitleRow}>
             <Text
               style={[
                 styles.sectionTitle,
@@ -536,29 +538,29 @@ export default function LibraryScreen() {
             >
               My Playlists
             </Text>
-            <Text
-              style={[
-                styles.sectionSubtitle,
-                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            <Pressable
+              onPress={handleCreatePlaylist}
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.sectionAddBtn,
+                {
+                  backgroundColor: "rgba(212,175,55,0.14)",
+                  borderColor: "rgba(212,175,55,0.40)",
+                  opacity: pressed ? 0.7 : 1,
+                },
               ]}
             >
-              Your custom meditation sequences
-            </Text>
+              <Feather name="plus" size={14} color={colors.gold} />
+            </Pressable>
           </View>
-          <Pressable
-            onPress={handleCreatePlaylist}
-            hitSlop={8}
-            style={({ pressed }) => [
-              styles.sectionAddBtn,
-              {
-                backgroundColor: "rgba(212,175,55,0.14)",
-                borderColor: "rgba(212,175,55,0.40)",
-                opacity: pressed ? 0.7 : 1,
-              },
+          <Text
+            style={[
+              styles.sectionSubtitle,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
             ]}
           >
-            <Feather name="plus" size={14} color={colors.gold} />
-          </Pressable>
+            Your custom meditation sequences
+          </Text>
         </View>
 
         {playlists.length === 0 ? (
@@ -897,7 +899,6 @@ const styles = StyleSheet.create({
     paddingVertical: 18,
     gap: 12,
     marginTop: 14,
-    marginBottom: 32,
   },
   startTitle: {
     fontSize: 18,
@@ -948,16 +949,21 @@ const styles = StyleSheet.create({
   statusText: { fontSize: 12, lineHeight: 16 },
   sectionHeader: {
     gap: 4,
+    marginTop: 32,
     marginBottom: 16,
   },
-  sectionHeaderRow: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    justifyContent: "space-between",
+  sectionHeaderWithAction: {
+    gap: 4,
+    marginTop: 32,
     marginBottom: 16,
+    paddingRight: 4,
+  },
+  sectionHeaderTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     gap: 12,
   },
-  sectionHeaderText: { flex: 1, gap: 4 },
   sectionAddBtn: {
     width: 34,
     height: 34,
@@ -975,17 +981,16 @@ const styles = StyleSheet.create({
   moodGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 12,
-    marginBottom: 32,
+    gap: 14,
   },
   moodCard: {
     flexBasis: "48%",
     flexGrow: 1,
-    minHeight: 184,
+    height: 200,
     borderRadius: 16,
     borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
     overflow: "hidden",
     gap: 6,
     justifyContent: "space-between",
@@ -1024,7 +1029,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 0.2,
   },
-  list: { gap: 10 },
+  list: { gap: 14 },
   emptyPlaylistsCard: {
     borderRadius: 18,
     borderWidth: 1,
@@ -1032,7 +1037,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     alignItems: "center",
     gap: 10,
-    marginBottom: 32,
   },
   emptyPlaylistsIcon: {
     width: 44,
@@ -1059,7 +1063,7 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   emptyPlaylistsBtnText: { fontSize: 12, letterSpacing: 0.2 },
-  playlistList: { gap: 10, marginBottom: 32 },
+  playlistList: { gap: 14 },
   playlistCard: {
     paddingVertical: 12,
     paddingHorizontal: 12,
