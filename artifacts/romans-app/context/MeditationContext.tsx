@@ -57,6 +57,18 @@ export interface Meditation {
   text: string;
   category: MeditationCategory;
   textVersion: string;
+  /**
+   * Tier flags. `isFree` meditations are always visible to free users;
+   * `isPremium` meditations are gated behind the premium check (see
+   * `services/meditationAccess.ts`). Today every meditation is
+   * `isFree: true, isPremium: false`. To add a premium-only meditation
+   * later, append it with `isFree: false, isPremium: true` — the
+   * visibility/lock helpers will hide it from free users automatically.
+   * Keep these flags in lockstep with the server's MEDITATIONS array
+   * in artifacts/api-server/src/routes/meditations.ts.
+   */
+  isFree: boolean;
+  isPremium: boolean;
 }
 
 interface MeditationContextType {
@@ -128,6 +140,13 @@ function buildMeditation(
   return { ...raw, textVersion: meditationVersion(raw.text) };
 }
 
+// All four bundled meditations ship in the free tier. To add a premium-only
+// meditation later: append a new buildMeditation({...}) with `isFree: false,
+// isPremium: true` and mirror the same entry in the server's MEDITATIONS
+// array. The visibility/lock helpers in services/meditationAccess.ts will
+// then hide it from free users in every screen that filters through them,
+// and the server's POST /api/meditations/generate will reject any free
+// user trying to render audio for it (premium_required error).
 export const MEDITATIONS: Meditation[] = [
   buildMeditation({
     id: "peace",
@@ -135,6 +154,8 @@ export const MEDITATIONS: Meditation[] = [
     scripture: "Psalm 46:10",
     text: "I am still because I know God is with me. I am anxious for nothing. My Father provides everything I need. I lack nothing. And my heart rests in peace. I am still. I know God is with me.",
     category: "Peace",
+    isFree: true,
+    isPremium: false,
   }),
   buildMeditation({
     id: "perfect-love",
@@ -142,6 +163,8 @@ export const MEDITATIONS: Meditation[] = [
     scripture: "1 John 4:18",
     text: "There is no fear in perfect love. because perfect love casts out all my fear. and I live fearless because I am in perfect love. free from torment and fear. There is no fear in perfect love because perfect love casts out all my fear.",
     category: "Anxiety",
+    isFree: true,
+    isPremium: false,
   }),
   buildMeditation({
     id: "yesterday",
@@ -149,6 +172,8 @@ export const MEDITATIONS: Meditation[] = [
     scripture: "2 Peter 3:8",
     text: "One day with the Lord is as a thousand years. and a thousand years are as one day. so yesterday is gone. I forgive and forget. and I walk forward in peace. Yesterday is gone and I forgive and forget.",
     category: "Grief",
+    isFree: true,
+    isPremium: false,
   }),
   buildMeditation({
     id: "strength",
@@ -156,6 +181,8 @@ export const MEDITATIONS: Meditation[] = [
     scripture: "Philippians 4:13",
     text: "I have strength in Christ. because Jesus has suffered through every tribulation for me. conquered the darkness for me. and strengthens me from within. so I do not break. I do not quit. I have strength in Christ.",
     category: "Confidence",
+    isFree: true,
+    isPremium: false,
   }),
 ];
 

@@ -24,3 +24,27 @@ function normalize(email: string | null | undefined): string {
 export function isUnlimitedEmail(email: string | null | undefined): boolean {
   return UNLIMITED_EMAILS.has(normalize(email));
 }
+
+/**
+ * Single seam for "is this user a premium user?" — used everywhere on the
+ * client to decide whether premium-only meditations are visible/playable.
+ *
+ * For now this is backed by the existing unlimited-emails allowlist so the
+ * owner can preview premium content during testing. The day we wire a real
+ * subscription system (Stripe / RevenueCat / Apple IAP / etc.), this is
+ * the ONE place to swap the implementation — every gating helper funnels
+ * through it. Do NOT inline `isUnlimitedEmail` at any other client call
+ * site for premium decisions; future readers should be able to grep
+ * `isPremiumUser` and find every piece of code that depends on premium
+ * status.
+ *
+ * KEEP IN SYNC WITH: artifacts/api-server/src/lib/access.ts (`isPremiumUser`).
+ * The server is the source of truth and enforces premium gating on the
+ * generate endpoint; this client mirror is only for visibility decisions.
+ */
+export function isPremiumUser(
+  user: { email: string | null | undefined } | null | undefined,
+): boolean {
+  if (!user) return false;
+  return isUnlimitedEmail(user.email);
+}

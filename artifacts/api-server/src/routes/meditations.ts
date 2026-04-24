@@ -4,7 +4,10 @@ import * as path from "path";
 import { db, usersTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { requireAuth } from "../middlewares/requireAuth";
-import { isUnlimitedEmail } from "../lib/access";
+import {
+  isMeditationLockedForUser,
+  isUnlimitedEmail,
+} from "../lib/access";
 import { SERVER_AUDIO_CACHE_DIR } from "../lib/audioCache";
 
 const router = Router();
@@ -56,13 +59,43 @@ function meditationVersion(text: string): string {
   return `${hashText(text)}_v${AUDIO_RENDER_VERSION}`;
 }
 
-const MEDITATIONS = [
+// ─── Meditation library (server source of truth) ──────────────────────────
+//
+// Every meditation explicitly carries `isFree` and `isPremium` flags so the
+// free-vs-premium tier is decided by data, not by hard-coded counts or list
+// position. Today every meditation is `isFree: true, isPremium: false` —
+// the four bundled meditations all ship in the free tier exactly as before.
+//
+// To add a premium-only meditation later: append a new entry with
+// `isFree: false, isPremium: true`. The visibility/lock helpers in
+// lib/access.ts (and on the client) will then automatically:
+//   - hide the new meditation from a free user's library reads,
+//   - cause this route's POST /generate to reject a free user's attempt
+//     to render audio for it (see the premium check below), and
+//   - leave premium users / unlimited-email accounts fully unblocked.
+//
+// KEEP THIS ARRAY IN LOCKSTEP with `MEDITATIONS` in
+// artifacts/romans-app/context/MeditationContext.tsx — id/title/scripture/
+// text/category/order AND the new isFree/isPremium flags must match.
+interface ServerMeditation {
+  id: string;
+  title: string;
+  scripture: string;
+  text: string;
+  category: string;
+  isFree: boolean;
+  isPremium: boolean;
+}
+
+const MEDITATIONS: ServerMeditation[] = [
   {
     id: "peace",
     title: "Peace Guards My Mind",
     scripture: "Psalm 46:10",
     text: "I am still because I know God is with me. I am anxious for nothing. My Father provides everything I need. I lack nothing. And my heart rests in peace. I am still. I know God is with me.",
     category: "Peace",
+    isFree: true,
+    isPremium: false,
   },
   {
     id: "perfect-love",
@@ -70,6 +103,8 @@ const MEDITATIONS = [
     scripture: "1 John 4:18",
     text: "There is no fear in perfect love. because perfect love casts out all my fear. and I live fearless because I am in perfect love. free from torment and fear. There is no fear in perfect love because perfect love casts out all my fear.",
     category: "Anxiety",
+    isFree: true,
+    isPremium: false,
   },
   {
     id: "yesterday",
@@ -77,6 +112,8 @@ const MEDITATIONS = [
     scripture: "2 Peter 3:8",
     text: "One day with the Lord is as a thousand years. and a thousand years are as one day. so yesterday is gone. I forgive and forget. and I walk forward in peace. Yesterday is gone and I forgive and forget.",
     category: "Grief",
+    isFree: true,
+    isPremium: false,
   },
   {
     id: "strength",
@@ -84,6 +121,8 @@ const MEDITATIONS = [
     scripture: "Philippians 4:13",
     text: "I have strength in Christ. because Jesus has suffered through every tribulation for me. conquered the darkness for me. and strengthens me from within. so I do not break. I do not quit. I have strength in Christ.",
     category: "Confidence",
+    isFree: true,
+    isPremium: false,
   },
 ];
 
@@ -238,6 +277,19 @@ router.post("/generate", requireAuth, async (req, res) => {
     res.setHeader("Content-Type", "audio/mpeg");
     res.setHeader("Cache-Control", "private, max-age=86400");
     fs.createReadStream(cachePath).pipe(res);
+    return;
+  }
+
+  // Premium tier guard — runs BEFORE the free-tier one-and-done check so
+  // a non-premium user trying to generate a premium meditation gets a
+  // specific "this is premium" error instead of the more general
+  // "already_generated" lock message. Free meditations fall through to
+  // the existing free-tier rules below unchanged.
+  if (isMeditationLockedForUser(meditation, user)) {
+    res.status(403).json({
+      error: "premium_required",
+      message: "This meditation is part of Premium.",
+    });
     return;
   }
 
