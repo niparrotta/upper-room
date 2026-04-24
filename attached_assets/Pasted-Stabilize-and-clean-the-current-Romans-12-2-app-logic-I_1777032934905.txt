@@ -1,0 +1,159 @@
+Stabilize and clean the current Romans 12:2 app logic.
+
+IMPORTANT:
+Do NOT rebuild systems.
+Do NOT create new architecture.
+Do NOT change working UI.
+Do NOT overcomplicate anything.
+
+We are ONLY cleaning and enforcing the current logic so it behaves correctly and predictably.
+
+---
+
+CORE GOAL (FREE VERSION ONLY):
+
+The app should behave like this:
+
+1. User records voice ONE time
+2. User can generate ONLY ONE meditation in their voice
+3. That meditation is saved
+4. All playback uses saved audio or default audio
+5. ElevenLabs is never called again after generation
+
+---
+
+DO NOT ADD:
+- Premium logic
+- New features
+- New screens
+- Complex queue systems
+
+---
+
+FIX AND ENFORCE THESE RULES:
+
+1. VOICE RECORDING
+
+If user has already recorded voice:
+- Block recording
+- Show message:
+  “You have already recorded your voice”
+
+Do not allow re-recording
+
+---
+
+2. GENERATION
+
+User can generate ONLY ONE meditation in their voice
+
+Track:
+freeVoiceGenerationUsed = true or false
+
+If false:
+- Allow generation
+- Call ElevenLabs once
+- Save result
+- Set freeVoiceGenerationUsed = true
+
+If true:
+- Block generation
+- Show:
+  “You have already generated your free meditation”
+
+---
+
+3. PREVENT DUPLICATE GENERATION
+
+Before calling ElevenLabs:
+
+Check:
+- Does saved audio exist for this meditation?
+
+If YES:
+- Use saved audio
+- Do NOT call ElevenLabs
+
+If NO and freeVoiceGenerationUsed is false:
+- Generate once
+- Save
+
+If NO and freeVoiceGenerationUsed is true:
+- Block
+
+---
+
+4. PLAYBACK
+
+Playback must NEVER trigger ElevenLabs
+
+When user presses play:
+
+If saved user audio exists:
+- Play saved audio
+
+Else:
+- Play default audio
+
+---
+
+5. DATA (USE EXISTING STORAGE)
+
+Use existing localStorage or IndexedDB
+
+Ensure these values exist and are used:
+
+hasRecordedVoice
+freeVoiceGenerationUsed
+generatedAudioRecords
+
+Do NOT redesign storage
+Just make sure it is used consistently
+
+---
+
+6. LOGGING (for debugging)
+
+Add console logs:
+
+“Using default audio”
+“Using saved audio”
+“Generating meditation”
+“Generation blocked”
+“Recording blocked”
+
+---
+
+7. CLEANUP
+
+Remove or disable any code that:
+- regenerates audio on play
+- generates multiple meditations automatically
+- triggers generation without user action
+
+---
+
+FINAL CHECKLIST:
+
+After changes, confirm:
+
+1. User records voice once → works
+2. Second recording attempt → blocked
+3. User generates ONE meditation → works
+4. Second generation attempt → blocked
+5. Refresh app → saved audio still works
+6. Press play multiple times → no regeneration
+7. Default audio works for all other meditations
+8. Loop works without triggering generation
+
+---
+
+GOAL:
+
+Make the current system clean and predictable.
+
+No duplicate generation.
+No wasted ElevenLabs calls.
+No hidden behavior.
+
+Keep it simple.
