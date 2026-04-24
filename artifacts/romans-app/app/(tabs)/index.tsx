@@ -564,9 +564,13 @@ export default function LibraryScreen() {
                       ]}
                     >
                       <View style={styles.cardRow}>
-                        {/* Empty artwork placeholder — reserved square area
-                            for future meditation artwork. No image or icon
-                            inside; identical size on every card. */}
+                        {/* Artwork thumbnail — reserved square area. When
+                            the meditation has an `artwork` asset (e.g. the
+                            Psalms image for "Peace Guards My Mind"), render
+                            it cover-cropped inside the existing rounded
+                            gold-bordered square. Otherwise keep the original
+                            empty gradient placeholder so unstyled cards look
+                            identical to before. */}
                         <View
                           style={[
                             styles.cardThumb,
@@ -576,15 +580,23 @@ export default function LibraryScreen() {
                             },
                           ]}
                         >
-                          <LinearGradient
-                            colors={[
-                              "rgba(30,42,64,0.55)",
-                              "rgba(10,14,26,0.55)",
-                            ]}
-                            style={StyleSheet.absoluteFillObject}
-                            start={{ x: 0, y: 0 }}
-                            end={{ x: 1, y: 1 }}
-                          />
+                          {meditation.artwork ? (
+                            <Image
+                              source={meditation.artwork}
+                              style={StyleSheet.absoluteFillObject}
+                              resizeMode="cover"
+                            />
+                          ) : (
+                            <LinearGradient
+                              colors={[
+                                "rgba(30,42,64,0.55)",
+                                "rgba(10,14,26,0.55)",
+                              ]}
+                              style={StyleSheet.absoluteFillObject}
+                              start={{ x: 0, y: 0 }}
+                              end={{ x: 1, y: 1 }}
+                            />
+                          )}
                         </View>
 
                         {/* Title / scripture / preview */}

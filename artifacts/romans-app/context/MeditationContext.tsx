@@ -23,7 +23,14 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Animated, Platform, StyleSheet, Text, View } from "react-native";
+import {
+  Animated,
+  type ImageSourcePropType,
+  Platform,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 
 import { useAuth } from "@/context/AuthContext";
 import { useOnboarding } from "@/context/OnboardingContext";
@@ -51,6 +58,7 @@ export interface Meditation {
   text: string;
   category: MeditationCategory;
   textVersion: string;
+  artwork?: ImageSourcePropType;
 }
 
 interface MeditationContextType {
@@ -121,10 +129,11 @@ function buildMeditation(
 export const MEDITATIONS: Meditation[] = [
   buildMeditation({
     id: "peace",
-    title: "Peace Guards My Heart",
+    title: "Peace Guards My Mind",
     scripture: "Psalm 46:10",
     text: "I am still because I know God is with me. I am anxious for nothing. My Father provides everything I need. I lack nothing. And my heart rests in peace. I am still. I know God is with me.",
     category: "Peace",
+    artwork: require("@/assets/images/meditation_peace.jpg"),
   }),
   buildMeditation({
     id: "perfect-love",
