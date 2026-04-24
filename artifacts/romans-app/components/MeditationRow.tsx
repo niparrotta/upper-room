@@ -111,7 +111,15 @@ export function MeditationRow({
         />
       </Pressable>
 
-      <View style={styles.info}>
+      <Pressable
+        onPress={handlePlay}
+        accessibilityRole="button"
+        accessibilityLabel={`Play ${meditation.title}`}
+        style={({ pressed }) => [
+          styles.info,
+          { opacity: pressed ? 0.7 : 1 },
+        ]}
+      >
         <Text
           numberOfLines={1}
           style={[
@@ -171,7 +179,7 @@ export function MeditationRow({
             </View>
           )}
         </View>
-      </View>
+      </Pressable>
 
       <View style={styles.actions}>
         {onAddToPlaylist && (

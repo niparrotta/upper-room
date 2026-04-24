@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AddToPlaylistSheet } from "@/components/AddToPlaylistSheet";
 import { MeditationActionsMenu } from "@/components/MeditationActionsMenu";
 import { MeditationRow } from "@/components/MeditationRow";
+import { MINI_PLAYER_HEIGHT, MiniPlayer } from "@/components/MiniPlayer";
 import {
   CATEGORY_LABEL,
   CATEGORY_META,
@@ -54,14 +55,8 @@ export default function MoodPlaylistScreen() {
       : null;
   }, [id]);
 
-  const {
-    isPlaying,
-    loopMode,
-    currentQueue,
-    playCategory,
-    loopCategory,
-    stopPlayback,
-  } = useMeditation();
+  const { currentTrack, loopMode, currentQueue, playCategory, loopCategory } =
+    useMeditation();
 
   const [addingFor, setAddingFor] = useState<string | null>(null);
   const [moreFor, setMoreFor] = useState<string | null>(null);
@@ -79,15 +74,25 @@ export default function MoodPlaylistScreen() {
   const queuesMatch = (a: number[], b: number[]) =>
     a.length === b.length && a.every((v, i) => v === b[i]);
 
-  const isCategoryActive =
+  // Loop button still reflects whether THIS playlist is currently looping,
+  // so the active-state highlight reads correctly. Play button intentionally
+  // never flips its label — it always reads "Play Playlist".
+  const loopMoodActive =
     mood !== null &&
-    isPlaying &&
-    queuesMatch(currentQueue, moodIndices);
-  const playMoodActive = isCategoryActive && loopMode !== "queue";
-  const loopMoodActive = isCategoryActive && loopMode === "queue";
+    queuesMatch(currentQueue, moodIndices) &&
+    loopMode === "queue";
 
-  const topPad = Platform.OS === "web" ? 67 + 16 : insets.top + 16;
-  const botPad = Platform.OS === "web" ? 34 + 80 : insets.bottom + 80;
+  const isSingleItem = items.length === 1;
+  // Pin the mini-player above the safe-area inset whenever something is
+  // playing. MiniPlayer returns null when nothing is loaded, so we also
+  // gate the bottom padding on `currentTrack` to keep the layout tight
+  // when there's nothing to show.
+  const hasActiveTrack = currentTrack !== null;
+  const bottomSafe = Platform.OS === "web" ? 16 : insets.bottom;
+
+  const topPad = Platform.OS === "web" ? 67 + 12 : insets.top + 12;
+  const botPad =
+    bottomSafe + 24 + (hasActiveTrack ? MINI_PLAYER_HEIGHT + 12 : 0);
 
   if (!mood) {
     return (
@@ -113,20 +118,16 @@ export default function MoodPlaylistScreen() {
 
   const handlePlay = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    if (playMoodActive) {
-      stopPlayback();
-    } else {
-      playCategory(mood);
-    }
+    // Always (re-)start the playlist. The label never flips to "Pause" on
+    // this screen — pausing is done from the mini-player at the bottom.
+    playCategory(mood);
   };
 
   const handleLoop = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    if (loopMoodActive) {
-      stopPlayback();
-    } else {
-      loopCategory(mood);
-    }
+    // Toggle loop on/off for this playlist. The label stays "Loop Playlist";
+    // only the visual active state changes.
+    loopCategory(mood);
   };
 
   return (
@@ -208,76 +209,73 @@ export default function MoodPlaylistScreen() {
           >
             {meta.description}
           </Text>
-          <Text
-            style={[
-              styles.heroMeta,
-              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            {items.length}{" "}
-            {items.length === 1 ? "meditation" : "meditations"}
-          </Text>
         </View>
 
-        <View style={styles.playRow}>
-          <Pressable
-            onPress={handlePlay}
-            style={({ pressed }) => [
-              styles.playBtn,
-              {
-                backgroundColor: colors.gold,
-                opacity: pressed ? 0.85 : 1,
-              },
-            ]}
-          >
-            <Feather
-              name={playMoodActive ? "pause" : "play"}
-              size={15}
-              color={colors.deepNavy}
-            />
-            <Text
-              style={[
-                styles.playBtnText,
-                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              {playMoodActive ? "Pause" : "Play Playlist"}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            onPress={handleLoop}
-            style={({ pressed }) => [
-              styles.loopBtn,
-              {
-                backgroundColor: loopMoodActive
-                  ? "rgba(212,175,55,0.20)"
-                  : "rgba(255,255,255,0.04)",
-                borderColor: loopMoodActive
-                  ? "rgba(212,175,55,0.55)"
-                  : "rgba(212,175,55,0.30)",
-                opacity: pressed ? 0.85 : 1,
-              },
-            ]}
-          >
-            <Feather
-              name="repeat"
-              size={15}
-              color={loopMoodActive ? colors.gold : colors.creamMuted}
-            />
-            <Text
-              style={[
-                styles.loopBtnText,
+        {/* Single-item playlists drop the playlist framing — no Play/Loop
+            buttons, the lone meditation is presented as a standalone track. */}
+        {!isSingleItem && (
+          <View style={styles.playRow}>
+            <Pressable
+              onPress={handlePlay}
+              accessibilityRole="button"
+              accessibilityLabel={`Play ${label} playlist`}
+              style={({ pressed }) => [
+                styles.playBtn,
                 {
-                  color: loopMoodActive ? colors.gold : colors.creamMuted,
-                  fontFamily: "Inter_600SemiBold",
+                  backgroundColor: colors.gold,
+                  opacity: pressed ? 0.85 : 1,
                 },
               ]}
             >
-              {loopMoodActive ? "Looping" : "Loop Playlist"}
-            </Text>
-          </Pressable>
-        </View>
+              <Feather name="play" size={15} color={colors.deepNavy} />
+              <Text
+                style={[
+                  styles.playBtnText,
+                  { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                Play Playlist
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={handleLoop}
+              accessibilityRole="button"
+              accessibilityLabel={`${
+                loopMoodActive ? "Stop looping" : "Loop"
+              } ${label} playlist`}
+              style={({ pressed }) => [
+                styles.loopBtn,
+                {
+                  backgroundColor: loopMoodActive
+                    ? "rgba(212,175,55,0.20)"
+                    : "rgba(255,255,255,0.04)",
+                  borderColor: loopMoodActive
+                    ? "rgba(212,175,55,0.55)"
+                    : "rgba(212,175,55,0.30)",
+                  opacity: pressed ? 0.85 : 1,
+                },
+              ]}
+            >
+              <Feather
+                name="repeat"
+                size={15}
+                color={loopMoodActive ? colors.gold : colors.creamMuted}
+              />
+              <Text
+                style={[
+                  styles.loopBtnText,
+                  {
+                    color: loopMoodActive ? colors.gold : colors.creamMuted,
+                    fontFamily: "Inter_600SemiBold",
+                  },
+                ]}
+              >
+                Loop Playlist
+              </Text>
+            </Pressable>
+          </View>
+        )}
 
         <View style={styles.list}>
           {items.map((meditation) => (
@@ -291,6 +289,12 @@ export default function MoodPlaylistScreen() {
           ))}
         </View>
       </ScrollView>
+
+      {/* Sticky mini-player. MiniPlayer renders null while nothing is
+          playing, so this is invisible until audio is loaded. The mood
+          screen lives outside the (tabs) layout, so we offset from the
+          safe-area inset rather than the tab bar height. */}
+      <MiniPlayer bottomOffset={bottomSafe + 8} />
 
       <AddToPlaylistSheet
         visible={addingFor !== null}
@@ -314,7 +318,7 @@ const styles = StyleSheet.create({
   headerRow: {
     flexDirection: "row",
     alignItems: "center",
-    marginBottom: 16,
+    marginBottom: 10,
   },
   backBtn: {
     width: 40,
@@ -326,48 +330,43 @@ const styles = StyleSheet.create({
   },
   headerSpacer: { flex: 1 },
   heroCard: {
-    borderRadius: 22,
+    borderRadius: 18,
     borderWidth: 1,
-    paddingHorizontal: 20,
-    paddingVertical: 24,
+    paddingHorizontal: 18,
+    paddingVertical: 14,
     overflow: "hidden",
-    marginBottom: 18,
-    gap: 6,
+    marginBottom: 12,
+    gap: 2,
   },
   eyebrow: {
     fontSize: 10,
     letterSpacing: 1.6,
     textTransform: "uppercase",
-    marginBottom: 4,
+    marginBottom: 2,
   },
   heroTitle: {
-    fontSize: 26,
-    lineHeight: 32,
+    fontSize: 22,
+    lineHeight: 28,
     letterSpacing: -0.4,
   },
   heroSubtitle: {
-    fontSize: 14,
-    lineHeight: 20,
-    marginTop: 4,
-  },
-  heroMeta: {
-    fontSize: 12,
-    letterSpacing: 0.3,
-    marginTop: 6,
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: 2,
   },
   playRow: {
     flexDirection: "row",
     gap: 10,
-    marginBottom: 24,
+    marginBottom: 14,
   },
   playBtn: {
-    flex: 1.2,
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    paddingVertical: 14,
-    borderRadius: 14,
+    paddingVertical: 12,
+    borderRadius: 12,
   },
   playBtnText: { fontSize: 14, letterSpacing: 0.2 },
   loopBtn: {
@@ -376,8 +375,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    paddingVertical: 14,
-    borderRadius: 14,
+    paddingVertical: 12,
+    borderRadius: 12,
     borderWidth: 1,
   },
   loopBtnText: { fontSize: 13, letterSpacing: 0.2 },
