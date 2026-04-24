@@ -409,64 +409,86 @@ export default function ProfileScreen() {
 
         {/* Voice selector cards */}
         <View style={styles.voiceOptions}>
-          {VOICE_OPTIONS.map((opt) => {
-            const isSelected = selectedVoiceType === opt.key;
-            const isAvailable = opt.key !== "custom" || !!customVoice;
-            return (
-              <Pressable
-                key={opt.key}
-                onPress={() => handleSelectVoice(opt.key)}
-                style={({ pressed }) => [
-                  styles.optionCard,
-                  {
-                    backgroundColor: isSelected ? colors.highlightStrong : colors.card,
-                    borderColor: isSelected ? colors.gold : colors.border,
-                    opacity: pressed ? 0.85 : isAvailable ? 1 : 0.55,
-                  },
-                ]}
-              >
-                {isSelected && (
-                  <LinearGradient
-                    colors={[colors.highlightStrong, "transparent"]}
-                    style={StyleSheet.absoluteFillObject}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                  />
-                )}
-                <View style={styles.optionLeft}>
-                  <View style={[styles.optionIcon, { backgroundColor: isSelected ? colors.gold : colors.highlight, borderColor: isSelected ? colors.gold : colors.border }]}>
-                    <Feather name={opt.icon} size={20} color={isSelected ? colors.deepNavy : colors.gold} />
-                  </View>
-                  <View>
-                    <Text style={[styles.optionLabel, { color: colors.cream, fontFamily: "Inter_600SemiBold" }]}>
-                      {opt.key === "custom" && customVoice ? customVoice.name : opt.label}
-                    </Text>
-                    <Text style={[styles.optionDesc, { color: colors.creamMuted, fontFamily: "Inter_400Regular" }]}>
-                      {opt.key === "custom" && customVoice ? "Your cloned voice — active" : opt.desc}
-                    </Text>
-                  </View>
+          {customVoice ? (
+            /* ── Custom voice exists: show only Your Voice card ── */
+            <Pressable
+              style={[styles.optionCard, { backgroundColor: colors.highlightStrong, borderColor: colors.gold }]}
+            >
+              <LinearGradient
+                colors={[colors.highlightStrong, "transparent"]}
+                style={StyleSheet.absoluteFillObject}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+              />
+              <View style={styles.optionLeft}>
+                <View style={[styles.optionIcon, { backgroundColor: colors.gold, borderColor: colors.gold }]}>
+                  <Feather name="mic" size={20} color={colors.deepNavy} />
                 </View>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  {opt.key === "custom" && customVoice && (
-                    <Pressable
-                      onPress={(e) => { e.stopPropagation?.(); handleRemoveCustomVoice(); }}
-                      hitSlop={12}
-                      style={[styles.trashBtn, { backgroundColor: colors.destructive + "22", borderColor: colors.destructive + "55" }]}
-                    >
-                      <Feather name="trash-2" size={15} color={colors.destructive} />
-                    </Pressable>
+                <View>
+                  <Text style={[styles.optionLabel, { color: colors.cream, fontFamily: "Inter_600SemiBold" }]}>
+                    {customVoice.name}
+                  </Text>
+                  <Text style={[styles.optionDesc, { color: colors.creamMuted, fontFamily: "Inter_400Regular" }]}>
+                    Your cloned voice — active
+                  </Text>
+                </View>
+              </View>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <Pressable
+                  onPress={(e) => { e.stopPropagation?.(); handleRemoveCustomVoice(); }}
+                  hitSlop={12}
+                  style={[styles.trashBtn, { backgroundColor: colors.destructive + "22", borderColor: colors.destructive + "55" }]}
+                >
+                  <Feather name="trash-2" size={15} color={colors.destructive} />
+                </Pressable>
+                <View style={[styles.checkCircle, { backgroundColor: colors.gold }]}>
+                  <Feather name="check" size={14} color={colors.deepNavy} />
+                </View>
+              </View>
+            </Pressable>
+          ) : (
+            /* ── No custom voice: show Grace / David ── */
+            VOICE_OPTIONS.filter((o) => o.key !== "custom").map((opt) => {
+              const isSelected = selectedVoiceType === opt.key;
+              return (
+                <Pressable
+                  key={opt.key}
+                  onPress={() => handleSelectVoice(opt.key)}
+                  style={({ pressed }) => [
+                    styles.optionCard,
+                    {
+                      backgroundColor: isSelected ? colors.highlightStrong : colors.card,
+                      borderColor: isSelected ? colors.gold : colors.border,
+                      opacity: pressed ? 0.85 : 1,
+                    },
+                  ]}
+                >
+                  {isSelected && (
+                    <LinearGradient
+                      colors={[colors.highlightStrong, "transparent"]}
+                      style={StyleSheet.absoluteFillObject}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                    />
                   )}
-                  {isSelected ? (
+                  <View style={styles.optionLeft}>
+                    <View style={[styles.optionIcon, { backgroundColor: isSelected ? colors.gold : colors.highlight, borderColor: isSelected ? colors.gold : colors.border }]}>
+                      <Feather name={opt.icon} size={20} color={isSelected ? colors.deepNavy : colors.gold} />
+                    </View>
+                    <View>
+                      <Text style={[styles.optionLabel, { color: colors.cream, fontFamily: "Inter_600SemiBold" }]}>{opt.label}</Text>
+                      <Text style={[styles.optionDesc, { color: colors.creamMuted, fontFamily: "Inter_400Regular" }]}>{opt.desc}</Text>
+                    </View>
+                  </View>
+                  {isSelected && (
                     <View style={[styles.checkCircle, { backgroundColor: colors.gold }]}>
                       <Feather name="check" size={14} color={colors.deepNavy} />
                     </View>
-                  ) : opt.key === "custom" && !customVoice ? (
-                    <Feather name="chevron-down" size={16} color={colors.mutedForeground} />
-                  ) : null}
-                </View>
-              </Pressable>
-            );
-          })}
+                  )}
+                </Pressable>
+              );
+            })
+          )}
         </View>
 
         {/* Record / Re-record toggle button */}

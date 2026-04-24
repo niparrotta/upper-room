@@ -159,7 +159,14 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   useEffect(() => {
     AsyncStorage.getItem(STORAGE_KEY_VOICE).then((val) => {
       if (val) {
-        try { setCustomVoiceState(JSON.parse(val)); } catch {}
+        try {
+          const v = JSON.parse(val);
+          setCustomVoiceState(v);
+          // Always activate custom voice on restore so playback uses it immediately
+          setSelectedVoiceTypeState("custom");
+          selectedVoiceTypeRef.current = "custom";
+          customVoiceRef.current = v;
+        } catch {}
       }
     });
   }, []);
@@ -233,71 +240,8 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     }
   }, []);
 
-  // For queue playback: use user voice if cached, otherwise fall back to default voice.
-  // Never auto-generates the custom voice.
+  // For queue playback: always honour the currently selected voice, including custom.
   const getQueueAudioUri = useCallback(async (meditationId: string): Promise<string | null> => {
-    const vt = selectedVoiceTypeRef.current;
-    const cv = customVoiceRef.current;
-
-    if (vt === "custom" && cv) {
-      const customKey = audioCacheKey(meditationId, "custom", cv.voiceId);
-
-      // Check memory cache
-      if (_memCache[customKey]) return _memCache[customKey];
-
-      // Check persistent storage
-      if (Platform.OS !== "web") {
-        const cached = await nativeReadCached(customKey);
-        if (cached) {
-          _memCache[customKey] = cached;
-          setAudioCache((prev) => ({ ...prev, [customKey]: cached }));
-          return cached;
-        }
-      } else {
-        try {
-          const stored = localStorage.getItem(WEB_AUDIO_PREFIX + customKey);
-          if (stored) {
-            _memCache[customKey] = stored;
-            setAudioCache((prev) => ({ ...prev, [customKey]: stored }));
-            return stored;
-          }
-        } catch {}
-      }
-
-      // Custom not cached — fall back to default female voice
-      const fallbackKey = audioCacheKey(meditationId, "female");
-      if (_memCache[fallbackKey]) return _memCache[fallbackKey];
-
-      // Generate default voice on demand
-      try {
-        const response = await fetch(`${BASE_URL}/api/meditations/generate`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ meditationId, voiceType: "female" }),
-        });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const arrayBuffer = await response.arrayBuffer();
-        const uint8Array = new Uint8Array(arrayBuffer);
-        let binary = "";
-        for (let i = 0; i < uint8Array.length; i++) binary += String.fromCharCode(uint8Array[i]);
-        const base64 = btoa(binary);
-        let uri: string;
-        if (Platform.OS !== "web") {
-          uri = await nativeSaveAudio(fallbackKey, base64);
-        } else {
-          uri = `data:audio/mpeg;base64,${base64}`;
-          try { localStorage.setItem(WEB_AUDIO_PREFIX + fallbackKey, uri); } catch {}
-        }
-        _memCache[fallbackKey] = uri;
-        setAudioCache((prev) => ({ ...prev, [fallbackKey]: uri }));
-        return uri;
-      } catch (err) {
-        console.error("getQueueAudioUri fallback error", err);
-        return null;
-      }
-    }
-
-    // female or male: use generateAudio as normal
     return generateAudio(meditationId);
   }, [generateAudio]);
 
