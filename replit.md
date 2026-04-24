@@ -48,6 +48,9 @@ Expo mobile app for Bible-based audio meditations.
 - Bearer-token auth (scrypt-hashed passwords, sessions table)
 - AsyncStorage key `romans_auth_token`
 - Required only to record/generate a custom voice
+- **Special-case emails (`artifacts/api-server/src/lib/access.ts`):**
+  - Owner allowlist (`niparrotta@gmail.com`) — bypasses the one-meditation-per-user lock everywhere it's enforced (clone-voice, generate, `wrong_meditation` check) and reads `freeGenerationUsed: false` in `/auth/me`
+  - Test account (`tester@romans122.app`) — every successful sign-in resets the user back to a brand-new state: nulls `customVoiceId` / `customVoiceName` / `chosenMeditationId` / `meditationGeneratedAt`, deletes per-user cached audio under `.audio_cache/custom_<userId>_*.mp3`, best-effort deletes the cloned ElevenLabs voice, and clears prior session tokens. Auto-creates the account on first sign-in. Logged with `[test-account-reset]` lines.
 
 **Audio architecture (3 layers):**
 1. **Bundled defaults** — `services/bundledAudio.ts` resolves `Asset.fromModule(require(...))` for all 8 default-voice MP3s and pre-warms them on app launch

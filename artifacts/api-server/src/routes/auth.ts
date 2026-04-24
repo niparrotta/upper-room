@@ -4,13 +4,36 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { generateToken, hashPassword, verifyPassword } from "../lib/auth";
 import { requireAuth } from "../middlewares/requireAuth";
+import {
+  isTestAccountEmail,
+  isUnlimitedEmail,
+  TEST_ACCOUNT_EMAIL,
+} from "../lib/access";
+import { deleteUserAudioCache } from "../lib/audioCache";
 
 const router = Router();
+
+const ELEVENLABS_API_KEY =
+  process.env.ELEVEN_API_KEY || process.env.ELEVENLABS_API_KEY || "";
+const ELEVENLABS_BASE = "https://api.elevenlabs.io";
 
 const credentialsSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
   password: z.string().min(6, "Password must be at least 6 characters"),
 });
+
+/**
+ * Mirror of `hasUsedFreeGeneration` in routes/meditations.ts so the public
+ * user payload can carry an authoritative server-computed lock flag. We
+ * include this separately from the raw markers so allowlisted "unlimited"
+ * accounts always read as not-locked even when they DO have a stored
+ * customVoiceId / chosenMeditationId / meditationGeneratedAt.
+ */
+function freeGenerationUsed(user: User): boolean {
+  if (isUnlimitedEmail(user.email)) return false;
+  if (user.meditationGeneratedAt) return true;
+  return Boolean(user.customVoiceId && user.chosenMeditationId);
+}
 
 function publicUser(user: User) {
   return {
@@ -20,6 +43,7 @@ function publicUser(user: User) {
     customVoiceName: user.customVoiceName,
     chosenMeditationId: user.chosenMeditationId,
     meditationGeneratedAt: user.meditationGeneratedAt,
+    freeGenerationUsed: freeGenerationUsed(user),
     createdAt: user.createdAt,
   };
 }
@@ -65,6 +89,79 @@ router.post("/signup", async (req, res) => {
   }
 });
 
+/**
+ * Reset the configured test account back to a brand-new-user state. Wipes
+ * voice + meditation markers in the DB, deletes server-side cached audio,
+ * best-effort deletes the previously cloned ElevenLabs voice, and clears
+ * any prior session tokens so the new sign-in starts from a clean slate.
+ *
+ * Always returns the freshly-loaded user row so the caller can issue a
+ * new session token tied to the reset state.
+ */
+async function resetTestAccount(
+  log: { info: (...args: unknown[]) => void; warn: (...args: unknown[]) => void },
+  user: User,
+): Promise<User> {
+  const previousVoiceId = user.customVoiceId;
+
+  // Best-effort: drop the prior cloned voice from ElevenLabs so test runs
+  // don't pile up. Failures here are logged but never block sign-in.
+  if (previousVoiceId && ELEVENLABS_API_KEY) {
+    try {
+      const r = await fetch(
+        `${ELEVENLABS_BASE}/v1/voices/${previousVoiceId}`,
+        {
+          method: "DELETE",
+          headers: { "xi-api-key": ELEVENLABS_API_KEY },
+        },
+      );
+      if (!r.ok) {
+        const body = await r.text().catch(() => "");
+        log.warn(
+          { status: r.status, body: body.slice(0, 200), voiceId: previousVoiceId },
+          "[test-account-reset] ElevenLabs voice delete returned non-OK",
+        );
+      }
+    } catch (err) {
+      log.warn(
+        { err, voiceId: previousVoiceId },
+        "[test-account-reset] ElevenLabs voice delete threw",
+      );
+    }
+  }
+
+  // Wipe per-user cached audio renders on disk.
+  const filesDeleted = deleteUserAudioCache(user.id);
+
+  // Invalidate any prior sessions so old tokens cannot survive the reset.
+  await db.delete(sessionsTable).where(eq(sessionsTable.userId, user.id));
+
+  // Reset all user-state markers — looks like a brand-new account.
+  const [reset] = await db
+    .update(usersTable)
+    .set({
+      customVoiceId: null,
+      customVoiceName: null,
+      chosenMeditationId: null,
+      meditationGeneratedAt: null,
+      updatedAt: new Date(),
+    })
+    .where(eq(usersTable.id, user.id))
+    .returning();
+
+  log.info(
+    {
+      userId: user.id,
+      email: user.email,
+      previousVoiceId,
+      audioFilesDeleted: filesDeleted,
+    },
+    "[test-account-reset] reset test account to brand-new state",
+  );
+
+  return reset;
+}
+
 router.post("/signin", async (req, res) => {
   const parsed = credentialsSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -76,13 +173,35 @@ router.post("/signin", async (req, res) => {
   }
 
   const { email, password } = parsed.data;
+  const isTestAccount = isTestAccountEmail(email);
 
   try {
-    const [user] = await db
+    const [existing] = await db
       .select()
       .from(usersTable)
       .where(eq(usersTable.email, email))
       .limit(1);
+
+    let user: User | undefined = existing;
+    let justAutoCreated = false;
+
+    if (isTestAccount && !user) {
+      // Auto-provision the test account on first sign-in. The supplied
+      // password is what locks future sign-ins; whoever knows it can keep
+      // re-resetting the account.
+      const passwordHash = await hashPassword(password);
+      const [created] = await db
+        .insert(usersTable)
+        .values({ email, passwordHash })
+        .returning();
+      user = created;
+      justAutoCreated = true;
+      req.log.info(
+        { userId: user.id, email: user.email },
+        "[test-account-reset] auto-created test account on first sign-in",
+      );
+    }
+
     if (!user) {
       res.status(401).json({
         error: "invalid_credentials",
@@ -90,13 +209,25 @@ router.post("/signin", async (req, res) => {
       });
       return;
     }
-    const ok = await verifyPassword(password, user.passwordHash);
-    if (!ok) {
-      res.status(401).json({
-        error: "invalid_credentials",
-        message: "Email or password is incorrect",
-      });
-      return;
+
+    // Verify the supplied password unless we just auto-created the user
+    // with that exact password (in which case verification is redundant).
+    if (!justAutoCreated) {
+      const ok = await verifyPassword(password, user.passwordHash);
+      if (!ok) {
+        res.status(401).json({
+          error: "invalid_credentials",
+          message: "Email or password is incorrect",
+        });
+        return;
+      }
+    }
+
+    // Reset the test account on every sign-in (including the very first
+    // one — that just no-ops the DB markers but clears any stale cache /
+    // lingering ElevenLabs voice state from a previous server lifecycle).
+    if (isTestAccount) {
+      user = await resetTestAccount(req.log, user);
     }
 
     const token = generateToken();
@@ -131,4 +262,5 @@ router.post("/signout", requireAuth, async (req, res) => {
   }
 });
 
+export { TEST_ACCOUNT_EMAIL };
 export default router;

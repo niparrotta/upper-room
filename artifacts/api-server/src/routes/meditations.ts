@@ -4,16 +4,8 @@ import * as path from "path";
 import { db, usersTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { requireAuth } from "../middlewares/requireAuth";
-
-// Server-side audio cache directory (persists within server process lifetime)
-const SERVER_AUDIO_CACHE_DIR = path.join(process.cwd(), ".audio_cache");
-try {
-  if (!fs.existsSync(SERVER_AUDIO_CACHE_DIR)) {
-    fs.mkdirSync(SERVER_AUDIO_CACHE_DIR, { recursive: true });
-  }
-} catch {
-  // best-effort
-}
+import { isUnlimitedEmail } from "../lib/access";
+import { SERVER_AUDIO_CACHE_DIR } from "../lib/audioCache";
 
 const router = Router();
 
@@ -71,11 +63,17 @@ const MEDITATION_IDS = new Set(MEDITATIONS.map((m) => m.id));
 // Free tier is one-and-done: a user has used their free generation if they
 // have an explicit marker, OR (back-compat for users created before the
 // marker existed) if they already have both a custom voice + chosen meditation.
+//
+// Allowlisted "unlimited" emails (e.g. the project owner) are NEVER considered
+// locked, regardless of their stored markers — they can clone voices and
+// generate audio as many times as they want.
 function hasUsedFreeGeneration(user: {
+  email: string;
   meditationGeneratedAt: Date | null;
   customVoiceId: string | null;
   chosenMeditationId: string | null;
 }): boolean {
+  if (isUnlimitedEmail(user.email)) return false;
   if (user.meditationGeneratedAt) return true;
   return Boolean(user.customVoiceId && user.chosenMeditationId);
 }
@@ -155,8 +153,13 @@ router.post("/generate", requireAuth, async (req, res) => {
     return;
   }
 
-  // Enforce that we only generate for the user's chosen meditation (free flow = 1 meditation)
-  if (user.chosenMeditationId && user.chosenMeditationId !== meditation.id) {
+  // Enforce that we only generate for the user's chosen meditation (free flow = 1 meditation).
+  // Unlimited owners are exempt — they can generate any meditation, any number of times.
+  if (
+    !isUnlimitedEmail(user.email) &&
+    user.chosenMeditationId &&
+    user.chosenMeditationId !== meditation.id
+  ) {
     res.status(403).json({
       error: "wrong_meditation",
       message: "Your free upgrade covers a different meditation.",

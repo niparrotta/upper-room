@@ -18,16 +18,27 @@ export interface PublicUser {
    * back-compat — `hasUsedFreeGeneration`).
    */
   meditationGeneratedAt: string | null;
+  /**
+   * Server-computed authoritative lock flag. Allowlisted "unlimited" emails
+   * (e.g. the project owner) always read as `false` here regardless of the
+   * raw markers. Newer servers always include it; we keep the legacy
+   * marker-based fallback below for older payloads.
+   */
+  freeGenerationUsed?: boolean;
   createdAt: string;
 }
 
 /**
- * Mirrors the server-side `hasUsedFreeGeneration` helper: a user has used
- * their one free generation when the marker is set OR (back-compat for
- * users that pre-date the marker) they already have voice + chosen meditation.
+ * Mirrors the server-side `hasUsedFreeGeneration` helper. Prefers the
+ * authoritative `freeGenerationUsed` flag when the server provides it
+ * (which also encodes the unlimited-email allowlist) and otherwise falls
+ * back to the legacy marker-based check.
  */
 export function hasUsedFreeGeneration(user: PublicUser | null): boolean {
   if (!user) return false;
+  if (typeof user.freeGenerationUsed === "boolean") {
+    return user.freeGenerationUsed;
+  }
   if (user.meditationGeneratedAt) return true;
   return Boolean(user.customVoiceId && user.chosenMeditationId);
 }
