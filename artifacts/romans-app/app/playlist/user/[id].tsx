@@ -18,8 +18,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AddToPlaylistSheet } from "@/components/AddToPlaylistSheet";
 import { MeditationActionsMenu } from "@/components/MeditationActionsMenu";
+import { MeditationRow } from "@/components/MeditationRow";
+import { MINI_PLAYER_HEIGHT, MiniPlayer } from "@/components/MiniPlayer";
 import {
-  CATEGORY_LABEL,
   MEDITATIONS,
   meditationIndexById,
   meditationIndicesByIds,
@@ -46,18 +47,11 @@ export default function UserPlaylistScreen() {
     reorderMeditationInPlaylist,
   } = usePlaylists();
   const {
-    isPlaying,
+    currentTrack,
     loopMode,
     currentQueue,
-    currentMeditationIndex,
-    isPaused,
-    playMeditation,
-    pause,
-    resume,
-    voiceForMeditation,
     playMeditationsByIds,
     loopMeditationsByIds,
-    stopPlayback,
   } = useMeditation();
 
   const playlist = useMemo(
@@ -74,8 +68,15 @@ export default function UserPlaylistScreen() {
     if (playlist) setName(playlist.name);
   }, [playlist?.id]);
 
-  const topPad = Platform.OS === "web" ? 67 + 16 : insets.top + 16;
-  const botPad = Platform.OS === "web" ? 34 + 80 : insets.bottom + 80;
+  // Pin the mini-player above the safe-area inset whenever something is
+  // playing. MiniPlayer returns null when nothing is loaded, so we also
+  // gate the bottom padding on `currentTrack` to keep the layout tight
+  // when there's nothing to show. Mirrors the mood playlist screen.
+  const hasActiveTrack = currentTrack !== null;
+  const bottomSafe = Platform.OS === "web" ? 16 : insets.bottom;
+  const topPad = Platform.OS === "web" ? 67 + 12 : insets.top + 12;
+  const botPad =
+    bottomSafe + 24 + (hasActiveTrack ? MINI_PLAYER_HEIGHT + 12 : 0);
 
   if (!playlist) {
     return (
@@ -131,12 +132,16 @@ export default function UserPlaylistScreen() {
     .filter((m): m is (typeof MEDITATIONS)[number] => Boolean(m));
 
   const playlistIndices = meditationIndicesByIds(playlist.meditationIds);
-  const isThisPlaying =
-    isPlaying &&
+  // Loop button still reflects whether THIS playlist is currently looping,
+  // so the active-state highlight reads correctly. Play button intentionally
+  // never flips its label — it always reads "Play Playlist", matching the
+  // emotional playlist screens.
+  const loopActive =
     playlistIndices.length > 0 &&
-    queuesMatch(currentQueue, playlistIndices);
-  const playActive = isThisPlaying && loopMode !== "queue";
-  const loopActive = isThisPlaying && loopMode === "queue";
+    queuesMatch(currentQueue, playlistIndices) &&
+    loopMode === "queue";
+
+  const isSingleItem = items.length === 1;
 
   const handleBack = () => {
     Haptics.selectionAsync();
@@ -146,20 +151,16 @@ export default function UserPlaylistScreen() {
 
   const handlePlay = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    if (playActive) {
-      stopPlayback();
-    } else {
-      playMeditationsByIds(playlist.meditationIds);
-    }
+    // Always (re-)start the playlist. The label never flips to "Pause" on
+    // this screen — pausing is done from the mini-player at the bottom.
+    playMeditationsByIds(playlist.meditationIds);
   };
 
   const handleLoop = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    if (loopActive) {
-      stopPlayback();
-    } else {
-      loopMeditationsByIds(playlist.meditationIds);
-    }
+    // Toggle loop on/off for this playlist. The label stays "Loop Playlist";
+    // only the visual active state changes.
+    loopMeditationsByIds(playlist.meditationIds);
   };
 
   const handleSaveName = async () => {
@@ -201,33 +202,17 @@ export default function UserPlaylistScreen() {
     else router.replace("/(tabs)");
   };
 
-  const handleRowPlay = (mid: string) => {
-    const myIndex = meditationIndexById(mid);
-    if (myIndex < 0) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    if (currentMeditationIndex === myIndex && isPlaying && !isPaused) {
-      pause();
-    } else if (currentMeditationIndex === myIndex && isPlaying && isPaused) {
-      resume();
-    } else {
-      playMeditation(myIndex);
-    }
-  };
-
   const handleMoveUp = async (idx: number) => {
     if (idx <= 0) return;
-    Haptics.selectionAsync();
     await reorderMeditationInPlaylist(playlist.id, idx, idx - 1);
   };
 
   const handleMoveDown = async (idx: number) => {
     if (idx >= playlist.meditationIds.length - 1) return;
-    Haptics.selectionAsync();
     await reorderMeditationInPlaylist(playlist.id, idx, idx + 1);
   };
 
   const handleRemove = async (mid: string) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     await removeMeditationFromPlaylist(playlist.id, mid);
   };
 
@@ -382,67 +367,72 @@ export default function UserPlaylistScreen() {
           </Text>
         </View>
 
-        <View style={styles.playRow}>
-          <Pressable
-            onPress={handlePlay}
-            disabled={items.length === 0}
-            style={({ pressed }) => [
-              styles.playBtn,
-              {
-                backgroundColor: colors.gold,
-                opacity: items.length === 0 ? 0.4 : pressed ? 0.85 : 1,
-              },
-            ]}
-          >
-            <Feather
-              name={playActive ? "pause" : "play"}
-              size={15}
-              color={colors.deepNavy}
-            />
-            <Text
-              style={[
-                styles.playBtnText,
-                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              {playActive ? "Pause" : "Play Playlist"}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            onPress={handleLoop}
-            disabled={items.length === 0}
-            style={({ pressed }) => [
-              styles.loopBtn,
-              {
-                backgroundColor: loopActive
-                  ? "rgba(212,175,55,0.20)"
-                  : "rgba(255,255,255,0.04)",
-                borderColor: loopActive
-                  ? "rgba(212,175,55,0.55)"
-                  : "rgba(212,175,55,0.30)",
-                opacity: items.length === 0 ? 0.4 : pressed ? 0.85 : 1,
-              },
-            ]}
-          >
-            <Feather
-              name="repeat"
-              size={15}
-              color={loopActive ? colors.gold : colors.creamMuted}
-            />
-            <Text
-              style={[
-                styles.loopBtnText,
+        {/* Single-item playlists drop the playlist framing — no Play/Loop
+            buttons, the lone meditation is presented as a standalone track.
+            Matches the emotional playlist screens. */}
+        {!isSingleItem && items.length > 0 && (
+          <View style={styles.playRow}>
+            <Pressable
+              onPress={handlePlay}
+              accessibilityRole="button"
+              accessibilityLabel={`Play ${playlist.name} playlist`}
+              style={({ pressed }) => [
+                styles.playBtn,
                 {
-                  color: loopActive ? colors.gold : colors.creamMuted,
-                  fontFamily: "Inter_600SemiBold",
+                  backgroundColor: colors.gold,
+                  opacity: pressed ? 0.85 : 1,
                 },
               ]}
             >
-              {loopActive ? "Looping" : "Loop Playlist"}
-            </Text>
-          </Pressable>
-        </View>
+              <Feather name="play" size={15} color={colors.deepNavy} />
+              <Text
+                style={[
+                  styles.playBtnText,
+                  { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                Play Playlist
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={handleLoop}
+              accessibilityRole="button"
+              accessibilityLabel={`${
+                loopActive ? "Stop looping" : "Loop"
+              } ${playlist.name} playlist`}
+              style={({ pressed }) => [
+                styles.loopBtn,
+                {
+                  backgroundColor: loopActive
+                    ? "rgba(212,175,55,0.20)"
+                    : "rgba(255,255,255,0.04)",
+                  borderColor: loopActive
+                    ? "rgba(212,175,55,0.55)"
+                    : "rgba(212,175,55,0.30)",
+                  opacity: pressed ? 0.85 : 1,
+                },
+              ]}
+            >
+              <Feather
+                name="repeat"
+                size={15}
+                color={loopActive ? colors.gold : colors.creamMuted}
+              />
+              <Text
+                style={[
+                  styles.loopBtnText,
+                  {
+                    color: loopActive ? colors.gold : colors.creamMuted,
+                    fontFamily: "Inter_600SemiBold",
+                  },
+                ]}
+              >
+                Loop Playlist
+              </Text>
+            </Pressable>
+          </View>
+        )}
 
         {items.length === 0 ? (
           <View
@@ -496,172 +486,33 @@ export default function UserPlaylistScreen() {
           </View>
         ) : (
           <View style={styles.list}>
-            {items.map((meditation, idx) => {
-              const myIndex = meditationIndexById(meditation.id);
-              const isActive =
-                myIndex >= 0 &&
-                currentMeditationIndex === myIndex &&
-                isPlaying;
-              const showingPaused = isActive && isPaused;
-              const voice = voiceForMeditation(meditation.id);
-
-              return (
-                <View
-                  key={meditation.id}
-                  style={[
-                    styles.row,
-                    {
-                      backgroundColor: isActive
-                        ? "rgba(212,175,55,0.10)"
-                        : colors.card,
-                      borderColor: isActive
-                        ? "rgba(212,175,55,0.45)"
-                        : "rgba(255,255,255,0.10)",
-                    },
-                  ]}
-                >
-                  <View style={styles.reorderCol}>
-                    <Pressable
-                      onPress={() => handleMoveUp(idx)}
-                      disabled={idx === 0}
-                      hitSlop={4}
-                      style={({ pressed }) => [
-                        styles.reorderBtn,
-                        {
-                          opacity: idx === 0 ? 0.25 : pressed ? 0.5 : 1,
-                        },
-                      ]}
-                    >
-                      <Feather
-                        name="chevron-up"
-                        size={16}
-                        color={colors.creamMuted}
-                      />
-                    </Pressable>
-                    <Pressable
-                      onPress={() => handleMoveDown(idx)}
-                      disabled={idx === items.length - 1}
-                      hitSlop={4}
-                      style={({ pressed }) => [
-                        styles.reorderBtn,
-                        {
-                          opacity:
-                            idx === items.length - 1 ? 0.25 : pressed ? 0.5 : 1,
-                        },
-                      ]}
-                    >
-                      <Feather
-                        name="chevron-down"
-                        size={16}
-                        color={colors.creamMuted}
-                      />
-                    </Pressable>
-                  </View>
-
-                  <Pressable
-                    onPress={() => handleRowPlay(meditation.id)}
-                    hitSlop={6}
-                    style={({ pressed }) => [
-                      styles.rowPlayBtn,
-                      {
-                        backgroundColor: isActive
-                          ? colors.gold
-                          : "rgba(212,175,55,0.14)",
-                        borderColor: "rgba(212,175,55,0.45)",
-                        opacity: pressed ? 0.85 : 1,
-                      },
-                    ]}
-                  >
-                    <Feather
-                      name={isActive && !showingPaused ? "pause" : "play"}
-                      size={16}
-                      color={isActive ? colors.deepNavy : colors.gold}
-                    />
-                  </Pressable>
-
-                  <View style={styles.rowInfo}>
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.rowTitle,
-                        {
-                          color: colors.cream,
-                          fontFamily: "Inter_600SemiBold",
-                        },
-                      ]}
-                    >
-                      {meditation.title}
-                    </Text>
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.rowScripture,
-                        {
-                          color: colors.gold,
-                          fontFamily: "Inter_400Regular",
-                        },
-                      ]}
-                    >
-                      {meditation.scripture}
-                    </Text>
-                    <View style={styles.rowMetaRow}>
-                      <View
-                        style={[
-                          styles.moodBadge,
-                          { backgroundColor: "rgba(212,175,55,0.14)" },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.moodBadgeText,
-                            {
-                              color: colors.gold,
-                              fontFamily: "Inter_600SemiBold",
-                            },
-                          ]}
-                        >
-                          {CATEGORY_LABEL[meditation.category]}
-                        </Text>
-                      </View>
-                      {voice === "custom" && (
-                        <View style={styles.voiceTag}>
-                          <Feather name="mic" size={9} color={colors.gold} />
-                          <Text
-                            style={[
-                              styles.voiceTagText,
-                              {
-                                color: colors.gold,
-                                fontFamily: "Inter_500Medium",
-                              },
-                            ]}
-                          >
-                            Your voice
-                          </Text>
-                        </View>
-                      )}
-                    </View>
-                  </View>
-
-                  <Pressable
-                    onPress={() => handleRemove(meditation.id)}
-                    hitSlop={8}
-                    style={({ pressed }) => [
-                      styles.removeBtn,
-                      { opacity: pressed ? 0.5 : 1 },
-                    ]}
-                  >
-                    <Feather
-                      name="minus-circle"
-                      size={20}
-                      color={colors.creamMuted}
-                    />
-                  </Pressable>
-                </View>
-              );
-            })}
+            {items.map((meditation, idx) => (
+              <MeditationRow
+                key={meditation.id}
+                meditation={meditation}
+                onMore={(mid) => setMoreFor(mid)}
+                reorder={
+                  isSingleItem
+                    ? undefined
+                    : {
+                        isFirst: idx === 0,
+                        isLast: idx === items.length - 1,
+                        onMoveUp: () => void handleMoveUp(idx),
+                        onMoveDown: () => void handleMoveDown(idx),
+                      }
+                }
+                onRemove={(mid) => void handleRemove(mid)}
+              />
+            ))}
           </View>
         )}
       </ScrollView>
+
+      {/* Sticky mini-player. MiniPlayer renders null while nothing is
+          playing, so this is invisible until audio is loaded. The user
+          playlist screen lives outside the (tabs) layout, so we offset
+          from the safe-area inset rather than the tab bar height. */}
+      <MiniPlayer bottomOffset={bottomSafe + 8} />
 
       <AddToPlaylistSheet
         visible={addingFor !== null}
@@ -685,7 +536,7 @@ const styles = StyleSheet.create({
   headerRow: {
     flexDirection: "row",
     alignItems: "center",
-    marginBottom: 16,
+    marginBottom: 10,
   },
   backBtn: {
     width: 40,
@@ -707,18 +558,19 @@ const styles = StyleSheet.create({
   },
   deleteBtnText: { fontSize: 12 },
   heroCard: {
-    borderRadius: 22,
+    borderRadius: 18,
     borderWidth: 1,
-    paddingHorizontal: 20,
-    paddingVertical: 22,
-    marginBottom: 18,
-    gap: 6,
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    overflow: "hidden",
+    marginBottom: 12,
+    gap: 4,
   },
   eyebrow: {
     fontSize: 10,
     letterSpacing: 1.6,
     textTransform: "uppercase",
-    marginBottom: 4,
+    marginBottom: 2,
   },
   nameDisplay: {
     flexDirection: "row",
@@ -726,8 +578,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   heroTitle: {
-    fontSize: 26,
-    lineHeight: 32,
+    fontSize: 22,
+    lineHeight: 28,
     letterSpacing: -0.4,
     flex: 1,
   },
@@ -738,11 +590,11 @@ const styles = StyleSheet.create({
   },
   nameInput: {
     flex: 1,
-    fontSize: 22,
-    lineHeight: 28,
+    fontSize: 20,
+    lineHeight: 26,
     letterSpacing: -0.3,
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 6,
     borderWidth: 1,
     borderRadius: 10,
   },
@@ -756,21 +608,21 @@ const styles = StyleSheet.create({
   heroMeta: {
     fontSize: 12,
     letterSpacing: 0.3,
-    marginTop: 4,
+    marginTop: 2,
   },
   playRow: {
     flexDirection: "row",
     gap: 10,
-    marginBottom: 24,
+    marginBottom: 14,
   },
   playBtn: {
-    flex: 1.2,
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    paddingVertical: 14,
-    borderRadius: 14,
+    paddingVertical: 12,
+    borderRadius: 12,
   },
   playBtnText: { fontSize: 14, letterSpacing: 0.2 },
   loopBtn: {
@@ -779,8 +631,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    paddingVertical: 14,
-    borderRadius: 14,
+    paddingVertical: 12,
+    borderRadius: 12,
     borderWidth: 1,
   },
   loopBtnText: { fontSize: 13, letterSpacing: 0.2 },
@@ -817,67 +669,4 @@ const styles = StyleSheet.create({
   },
   backToLibText: { fontSize: 13, letterSpacing: 0.2 },
   list: { gap: 10 },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    borderRadius: 14,
-    borderWidth: 1,
-  },
-  reorderCol: {
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  reorderBtn: {
-    width: 24,
-    height: 22,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  rowPlayBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  rowInfo: { flex: 1, gap: 2 },
-  rowTitle: { fontSize: 14, lineHeight: 18, letterSpacing: -0.1 },
-  rowScripture: { fontSize: 11, lineHeight: 14, letterSpacing: 0.2 },
-  rowMetaRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginTop: 4,
-    flexWrap: "wrap",
-  },
-  moodBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-  },
-  moodBadgeText: {
-    fontSize: 9,
-    letterSpacing: 1,
-    textTransform: "uppercase",
-  },
-  voiceTag: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 3,
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    borderRadius: 999,
-    backgroundColor: "rgba(212,175,55,0.10)",
-  },
-  voiceTagText: { fontSize: 9, letterSpacing: 0.5 },
-  removeBtn: {
-    width: 28,
-    height: 28,
-    alignItems: "center",
-    justifyContent: "center",
-  },
 });

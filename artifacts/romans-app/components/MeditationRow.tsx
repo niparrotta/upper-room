@@ -10,6 +10,13 @@ import {
 } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
 
+type ReorderProps = {
+  isFirst: boolean;
+  isLast: boolean;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
+};
+
 type Props = {
   meditation: Meditation;
   /** Show the mood category badge inline (default: true). */
@@ -18,6 +25,17 @@ type Props = {
   onAddToPlaylist?: (meditationId: string) => void;
   /** Open the More menu for this meditation. */
   onMore?: (meditationId: string) => void;
+  /**
+   * When provided, render up/down reorder controls on the right edge of
+   * the row. Used inside user-built playlists to let people resequence
+   * their meditations.
+   */
+  reorder?: ReorderProps;
+  /**
+   * When provided, render a remove (minus) affordance on the right edge
+   * of the row. Used inside user-built playlists.
+   */
+  onRemove?: (meditationId: string) => void;
 };
 
 /**
@@ -33,6 +51,8 @@ export function MeditationRow({
   showMoodBadge = true,
   onAddToPlaylist,
   onMore,
+  reorder,
+  onRemove,
 }: Props) {
   const colors = useColors();
   const {
@@ -74,6 +94,24 @@ export function MeditationRow({
     if (!onMore) return;
     Haptics.selectionAsync();
     onMore(meditation.id);
+  };
+
+  const handleRemove = () => {
+    if (!onRemove) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    onRemove(meditation.id);
+  };
+
+  const handleMoveUp = () => {
+    if (!reorder || reorder.isFirst) return;
+    Haptics.selectionAsync();
+    reorder.onMoveUp();
+  };
+
+  const handleMoveDown = () => {
+    if (!reorder || reorder.isLast) return;
+    Haptics.selectionAsync();
+    reorder.onMoveDown();
   };
 
   return (
@@ -208,6 +246,66 @@ export function MeditationRow({
             </Text>
           </Pressable>
         )}
+        {reorder && (
+          <View style={styles.reorderCol}>
+            <Pressable
+              onPress={handleMoveUp}
+              disabled={reorder.isFirst}
+              hitSlop={4}
+              accessibilityRole="button"
+              accessibilityLabel={`Move ${meditation.title} up`}
+              style={({ pressed }) => [
+                styles.reorderBtn,
+                {
+                  opacity: reorder.isFirst ? 0.25 : pressed ? 0.5 : 1,
+                },
+              ]}
+            >
+              <Feather
+                name="chevron-up"
+                size={16}
+                color={colors.creamMuted}
+              />
+            </Pressable>
+            <Pressable
+              onPress={handleMoveDown}
+              disabled={reorder.isLast}
+              hitSlop={4}
+              accessibilityRole="button"
+              accessibilityLabel={`Move ${meditation.title} down`}
+              style={({ pressed }) => [
+                styles.reorderBtn,
+                {
+                  opacity: reorder.isLast ? 0.25 : pressed ? 0.5 : 1,
+                },
+              ]}
+            >
+              <Feather
+                name="chevron-down"
+                size={16}
+                color={colors.creamMuted}
+              />
+            </Pressable>
+          </View>
+        )}
+        {onRemove && (
+          <Pressable
+            onPress={handleRemove}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={`Remove ${meditation.title} from playlist`}
+            style={({ pressed }) => [
+              styles.iconBtn,
+              { opacity: pressed ? 0.5 : 1 },
+            ]}
+          >
+            <Feather
+              name="minus-circle"
+              size={20}
+              color={colors.creamMuted}
+            />
+          </Pressable>
+        )}
         {onMore && (
           <Pressable
             onPress={handleMore}
@@ -304,6 +402,16 @@ const styles = StyleSheet.create({
   iconBtn: {
     width: 28,
     height: 28,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  reorderCol: {
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  reorderBtn: {
+    width: 24,
+    height: 22,
     alignItems: "center",
     justifyContent: "center",
   },
