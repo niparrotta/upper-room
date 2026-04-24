@@ -12,3 +12,9 @@ id = "RbTXWtLpKlNglOJVfniDF"
 uri = "file://artifacts/romans-app/assets/images/meditation_bg.png"
 type = "image"
 title = "meditation_background"
+
+[[generated]]
+id = "vmBvx-HMGmuOvo8rT_v_f"
+uri = "file://attached_assets/generated_images/philippians.png"
+type = "image"
+title = "philippians artwork"
