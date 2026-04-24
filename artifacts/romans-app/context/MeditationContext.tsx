@@ -63,8 +63,10 @@ const MeditationContext = createContext<MeditationContextType | null>(null);
 
 const BASE_URL = `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
 const STORAGE_KEY_VOICE = "romans_custom_voice";
-// Web: store base64 data URIs in localStorage keyed by cacheKey
 const WEB_AUDIO_PREFIX = "romans_audio_";
+
+// Module-level cache — survives re-renders and state changes, never resets
+const _memCache: Record<string, string> = {};
 
 // Build a stable cache key from voice selection
 function audioCacheKey(meditationId: string, voiceType: VoiceType, customVoiceId?: string) {
@@ -149,7 +151,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     // Don't clear cache — we keep all generated audio across voice types
   }, []);
 
-  // Return playable URI for a meditation, from disk/localStorage cache or generate fresh
+  // Return playable URI — checks module-level cache first (never stale), then disk, then API
   const generateAudio = useCallback(async (meditationId: string): Promise<string | null> => {
     const vt = selectedVoiceTypeRef.current;
     const cv = customVoiceRef.current;
@@ -157,25 +159,29 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     const voiceType = vt === "custom" ? "female" : vt;
     const cacheKey = audioCacheKey(meditationId, vt, cv?.voiceId);
 
-    // 1. Already in memory
-    if (audioCache[cacheKey]) return audioCache[cacheKey];
+    // 1. Module-level memory cache — always fresh, never stale
+    if (_memCache[cacheKey]) return _memCache[cacheKey];
 
-    // 2. Check persistent storage
+    // 2. Persistent storage (device filesystem on native, localStorage on web)
     if (Platform.OS !== "web") {
       const cached = await nativeReadCached(cacheKey);
       if (cached) {
+        _memCache[cacheKey] = cached;
         setAudioCache((prev) => ({ ...prev, [cacheKey]: cached }));
         return cached;
       }
     } else {
-      const stored = localStorage.getItem(WEB_AUDIO_PREFIX + cacheKey);
-      if (stored) {
-        setAudioCache((prev) => ({ ...prev, [cacheKey]: stored }));
-        return stored;
-      }
+      try {
+        const stored = localStorage.getItem(WEB_AUDIO_PREFIX + cacheKey);
+        if (stored) {
+          _memCache[cacheKey] = stored;
+          setAudioCache((prev) => ({ ...prev, [cacheKey]: stored }));
+          return stored;
+        }
+      } catch {}
     }
 
-    // 3. Generate via API
+    // 3. Generate via API (only runs once per voice+meditation combo, ever)
     try {
       const response = await fetch(`${BASE_URL}/api/meditations/generate`, {
         method: "POST",
@@ -191,22 +197,22 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       for (let i = 0; i < uint8Array.length; i++) binary += String.fromCharCode(uint8Array[i]);
       const base64 = btoa(binary);
 
+      let uri: string;
       if (Platform.OS !== "web") {
-        // Save to device filesystem — returns a file:// URI
-        const filePath = await nativeSaveAudio(cacheKey, base64);
-        setAudioCache((prev) => ({ ...prev, [cacheKey]: filePath }));
-        return filePath;
+        uri = await nativeSaveAudio(cacheKey, base64);
       } else {
-        const dataUri = `data:audio/mpeg;base64,${base64}`;
-        try { localStorage.setItem(WEB_AUDIO_PREFIX + cacheKey, dataUri); } catch {}
-        setAudioCache((prev) => ({ ...prev, [cacheKey]: dataUri }));
-        return dataUri;
+        uri = `data:audio/mpeg;base64,${base64}`;
+        try { localStorage.setItem(WEB_AUDIO_PREFIX + cacheKey, uri); } catch {}
       }
+
+      _memCache[cacheKey] = uri;
+      setAudioCache((prev) => ({ ...prev, [cacheKey]: uri }));
+      return uri;
     } catch (err) {
       console.error("generateAudio error", err);
       return null;
     }
-  }, [audioCache]);
+  }, []);
 
   const playAudioUrl = useCallback((url: string): Promise<void> => {
     return new Promise((resolve, reject) => {
@@ -270,7 +276,8 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     const cv = customVoiceRef.current;
     const cacheKey = audioCacheKey(meditation.id, vt, cv?.voiceId);
 
-    let audioUrl = audioCache[cacheKey];
+    // Use module-level cache — never stale
+    let audioUrl = _memCache[cacheKey];
     if (!audioUrl) {
       setGenerationProgress(`Preparing "${meditation.title}"...`);
       setIsGenerating(true);
@@ -299,7 +306,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       setCurrentMeditationIndex(-1);
       currentIndexRef.current = -1;
     }
-  }, [audioCache, generateAudio, playAudioUrl]);
+  }, [generateAudio, playAudioUrl]);
 
   const playAll = useCallback(async () => {
     if (isPlaying) {
@@ -310,7 +317,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     stoppedRef.current = false;
     setIsPlaying(true);
 
-    // Pre-generate any missing audio (already-cached ones are instant)
+    // Pre-generate any missing audio — uses module-level cache, never stale
     setIsGenerating(true);
     for (let i = 0; i < MEDITATIONS.length; i++) {
       if (stoppedRef.current) break;
@@ -318,7 +325,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       const vt = selectedVoiceTypeRef.current;
       const cv = customVoiceRef.current;
       const key = audioCacheKey(m.id, vt, cv?.voiceId);
-      if (!audioCache[key]) {
+      if (!_memCache[key]) {
         setGenerationProgress(`Generating ${i + 1} of ${MEDITATIONS.length}...`);
         await generateAudio(m.id);
       }
@@ -328,7 +335,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
 
     if (stoppedRef.current) return;
     playMeditation(0);
-  }, [isPlaying, stopPlayback, audioCache, generateAudio, playMeditation]);
+  }, [isPlaying, stopPlayback, generateAudio, playMeditation]);
 
   return (
     <MeditationContext.Provider
