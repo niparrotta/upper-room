@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { Platform } from "react-native";
+import { Animated, Platform, StyleSheet, Text, View } from "react-native";
 
 export type MeditationCategory = "Peace" | "Anxiety" | "Grief" | "Confidence";
 
@@ -84,6 +84,7 @@ interface MeditationContextType {
 
   audioCache: Record<string, string>;
   generateAudio: (meditationId: string) => Promise<string | null>;
+  playbackError: string;
 }
 
 const MeditationContext = createContext<MeditationContextType | null>(null);
@@ -215,6 +216,21 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   const [audioCache, setAudioCache] = useState<Record<string, string>>({});
   const [currentQueue, setCurrentQueue] = useState<number[]>([]);
   const [isLoopingQueue, setIsLoopingQueue] = useState(false);
+  const [playbackError, setPlaybackError] = useState("");
+
+  const errorClearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastOpacity = useRef(new Animated.Value(0)).current;
+
+  const showPlaybackError = useCallback((msg: string) => {
+    if (errorClearTimer.current) clearTimeout(errorClearTimer.current);
+    setPlaybackError(msg);
+    Animated.sequence([
+      Animated.timing(toastOpacity, { toValue: 1, duration: 200, useNativeDriver: true }),
+      Animated.delay(3800),
+      Animated.timing(toastOpacity, { toValue: 0, duration: 300, useNativeDriver: true }),
+    ]).start();
+    errorClearTimer.current = setTimeout(() => setPlaybackError(""), 4300);
+  }, [toastOpacity]);
 
   const audioRef = useRef<any>(null);
   const stoppedRef = useRef(false);
@@ -229,6 +245,13 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   useEffect(() => { loopingRef.current = isLooping; }, [isLooping]);
   useEffect(() => { selectedVoiceTypeRef.current = selectedVoiceType; }, [selectedVoiceType]);
   useEffect(() => { customVoiceRef.current = customVoice; }, [customVoice]);
+
+  // Clear error dismiss timer on unmount to prevent stale callbacks
+  useEffect(() => {
+    return () => {
+      if (errorClearTimer.current) clearTimeout(errorClearTimer.current);
+    };
+  }, []);
 
   // Purge stale / old-version audio cache on first mount
   useEffect(() => {
@@ -294,7 +317,14 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         body: JSON.stringify({ meditationId, voiceId, voiceType }),
       });
 
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (!response.ok) {
+        let errBody = "";
+        try { errBody = await response.text(); } catch {}
+        console.error(
+          `[generateAudio] meditationId="${meditationId}" HTTP ${response.status} — ${errBody.slice(0, 300)}`
+        );
+        throw new Error(`HTTP ${response.status}: ${errBody.slice(0, 100)}`);
+      }
 
       const arrayBuffer = await response.arrayBuffer();
       const uint8Array = new Uint8Array(arrayBuffer);
@@ -314,7 +344,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       setAudioCache((prev) => ({ ...prev, [cacheKey]: uri }));
       return uri;
     } catch (err) {
-      console.error("generateAudio error", err);
+      console.error(`[generateAudio] meditationId="${meditationId}" failed:`, err);
       return null;
     }
   }, []);
@@ -374,8 +404,10 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     }
   }, []);
 
-  // Internal: run through the queue starting at queuePos
-  const runQueueFrom = useCallback(async (queuePos: number) => {
+  // Internal: run through the queue starting at queuePos.
+  // consecutiveFailures tracks how many items in a row have failed to generate;
+  // if it reaches queue.length the entire queue has failed and playback stops.
+  const runQueueFrom = useCallback(async (queuePos: number, consecutiveFailures = 0) => {
     const queue = queueRef.current;
     if (queuePos < 0 || queuePos >= queue.length || stoppedRef.current) return;
 
@@ -388,14 +420,20 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     currentIndexRef.current = meditationIndex;
     setIsPlaying(true);
 
+    // Attempt 1: cache hit or fresh generation
     let audioUrl = await getQueueAudioUri(meditation.id);
 
     if (stoppedRef.current) return;
 
     if (!audioUrl) {
+      // Attempt 2: wait 2s then retry once (transient network/rate-limit recovery)
       setGenerationProgress(`Preparing "${meditation.title}"...`);
       setIsGenerating(true);
-      audioUrl = await generateAudio(meditation.id);
+      await new Promise<void>((resolve) => setTimeout(resolve, 2000));
+      if (!stoppedRef.current) {
+        setGenerationProgress(`Retrying "${meditation.title}"...`);
+        audioUrl = await generateAudio(meditation.id);
+      }
       setIsGenerating(false);
       setGenerationProgress("");
     }
@@ -405,10 +443,27 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     const nextPos = queuePos + 1;
 
     if (!audioUrl) {
+      const newConsecutive = consecutiveFailures + 1;
+
+      if (newConsecutive >= queue.length) {
+        showPlaybackError(
+          "Audio generation failed for all meditations. Check your connection and try again."
+        );
+        setIsPlaying(false);
+        setCurrentMeditationIndex(-1);
+        currentIndexRef.current = -1;
+        queuePosRef.current = -1;
+        return;
+      }
+
+      showPlaybackError(
+        `Could not generate audio for "${meditation.title}". Check your connection.`
+      );
+
       if (nextPos < queue.length) {
-        runQueueFrom(nextPos);
+        runQueueFrom(nextPos, newConsecutive);
       } else if (isLoopingQueueRef.current) {
-        runQueueFrom(0);
+        runQueueFrom(0, newConsecutive);
       } else {
         setIsPlaying(false);
         setCurrentMeditationIndex(-1);
@@ -427,16 +482,16 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     if (stoppedRef.current) return;
 
     if (nextPos < queue.length) {
-      runQueueFrom(nextPos);
+      runQueueFrom(nextPos, 0);
     } else if (isLoopingQueueRef.current) {
-      runQueueFrom(0);
+      runQueueFrom(0, 0);
     } else {
       setIsPlaying(false);
       setCurrentMeditationIndex(-1);
       currentIndexRef.current = -1;
       queuePosRef.current = -1;
     }
-  }, [getQueueAudioUri, generateAudio, playAudioUrl]);
+  }, [getQueueAudioUri, generateAudio, playAudioUrl, showPlaybackError]);
 
   const startQueue = useCallback(async (indices: number[], loop: boolean) => {
     stopPlayback();
@@ -547,12 +602,47 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         loopCategory,
         audioCache,
         generateAudio,
+        playbackError,
       }}
     >
-      {children}
+      <View style={styles.flex}>
+        {children}
+        {playbackError ? (
+          <Animated.View style={[styles.toast, { opacity: toastOpacity }]}>
+            <Text style={styles.toastText}>{playbackError}</Text>
+          </Animated.View>
+        ) : null}
+      </View>
     </MeditationContext.Provider>
   );
 }
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  toast: {
+    position: "absolute",
+    bottom: 110,
+    left: 16,
+    right: 16,
+    backgroundColor: "rgba(30, 20, 10, 0.92)",
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderWidth: 1,
+    borderColor: "rgba(220, 80, 60, 0.6)",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 8,
+  },
+  toastText: {
+    color: "#fff",
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: "center",
+  },
+});
 
 export function useMeditation() {
   const ctx = useContext(MeditationContext);
