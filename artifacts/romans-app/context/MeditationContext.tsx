@@ -326,27 +326,31 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         setGenerationProgress(`Retrying "${meditation.title}"… (attempt ${attempt})`);
       };
 
-      const { uri, source } = await getPlayableAudioForMeditation(
-        meditationId,
-        vt,
-        meditation.textVersion,
-        cv?.voiceId,
-        BASE_URL,
-        meditation.defaultAudioUrl,
-        handleRetry
-      );
+      try {
+        const { uri, source } = await getPlayableAudioForMeditation(
+          meditationId,
+          vt,
+          meditation.textVersion,
+          cv?.voiceId,
+          BASE_URL,
+          meditation.defaultAudioUrl,
+          handleRetry
+        );
 
-      if (uri) {
-        const cacheKey = audioCacheKey(meditationId, vt, meditation.textVersion, cv?.voiceId);
-        setAudioCache((prev) => ({ ...prev, [cacheKey]: uri }));
-        // Clear stale indicator if this meditation just regenerated
-        setStaleAudioIds((prev) => prev.filter((id) => id !== meditationId));
-        if (source === "generated") {
-          console.log(`[AudioGen] Audio generated and cached: "${meditationId}"`);
+        if (uri) {
+          const cacheKey = audioCacheKey(meditationId, vt, meditation.textVersion, cv?.voiceId);
+          setAudioCache((prev) => ({ ...prev, [cacheKey]: uri }));
+          setStaleAudioIds((prev) => prev.filter((id) => id !== meditationId));
+          if (source === "generated") {
+            console.log(`[AudioGen] Audio generated and cached: "${meditationId}"`);
+          }
         }
-      }
 
-      return uri;
+        return uri;
+      } catch (err) {
+        console.error(`[AudioGen] generateAudio crashed for "${meditationId}":`, err);
+        return null;
+      }
     },
     [setGenerationProgress]
   );

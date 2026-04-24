@@ -79,14 +79,20 @@ export async function saveGeneratedAudio(
   for (let i = 0; i < uint8Array.length; i++)
     binary += String.fromCharCode(uint8Array[i]);
   const base64 = btoa(binary);
+  const dataUri = `data:audio/mpeg;base64,${base64}`;
 
-  let uri: string;
+  let uri = dataUri;
+
   if (Platform.OS !== "web") {
-    uri = await _nativeSaveAudio(cacheKey, base64);
-  } else {
-    uri = `data:audio/mpeg;base64,${base64}`;
     try {
-      localStorage.setItem(WEB_AUDIO_PREFIX + cacheKey, uri);
+      uri = await _nativeSaveAudio(cacheKey, base64);
+    } catch (err) {
+      console.warn(`[AudioGen] Failed to save audio to disk, using in-memory URI: ${err}`);
+      uri = dataUri;
+    }
+  } else {
+    try {
+      localStorage.setItem(WEB_AUDIO_PREFIX + cacheKey, dataUri);
     } catch {}
   }
 
@@ -365,7 +371,7 @@ export async function purgeStaleAudioCache(
     } catch {}
   } else {
     try {
-      const FS = await import("expo-file-system/legacy");
+      const FS = await import("expo-file-system");
       const dir = (FS.documentDirectory ?? "") + "romans_audio/";
       const info = await FS.getInfoAsync(dir);
       if (!info.exists) return staleIds;
@@ -393,7 +399,7 @@ export async function purgeStaleAudioCache(
 // ─── Native filesystem helpers ─────────────────────────────────────────────
 
 async function _nativeAudioPath(cacheKey: string): Promise<string> {
-  const FS = await import("expo-file-system/legacy");
+  const FS = await import("expo-file-system");
   const dir = (FS.documentDirectory ?? "") + "romans_audio/";
   const info = await FS.getInfoAsync(dir);
   if (!info.exists) {
@@ -404,7 +410,7 @@ async function _nativeAudioPath(cacheKey: string): Promise<string> {
 
 async function _nativeReadCached(cacheKey: string): Promise<string | null> {
   try {
-    const FS = await import("expo-file-system/legacy");
+    const FS = await import("expo-file-system");
     const path = await _nativeAudioPath(cacheKey);
     const info = await FS.getInfoAsync(path);
     return info.exists ? path : null;
@@ -414,8 +420,8 @@ async function _nativeReadCached(cacheKey: string): Promise<string | null> {
 }
 
 async function _nativeSaveAudio(cacheKey: string, base64: string): Promise<string> {
-  const FS = await import("expo-file-system/legacy");
+  const FS = await import("expo-file-system");
   const path = await _nativeAudioPath(cacheKey);
-  await FS.writeAsStringAsync(path, base64, { encoding: "base64" });
+  await FS.writeAsStringAsync(path, base64, { encoding: FS.EncodingType.Base64 });
   return path;
 }
