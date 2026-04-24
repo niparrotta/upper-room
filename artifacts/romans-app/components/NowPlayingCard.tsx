@@ -2,7 +2,7 @@ import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import React, { useMemo } from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useMeditation } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
@@ -176,27 +176,8 @@ export function NowPlayingCard() {
         </Text>
       </View>
 
-      {/* Artwork + text row. Renders meditation.artwork when set;
-          otherwise a clean empty square. */}
+      {/* Track text */}
       <View style={styles.trackRow}>
-        <View
-          style={[
-            styles.artwork,
-            {
-              backgroundColor: "rgba(255,255,255,0.04)",
-              borderColor: "rgba(212,175,55,0.22)",
-            },
-          ]}
-        >
-          {currentTrack.artwork ? (
-            <Image
-              source={currentTrack.artwork}
-              style={StyleSheet.absoluteFillObject}
-              resizeMode="cover"
-            />
-          ) : null}
-        </View>
-
         <View style={styles.trackText}>
           {/* Track title */}
           <Text
@@ -394,13 +375,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 14,
     marginBottom: 14,
-  },
-  artwork: {
-    width: 56,
-    height: 56,
-    borderRadius: 14,
-    borderWidth: 1,
-    overflow: "hidden",
   },
   trackText: {
     flex: 1,

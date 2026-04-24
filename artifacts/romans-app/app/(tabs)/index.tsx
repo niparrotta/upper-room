@@ -548,7 +548,6 @@ export default function LibraryScreen() {
                   const isActive =
                     currentMeditationIndex === index && isPlaying;
                   const voice = voiceForMeditation(meditation.id);
-                  const artwork = meditation.artwork;
 
                   return (
                     <Pressable
@@ -568,30 +567,6 @@ export default function LibraryScreen() {
                       ]}
                     >
                       <View style={styles.cardRow}>
-                        {/* Artwork slot. Renders meditation.artwork when
-                            set; otherwise a clean empty square. To add an
-                            image, set `artwork: require("@/assets/images/<file>")`
-                            on the meditation entry in MeditationContext. */}
-                        <View
-                          style={[
-                            styles.cardThumb,
-                            {
-                              backgroundColor: "rgba(255,255,255,0.04)",
-                              borderColor: isActive
-                                ? "rgba(212,175,55,0.35)"
-                                : "rgba(255,255,255,0.10)",
-                            },
-                          ]}
-                        >
-                          {artwork ? (
-                            <Image
-                              source={artwork}
-                              style={StyleSheet.absoluteFillObject}
-                              resizeMode="cover"
-                            />
-                          ) : null}
-                        </View>
-
                         {/* Title / scripture / preview */}
                         <View style={styles.cardInfo}>
                           <Text
@@ -864,15 +839,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 11,
-  },
-  cardThumb: {
-    width: 56,
-    height: 56,
-    borderRadius: 14,
-    borderWidth: 1,
-    overflow: "hidden",
-    alignItems: "center",
-    justifyContent: "center",
   },
   cardInfo: {
     flex: 1,
