@@ -25,7 +25,7 @@ export default function UpgradeGenerateScreen() {
   const router = useRouter();
   const { token, refresh, user } = useAuth();
   const { chosenMeditationId, recordingUri, reset } = useUpgrade();
-  const { generateCustomAudioForChosen } = useMeditation();
+  const { generateCustomAudioForChosen, playAll } = useMeditation();
 
   const meditation = MEDITATIONS.find((m) => m.id === chosenMeditationId);
 
@@ -81,9 +81,15 @@ export default function UpgradeGenerateScreen() {
     }
   };
 
-  const close = () => {
-    reset();
+  const handleDone = () => {
+    // Dismiss back to the Library tab first so the queue starts playing
+    // with the Library visible. playAll() reads chosen meditation id and
+    // custom voice id from the meditation context refs (which were just
+    // set by the generation step) so it must run before reset() clears
+    // the upgrade context state.
     router.dismissAll();
+    playAll();
+    reset();
   };
 
   return (
@@ -95,7 +101,7 @@ export default function UpgradeGenerateScreen() {
         </Text>
         <Text style={[styles.subtitle, { color: colors.creamMuted }]}>
           {stage === "done"
-            ? `“${meditation?.title}” will now play in your own voice — and will appear first when you press Loop All.`
+            ? `“${meditation?.title}” will play first in your own voice, followed by the rest of your library.`
             : "Hang tight while we send your recording to ElevenLabs and generate your meditation. This usually takes under a minute."}
         </Text>
 
@@ -144,14 +150,14 @@ export default function UpgradeGenerateScreen() {
 
         {stage === "done" ? (
           <Pressable
-            onPress={close}
+            onPress={handleDone}
             style={({ pressed }) => [
               styles.cta,
               { backgroundColor: colors.gold, opacity: pressed ? 0.85 : 1 },
             ]}
           >
             <Text style={[styles.ctaText, { color: colors.deepNavy }]}>
-              Back to library
+              Play in the library
             </Text>
           </Pressable>
         ) : stage === "error" ? (
