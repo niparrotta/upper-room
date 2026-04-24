@@ -2,10 +2,12 @@ import { Feather } from "@expo/vector-icons";
 import { Audio as ExpoAudio } from "expo-av";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Animated,
+  Easing,
   Platform,
   Pressable,
   ScrollView,
@@ -22,11 +24,55 @@ import { hasUsedFreeGeneration } from "@/services/api";
 
 const MIN_RECORDING_SECONDS = 30;
 
-// The cloned voice inherits the cadence of this sample, so the slower and
-// calmer the user reads it, the more meditative every generated meditation
-// will feel. Keep the script gentle and reflective for that reason.
-const VOICE_SAMPLE_SCRIPT =
-  "Hello. Take a slow breath, and read this gently — as if you were comforting yourself at the end of a long day. Picture a quiet morning, soft light through the window, a warm cup in your hand, and nothing at all you need to rush toward. Let each word land softly. Pause between sentences. Speak the way you would speak to someone you love who simply needs to feel safe. There is no hurry here. Your meditations will sound the way you sound right now, so let your voice be calm, steady, and unhurried.";
+// Task #111: the cloned voice inherits the cadence of this sample, so the
+// slower and calmer the user reads it, the more meditative every generated
+// meditation will feel. The script is broken into short phrases — each line
+// ends at a natural breath pause so the user instinctively slows down at
+// the breaks. A centered dot is rendered between segments as a soft visual
+// rest marker, and the on-screen pacing guide highlights one segment at a
+// time at the target meditative cadence.
+const SCRIPT_SEGMENTS = [
+  "Hello.",
+  "Take a slow breath, and read this gently —",
+  "as if you were comforting yourself",
+  "at the end of a long day.",
+  "Picture a quiet morning,",
+  "soft light through the window,",
+  "a warm cup in your hand,",
+  "and nothing at all you need to rush toward.",
+  "Let each word land softly. Pause between sentences.",
+  "Speak the way you would speak to someone you love,",
+  "who simply needs to feel safe.",
+  "There is no hurry here.",
+  "Your meditations will sound the way you sound right now,",
+  "so let your voice be calm, steady, and unhurried.",
+];
+
+function countWords(text: string): number {
+  return text.split(/\s+/).filter((w) => /[A-Za-z']/.test(w)).length;
+}
+
+const SEGMENT_WORD_COUNTS = SCRIPT_SEGMENTS.map(countWords);
+const TOTAL_SCRIPT_WORDS = SEGMENT_WORD_COUNTS.reduce((a, b) => a + b, 0);
+
+// Target meditative cadence — ~102 words per minute. Slow, calm, the kind
+// of pace a meditation app should sound like. The on-screen pacing guide
+// advances at this rate.
+const TARGET_WPS = 1.7;
+// Above this rate (~144 wpm) we surface a friendly "that came out a bit
+// fast" nudge after the recording so the user can re-record at a calmer
+// pace. We deliberately never block them from proceeding.
+const FAST_THRESHOLD_WPS = 2.4;
+
+// Pre-recording breathing countdown. Total ~5.3s — long enough to land
+// the user in a calm headspace, short enough not to feel tedious.
+const COUNTDOWN_STEPS: { label: string; ms: number }[] = [
+  { label: "Breathe in…", ms: 2200 },
+  { label: "Breathe out…", ms: 2200 },
+  { label: "Begin", ms: 900 },
+];
+
+type RecState = "idle" | "preparing" | "recording" | "recorded";
 
 export default function UpgradeRecordScreen() {
   const colors = useColors();
@@ -44,15 +90,18 @@ export default function UpgradeRecordScreen() {
   const defaultMimeForPlatform =
     Platform.OS === "web" ? "audio/webm" : "audio/mp4";
 
-  const [state, setState] = useState<"idle" | "recording" | "recorded">(
+  const [state, setState] = useState<RecState>(
     recordingUri ? "recorded" : "idle",
   );
   const [seconds, setSeconds] = useState(0);
+  const [countdownIndex, setCountdownIndex] = useState(0);
+  const [activeSegment, setActiveSegment] = useState(-1);
 
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const recordingRef = useRef<ExpoAudio.Recording | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  const pulseAnim = useRef(new Animated.Value(0)).current;
 
   const stopTimer = useCallback(() => {
     if (timerRef.current) {
@@ -84,7 +133,95 @@ export default function UpgradeRecordScreen() {
     }
   }, [user, router]);
 
-  const startRecording = async () => {
+  // Slow breathing pulse — drives the dot the user can read along with
+  // during the pre-recording countdown, and a subtle pulse inside the
+  // record button while capturing. Kept gentle and unobtrusive (no
+  // metronome ticks, no harsh colors).
+  useEffect(() => {
+    if (state !== "preparing" && state !== "recording") {
+      pulseAnim.setValue(0);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, {
+          toValue: 1,
+          duration: 2200,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseAnim, {
+          toValue: 0,
+          duration: 2200,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [state, pulseAnim]);
+
+  // Pre-recording countdown driver. Advances through the breathing
+  // prompts, and when the final "Begin" cue elapses kicks off the
+  // actual recording capture.
+  useEffect(() => {
+    if (state !== "preparing") return;
+    if (countdownIndex >= COUNTDOWN_STEPS.length) {
+      void beginRecordingCapture();
+      return;
+    }
+    const t = setTimeout(() => {
+      setCountdownIndex((i) => i + 1);
+    }, COUNTDOWN_STEPS[countdownIndex].ms);
+    return () => clearTimeout(t);
+    // beginRecordingCapture is stable enough for this effect; we don't
+    // want to re-trigger the countdown on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, countdownIndex]);
+
+  // Pacing guide — advances the highlighted segment at the target
+  // meditative cadence so the user has a "read at this speed" reference
+  // instead of racing through on their own.
+  useEffect(() => {
+    if (state !== "recording") {
+      setActiveSegment(-1);
+      return;
+    }
+    const segmentEndsMs: number[] = [];
+    let cumulative = 0;
+    for (const wc of SEGMENT_WORD_COUNTS) {
+      cumulative += (wc / TARGET_WPS) * 1000;
+      segmentEndsMs.push(cumulative);
+    }
+    const start = Date.now();
+    setActiveSegment(0);
+    const tick = setInterval(() => {
+      const elapsed = Date.now() - start;
+      let idx = 0;
+      for (let i = 0; i < segmentEndsMs.length; i++) {
+        if (elapsed >= segmentEndsMs[i]) idx = i + 1;
+      }
+      setActiveSegment(Math.min(idx, SCRIPT_SEGMENTS.length - 1));
+    }, 200);
+    return () => clearInterval(tick);
+  }, [state]);
+
+  const handleMicPress = async () => {
+    try {
+      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    } catch {}
+    setSeconds(0);
+    setCountdownIndex(0);
+    setState("preparing");
+  };
+
+  const cancelPreparing = () => {
+    setCountdownIndex(0);
+    setState("idle");
+  };
+
+  const beginRecordingCapture = async () => {
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
     } catch {}
@@ -122,6 +259,8 @@ export default function UpgradeRecordScreen() {
           "Microphone access",
           "Please allow microphone access to record your voice.",
         );
+        setState("idle");
+        setCountdownIndex(0);
       }
       return;
     }
@@ -133,6 +272,8 @@ export default function UpgradeRecordScreen() {
           "Microphone access",
           "Please allow microphone access to record your voice.",
         );
+        setState("idle");
+        setCountdownIndex(0);
         return;
       }
       await ExpoAudio.setAudioModeAsync({
@@ -147,6 +288,8 @@ export default function UpgradeRecordScreen() {
       startTimer();
     } catch {
       Alert.alert("Error", "Could not start recording.");
+      setState("idle");
+      setCountdownIndex(0);
     }
   };
 
@@ -183,6 +326,8 @@ export default function UpgradeRecordScreen() {
   const reset = () => {
     setRecordingUri(null);
     setSeconds(0);
+    setCountdownIndex(0);
+    setActiveSegment(-1);
     setState("idle");
   };
 
@@ -198,7 +343,36 @@ export default function UpgradeRecordScreen() {
     router.push("/upgrade/generate");
   };
 
+  // Estimated words-per-second over the recording. Used to surface a
+  // friendly "that came out a bit fast" nudge after the user stops.
+  // We assume the user reads the full script; if they stopped early
+  // this will over-estimate the rate, which is the safe direction —
+  // a too-short recording also sounds rushed in the cloned voice.
+  const wordsPerSecond = useMemo(() => {
+    if (state !== "recorded" || seconds <= 0) return null;
+    return TOTAL_SCRIPT_WORDS / seconds;
+  }, [state, seconds]);
+
+  const isFast =
+    wordsPerSecond !== null && wordsPerSecond > FAST_THRESHOLD_WPS;
+
   if (!chosenMeditationId) return null;
+
+  const dotScale = pulseAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.85, 1.2],
+  });
+  const dotOpacity = pulseAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.45, 1],
+  });
+  const recordPulseOpacity = pulseAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.12, 0.32],
+  });
+
+  const currentCountdown =
+    COUNTDOWN_STEPS[Math.min(countdownIndex, COUNTDOWN_STEPS.length - 1)];
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
@@ -218,10 +392,12 @@ export default function UpgradeRecordScreen() {
         <Text style={[styles.title, { color: colors.cream }]}>
           Record your voice
         </Text>
+        <Text style={[styles.subtitle, { color: colors.cream }]}>
+          Your meditation voice will sound exactly as fast as you read this.
+        </Text>
         <Text style={[styles.subtitle, { color: colors.creamMuted }]}>
-          Read the short script below slowly and calmly, as if you were
-          comforting yourself. Your meditations will inherit this exact pace,
-          so unhurried is best. Aim for at least 30 seconds.
+          Read each line slowly, breathe at every pause, and let your voice
+          settle. Aim for at least 30 seconds.
         </Text>
 
         {/*
@@ -229,8 +405,7 @@ export default function UpgradeRecordScreen() {
           Background hum from a fan or AC is the single biggest source of
           "swirly" artifacts in the cloned voice — the server-side
           background-noise removal helps, but starting clean helps far
-          more. Visual treatment intentionally matches the subtitle
-          colour/sizing so it reads as the same family of guidance.
+          more.
         */}
         <Text style={[styles.hint, { color: colors.creamMuted }]}>
           A quiet room with no fan or AC noise gives the cleanest result.
@@ -245,79 +420,205 @@ export default function UpgradeRecordScreen() {
           <Text style={[styles.passageEyebrow, { color: colors.gold }]}>
             READING SCRIPT
           </Text>
-          <Text style={[styles.passageText, { color: colors.creamMuted }]}>
-            {VOICE_SAMPLE_SCRIPT}
-          </Text>
+          {SCRIPT_SEGMENTS.map((segment, i) => {
+            const isActive = state === "recording" && activeSegment === i;
+            const isPast = state === "recording" && activeSegment > i;
+            const segmentColor = isActive
+              ? colors.cream
+              : colors.creamMuted;
+            const segmentOpacity = isActive ? 1 : isPast ? 0.45 : 0.85;
+            return (
+              <View key={i}>
+                <Text
+                  style={[
+                    styles.passageSegment,
+                    {
+                      color: segmentColor,
+                      opacity: segmentOpacity,
+                      fontWeight: isActive ? "600" : "400",
+                    },
+                  ]}
+                >
+                  {segment}
+                </Text>
+                {i < SCRIPT_SEGMENTS.length - 1 ? (
+                  <Text style={[styles.segmentBreak, { color: colors.gold }]}>
+                    •
+                  </Text>
+                ) : null}
+              </View>
+            );
+          })}
         </View>
 
         <View style={styles.recorder}>
-          <Text style={[styles.timer, { color: colors.gold }]}>
-            {formatSeconds(seconds)}
-          </Text>
-          {state === "idle" || state === "recorded" ? (
-            <Pressable
-              onPress={state === "recorded" ? reset : startRecording}
-              style={({ pressed }) => [
-                styles.recordButton,
-                {
-                  backgroundColor: state === "recorded"
-                    ? colors.lightNavy
-                    : colors.destructive,
-                  opacity: pressed ? 0.85 : 1,
-                },
-              ]}
-            >
-              <Feather
-                name={state === "recorded" ? "refresh-ccw" : "mic"}
-                size={32}
-                color={colors.cream}
+          {state === "preparing" ? (
+            <>
+              <Animated.View
+                style={[
+                  styles.breathingDot,
+                  {
+                    backgroundColor: colors.gold,
+                    transform: [{ scale: dotScale }],
+                    opacity: dotOpacity,
+                  },
+                ]}
               />
-            </Pressable>
+              <Text style={[styles.countdownLabel, { color: colors.cream }]}>
+                {currentCountdown.label}
+              </Text>
+              <Pressable
+                onPress={cancelPreparing}
+                hitSlop={8}
+                style={({ pressed }) => [
+                  styles.cancelButton,
+                  {
+                    borderColor: colors.lightNavy,
+                    opacity: pressed ? 0.7 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.cancelText, { color: colors.creamMuted }]}>
+                  Cancel
+                </Text>
+              </Pressable>
+            </>
           ) : (
-            <Pressable
-              onPress={stopRecording}
-              style={({ pressed }) => [
-                styles.recordButton,
-                {
-                  backgroundColor: colors.destructive,
-                  opacity: pressed ? 0.85 : 1,
-                },
-              ]}
-            >
-              <Feather name="square" size={28} color={colors.cream} />
-            </Pressable>
+            <>
+              <Text style={[styles.timer, { color: colors.gold }]}>
+                {formatSeconds(seconds)}
+              </Text>
+              {state === "recording" ? (
+                <Pressable
+                  onPress={stopRecording}
+                  style={({ pressed }) => [
+                    styles.recordButton,
+                    {
+                      backgroundColor: colors.destructive,
+                      opacity: pressed ? 0.85 : 1,
+                    },
+                  ]}
+                >
+                  <Animated.View
+                    style={[
+                      styles.recordPulse,
+                      {
+                        backgroundColor: colors.cream,
+                        opacity: recordPulseOpacity,
+                      },
+                    ]}
+                  />
+                  <Feather name="square" size={28} color={colors.cream} />
+                </Pressable>
+              ) : (
+                <Pressable
+                  onPress={state === "recorded" ? reset : handleMicPress}
+                  style={({ pressed }) => [
+                    styles.recordButton,
+                    {
+                      backgroundColor:
+                        state === "recorded"
+                          ? colors.lightNavy
+                          : colors.destructive,
+                      opacity: pressed ? 0.85 : 1,
+                    },
+                  ]}
+                >
+                  <Feather
+                    name={state === "recorded" ? "refresh-ccw" : "mic"}
+                    size={32}
+                    color={colors.cream}
+                  />
+                </Pressable>
+              )}
+              <Text style={[styles.recorderHint, { color: colors.creamMuted }]}>
+                {state === "idle"
+                  ? "Tap to start — we'll guide you in with a slow breath"
+                  : state === "recording"
+                    ? "Recording… follow the highlighted line. Tap to stop."
+                    : "Tap to re-record"}
+              </Text>
+            </>
           )}
-          <Text style={[styles.recorderHint, { color: colors.creamMuted }]}>
-            {state === "idle"
-              ? "Tap to start recording"
-              : state === "recording"
-                ? "Recording… tap to stop"
-                : "Tap to re-record"}
-          </Text>
         </View>
 
-        {state === "recorded" ? (
-          <Pressable
-            onPress={proceed}
-            style={({ pressed }) => [
-              styles.cta,
+        {state === "recorded" && isFast ? (
+          <View
+            style={[
+              styles.nudgeBox,
               {
-                backgroundColor: colors.gold,
-                opacity: pressed ? 0.85 : 1,
+                backgroundColor: colors.midNavy,
+                borderColor: colors.gold,
               },
             ]}
           >
-            <Text style={[styles.ctaText, { color: colors.deepNavy }]}>
-              Use this recording
+            <Feather name="wind" size={18} color={colors.gold} />
+            <Text style={[styles.nudgeText, { color: colors.cream }]}>
+              That came out a bit fast — try once more for a calmer voice.
+              Your meditations will sound exactly as fast as you read this.
             </Text>
-          </Pressable>
+          </View>
+        ) : null}
+
+        {state === "recorded" ? (
+          isFast ? (
+            <View style={styles.actionRow}>
+              <Pressable
+                onPress={reset}
+                style={({ pressed }) => [
+                  styles.cta,
+                  {
+                    backgroundColor: colors.gold,
+                    opacity: pressed ? 0.85 : 1,
+                    flex: 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.ctaText, { color: colors.deepNavy }]}>
+                  Re-record
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={proceed}
+                style={({ pressed }) => [
+                  styles.secondaryCta,
+                  {
+                    backgroundColor: colors.midNavy,
+                    borderColor: colors.lightNavy,
+                    opacity: pressed ? 0.85 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.secondaryText, { color: colors.cream }]}>
+                  Use anyway
+                </Text>
+              </Pressable>
+            </View>
+          ) : (
+            <Pressable
+              onPress={proceed}
+              style={({ pressed }) => [
+                styles.cta,
+                {
+                  backgroundColor: colors.gold,
+                  opacity: pressed ? 0.85 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.ctaText, { color: colors.deepNavy }]}>
+                Use this recording
+              </Text>
+            </Pressable>
+          )
         ) : (
           <View style={[styles.cta, { backgroundColor: colors.midNavy }]}>
             <ActivityIndicator color={colors.creamMuted} />
             <Text style={[styles.ctaPlaceholder, { color: colors.creamMuted }]}>
               {state === "recording"
                 ? "Recording…"
-                : "Record at least 30 seconds"}
+                : state === "preparing"
+                  ? "Getting ready…"
+                  : "Record at least 30 seconds"}
             </Text>
           </View>
         )}
@@ -349,18 +650,30 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   title: { fontSize: 28, fontWeight: "700", lineHeight: 34, marginBottom: 12 },
-  subtitle: { fontSize: 15, lineHeight: 22, marginBottom: 12 },
-  hint: { fontSize: 14, lineHeight: 20, marginBottom: 24, fontStyle: "italic" },
+  subtitle: { fontSize: 15, lineHeight: 22, marginBottom: 8 },
+  hint: { fontSize: 14, lineHeight: 20, marginTop: 8, marginBottom: 24, fontStyle: "italic" },
   passageCard: {
     padding: 20,
     borderRadius: 16,
     borderWidth: 1,
     marginBottom: 24,
-    gap: 8,
+    gap: 2,
   },
-  passageEyebrow: { fontSize: 11, letterSpacing: 2, fontWeight: "600" },
-  passageText: { fontSize: 15, lineHeight: 22 },
-  recorder: { alignItems: "center", gap: 16, marginBottom: 32 },
+  passageEyebrow: {
+    fontSize: 11,
+    letterSpacing: 2,
+    fontWeight: "600",
+    marginBottom: 10,
+    textAlign: "center",
+  },
+  passageSegment: { fontSize: 16, lineHeight: 22, textAlign: "center" },
+  segmentBreak: {
+    fontSize: 14,
+    textAlign: "center",
+    marginVertical: 4,
+    opacity: 0.55,
+  },
+  recorder: { alignItems: "center", gap: 14, marginBottom: 32 },
   timer: { fontSize: 36, fontWeight: "700" },
   recordButton: {
     width: 80,
@@ -368,8 +681,45 @@ const styles = StyleSheet.create({
     borderRadius: 40,
     alignItems: "center",
     justifyContent: "center",
+    overflow: "hidden",
   },
-  recorderHint: { fontSize: 13 },
+  recordPulse: {
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: 40,
+  },
+  recorderHint: {
+    fontSize: 13,
+    textAlign: "center",
+    paddingHorizontal: 12,
+  },
+  breathingDot: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+  },
+  countdownLabel: {
+    fontSize: 22,
+    fontWeight: "600",
+    letterSpacing: 0.5,
+  },
+  cancelButton: {
+    paddingHorizontal: 18,
+    paddingVertical: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  cancelText: { fontSize: 13, fontWeight: "500" },
+  nudgeBox: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 12,
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 16,
+  },
+  nudgeText: { flex: 1, fontSize: 14, lineHeight: 20 },
+  actionRow: { flexDirection: "row", gap: 12 },
   cta: {
     paddingVertical: 16,
     borderRadius: 14,
@@ -380,4 +730,13 @@ const styles = StyleSheet.create({
   },
   ctaText: { fontSize: 16, fontWeight: "700" },
   ctaPlaceholder: { fontSize: 14 },
+  secondaryCta: {
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  secondaryText: { fontSize: 14, fontWeight: "600" },
 });
