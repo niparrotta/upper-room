@@ -15,18 +15,18 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { MEDITATIONS } from "@/context/MeditationContext";
 import { useUpgrade } from "@/context/UpgradeContext";
 import { useColors } from "@/hooks/useColors";
 
 const MIN_RECORDING_SECONDS = 30;
 
+const VOICE_SAMPLE_SCRIPT =
+  "Hello, and thanks for taking a moment to record your voice. Try to speak the way you would in a relaxed conversation with a close friend, sitting somewhere quiet and comfortable. Picture a bright Saturday morning, a warm cup of coffee in your hand, and the soft sound of rain tapping against the window. Read these few sentences calmly and clearly, and let your natural rhythm come through. That is really all we need to capture exactly how you sound every day.";
+
 export default function UpgradeRecordScreen() {
   const colors = useColors();
   const router = useRouter();
   const { chosenMeditationId, setRecordingUri, recordingUri } = useUpgrade();
-
-  const meditation = MEDITATIONS.find((m) => m.id === chosenMeditationId);
 
   const [state, setState] = useState<"idle" | "recording" | "recorded">(
     recordingUri ? "recorded" : "idle",
@@ -159,7 +159,7 @@ export default function UpgradeRecordScreen() {
     router.push("/upgrade/generate");
   };
 
-  if (!meditation) return null;
+  if (!chosenMeditationId) return null;
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
@@ -180,8 +180,9 @@ export default function UpgradeRecordScreen() {
           Record your voice
         </Text>
         <Text style={[styles.subtitle, { color: colors.creamMuted }]}>
-          Read the passage below clearly. Aim for at least 30 seconds in a
-          quiet room — the recording is used only to clone your voice.
+          Read the short script below clearly and naturally. Aim for at least
+          30 seconds in a quiet room — this sample is used only to clone your
+          voice.
         </Text>
 
         <View
@@ -191,13 +192,10 @@ export default function UpgradeRecordScreen() {
           ]}
         >
           <Text style={[styles.passageEyebrow, { color: colors.gold }]}>
-            {meditation.scripture}
-          </Text>
-          <Text style={[styles.passageTitle, { color: colors.cream }]}>
-            {meditation.title}
+            READING SCRIPT
           </Text>
           <Text style={[styles.passageText, { color: colors.creamMuted }]}>
-            {meditation.text}
+            {VOICE_SAMPLE_SCRIPT}
           </Text>
         </View>
 
@@ -309,7 +307,6 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   passageEyebrow: { fontSize: 11, letterSpacing: 2, fontWeight: "600" },
-  passageTitle: { fontSize: 18, fontWeight: "600" },
   passageText: { fontSize: 15, lineHeight: 22 },
   recorder: { alignItems: "center", gap: 16, marginBottom: 32 },
   timer: { fontSize: 36, fontWeight: "700" },
