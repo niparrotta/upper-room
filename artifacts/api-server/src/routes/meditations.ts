@@ -64,11 +64,11 @@ router.post("/generate", async (req, res) => {
         },
         body: JSON.stringify({
           text: meditation.text,
-          model_id: "eleven_turbo_v2_5",
+          model_id: "eleven_multilingual_v2",
           voice_settings: {
-            stability: 0.75,
-            similarity_boost: 0.85,
-            style: 0.0,
+            stability: 0.65,
+            similarity_boost: 0.90,
+            style: 0.1,
             use_speaker_boost: true,
           },
         }),
@@ -181,6 +181,31 @@ router.post("/clone-voice", async (req, res) => {
     res.json(data);
   } catch (err) {
     req.log.error({ err }, "Voice clone error");
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// DELETE /api/meditations/voice/:voiceId — delete a cloned voice
+router.delete("/voice/:voiceId", async (req, res) => {
+  const { voiceId } = req.params;
+  if (!voiceId) {
+    res.status(400).json({ error: "voiceId is required" });
+    return;
+  }
+  try {
+    const response = await fetch(`${ELEVENLABS_BASE}/v1/voices/${voiceId}`, {
+      method: "DELETE",
+      headers: { "xi-api-key": ELEVENLABS_API_KEY },
+    });
+    if (!response.ok) {
+      const errText = await response.text();
+      req.log.error({ status: response.status, errText }, "Voice delete error");
+      res.status(502).json({ error: "Failed to delete voice" });
+      return;
+    }
+    res.json({ success: true });
+  } catch (err) {
+    req.log.error({ err }, "Voice delete error");
     res.status(500).json({ error: "Internal server error" });
   }
 });

@@ -22,7 +22,7 @@ import { useMeditation } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
 
 // ─── Recording script (~90 seconds of reading) ─────────────────────────────
-const RECORDING_SCRIPT = `I am still because I know God is with me. I am anxious for nothing. My mind rests in perfect peace.`;
+const RECORDING_SCRIPT = `I am still because I know God is with me. I am anxious for nothing, and my mind rests in perfect peace. I forgive everyone who has wronged me, I release every offense, and my heart becomes light and free. I am slow to anger, I choose peace, and calmness guides everything I do.`;
 
 const BASE_URL = `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
 
@@ -349,15 +349,22 @@ export default function VoiceScreen() {
   };
 
   const handleRemoveCustomVoice = () => {
-    Alert.alert("Remove Voice", "This will delete your cloned voice.", [
+    Alert.alert("Remove Voice", "This will delete your cloned voice from ElevenLabs and reset to the default voice.", [
       { text: "Cancel", style: "cancel" },
       {
         text: "Remove",
         style: "destructive",
-        onPress: () => {
+        onPress: async () => {
+          const voiceId = customVoice?.voiceId;
           setCustomVoice(null);
           if (selectedVoiceType === "custom") setSelectedVoiceType("female");
           resetRecording();
+          // Also delete from ElevenLabs
+          if (voiceId) {
+            try {
+              await fetch(`${BASE_URL}/api/meditations/voice/${voiceId}`, { method: "DELETE" });
+            } catch {}
+          }
         },
       },
     ]);
