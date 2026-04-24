@@ -66,6 +66,11 @@ export default function ProfileScreen() {
     router.push("/upgrade");
   };
 
+  const goToSignIn = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    router.push("/upgrade/auth?entry=profile");
+  };
+
   const confirmAnd = (
     title: string,
     message: string,
@@ -210,7 +215,7 @@ export default function ProfileScreen() {
             </View>
           ) : (
             <Pressable
-              onPress={startUpgrade}
+              onPress={goToSignIn}
               style={({ pressed }) => [
                 styles.signInCta,
                 {

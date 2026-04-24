@@ -1,6 +1,6 @@
 import { Feather } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-import React, { useState } from "react";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -15,12 +15,23 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useAuth } from "@/context/AuthContext";
+import { useUpgrade } from "@/context/UpgradeContext";
 import { useColors } from "@/hooks/useColors";
 
 export default function UpgradeAuthScreen() {
   const colors = useColors();
   const router = useRouter();
   const { signUp, signIn } = useAuth();
+  const { reset: resetUpgrade } = useUpgrade();
+  const params = useLocalSearchParams<{ entry?: string }>();
+  const fromProfile = params.entry === "profile";
+
+  // When sign-in is launched directly from the Profile tab (not as part of
+  // the voice-cloning upgrade flow), wipe any leftover upgrade state so a
+  // future real upgrade attempt starts clean.
+  useEffect(() => {
+    if (fromProfile) resetUpgrade();
+  }, [fromProfile, resetUpgrade]);
 
   const [mode, setMode] = useState<"signup" | "signin">("signup");
   const [email, setEmail] = useState("");
@@ -59,7 +70,17 @@ export default function UpgradeAuthScreen() {
       } else {
         await signIn(email.trim(), password);
       }
-      router.replace("/upgrade/record");
+      if (fromProfile) {
+        // Standalone sign-in from Profile — close the modal and stay on
+        // Profile rather than continuing into the record-your-voice step.
+        if (router.canDismiss()) {
+          router.dismissAll();
+        } else {
+          router.back();
+        }
+      } else {
+        router.replace("/upgrade/record");
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Something went wrong";
       setError(msg);
@@ -73,17 +94,36 @@ export default function UpgradeAuthScreen() {
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => {
+            // From Profile: auth is the only screen on the upgrade modal
+            // stack, so we want to dismiss the whole modal back to Profile.
+            // From the upgrade flow: just go back one step to the picker.
+            if (fromProfile) {
+              if (router.canDismiss()) {
+                router.dismissAll();
+              } else {
+                router.back();
+              }
+            } else {
+              router.back();
+            }
+          }}
           hitSlop={12}
           style={styles.backRow}
         >
-          <Feather name="chevron-left" size={22} color={colors.creamMuted} />
+          <Feather
+            name={fromProfile ? "x" : "chevron-left"}
+            size={22}
+            color={colors.creamMuted}
+          />
           <Text style={[styles.backText, { color: colors.creamMuted }]}>
-            Back
+            {fromProfile ? "Close" : "Back"}
           </Text>
         </Pressable>
 
-        <Text style={[styles.eyebrow, { color: colors.gold }]}>STEP 2 OF 4</Text>
+        {fromProfile ? null : (
+          <Text style={[styles.eyebrow, { color: colors.gold }]}>STEP 2 OF 4</Text>
+        )}
         <Text style={[styles.title, { color: colors.cream }]}>
           {mode === "signup" ? "Create your account" : "Welcome back"}
         </Text>
