@@ -44,7 +44,6 @@ interface MeditationContextType {
   customVoice: CustomVoice | null;
   setCustomVoice: (v: CustomVoice | null) => void;
 
-  // Playback
   currentMeditationIndex: number;
   isPlaying: boolean;
   isLooping: boolean;
@@ -56,14 +55,57 @@ interface MeditationContextType {
   stopPlayback: () => void;
   playMeditation: (index: number) => void;
 
-  audioCache: Record<string, string>; // meditationId -> base64 audio
+  audioCache: Record<string, string>;
   generateAudio: (meditationId: string) => Promise<string | null>;
 }
 
 const MeditationContext = createContext<MeditationContextType | null>(null);
 
 const BASE_URL = `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
-const STORAGE_KEY = "romans_custom_voice";
+const STORAGE_KEY_VOICE = "romans_custom_voice";
+// Web: store base64 data URIs in localStorage keyed by cacheKey
+const WEB_AUDIO_PREFIX = "romans_audio_";
+
+// Build a stable cache key from voice selection
+function audioCacheKey(meditationId: string, voiceType: VoiceType, customVoiceId?: string) {
+  const voiceKey = voiceType === "custom" && customVoiceId ? customVoiceId : voiceType;
+  return `${meditationId}_${voiceKey}`;
+}
+
+// Native: file path in document directory
+async function nativeAudioPath(cacheKey: string): Promise<string> {
+  const FileSystem = await import("expo-file-system");
+  const dir = FileSystem.documentDirectory + "romans_audio/";
+  // Ensure directory exists
+  const info = await FileSystem.getInfoAsync(dir);
+  if (!info.exists) {
+    await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
+  }
+  return dir + cacheKey + ".mp3";
+}
+
+// Native: read existing file if it exists, return file URI or null
+async function nativeReadCached(cacheKey: string): Promise<string | null> {
+  try {
+    const FileSystem = await import("expo-file-system");
+    const path = await nativeAudioPath(cacheKey);
+    const info = await FileSystem.getInfoAsync(path);
+    if (info.exists) return path;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+// Native: save base64 audio to file, return file URI
+async function nativeSaveAudio(cacheKey: string, base64: string): Promise<string> {
+  const FileSystem = await import("expo-file-system");
+  const path = await nativeAudioPath(cacheKey);
+  await FileSystem.writeAsStringAsync(path, base64, {
+    encoding: FileSystem.EncodingType.Base64,
+  });
+  return path;
+}
 
 export function MeditationProvider({ children }: { children: React.ReactNode }) {
   const [selectedVoiceType, setSelectedVoiceTypeState] = useState<VoiceType>("female");
@@ -73,48 +115,67 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   const [isLooping, setIsLooping] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationProgress, setGenerationProgress] = useState("");
+  // In-memory map: cacheKey -> playable URI (file:// on native, data: on web)
   const [audioCache, setAudioCache] = useState<Record<string, string>>({});
 
   const audioRef = useRef<any>(null);
   const loopingRef = useRef(false);
   const stoppedRef = useRef(false);
   const currentIndexRef = useRef(-1);
+  const selectedVoiceTypeRef = useRef<VoiceType>("female");
+  const customVoiceRef = useRef<CustomVoice | null>(null);
 
-  useEffect(() => {
-    loopingRef.current = isLooping;
-  }, [isLooping]);
+  useEffect(() => { loopingRef.current = isLooping; }, [isLooping]);
+  useEffect(() => { selectedVoiceTypeRef.current = selectedVoiceType; }, [selectedVoiceType]);
+  useEffect(() => { customVoiceRef.current = customVoice; }, [customVoice]);
 
-  // Load saved voice from storage
+  // Load saved voice
   useEffect(() => {
-    AsyncStorage.getItem(STORAGE_KEY).then((val) => {
+    AsyncStorage.getItem(STORAGE_KEY_VOICE).then((val) => {
       if (val) {
-        try {
-          const parsed = JSON.parse(val);
-          setCustomVoiceState(parsed);
-        } catch {}
+        try { setCustomVoiceState(JSON.parse(val)); } catch {}
       }
     });
   }, []);
 
   const setCustomVoice = useCallback((v: CustomVoice | null) => {
     setCustomVoiceState(v);
-    if (v) {
-      AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(v));
-    } else {
-      AsyncStorage.removeItem(STORAGE_KEY);
-    }
+    if (v) AsyncStorage.setItem(STORAGE_KEY_VOICE, JSON.stringify(v));
+    else AsyncStorage.removeItem(STORAGE_KEY_VOICE);
   }, []);
 
   const setSelectedVoiceType = useCallback((v: VoiceType) => {
     setSelectedVoiceTypeState(v);
-    // Clear cache when voice type changes so we regenerate
-    setAudioCache({});
+    // Don't clear cache — we keep all generated audio across voice types
   }, []);
 
+  // Return playable URI for a meditation, from disk/localStorage cache or generate fresh
   const generateAudio = useCallback(async (meditationId: string): Promise<string | null> => {
-    const voiceId = selectedVoiceType === "custom" && customVoice ? customVoice.voiceId : undefined;
-    const voiceType = selectedVoiceType === "custom" ? "female" : selectedVoiceType;
+    const vt = selectedVoiceTypeRef.current;
+    const cv = customVoiceRef.current;
+    const voiceId = vt === "custom" && cv ? cv.voiceId : undefined;
+    const voiceType = vt === "custom" ? "female" : vt;
+    const cacheKey = audioCacheKey(meditationId, vt, cv?.voiceId);
 
+    // 1. Already in memory
+    if (audioCache[cacheKey]) return audioCache[cacheKey];
+
+    // 2. Check persistent storage
+    if (Platform.OS !== "web") {
+      const cached = await nativeReadCached(cacheKey);
+      if (cached) {
+        setAudioCache((prev) => ({ ...prev, [cacheKey]: cached }));
+        return cached;
+      }
+    } else {
+      const stored = localStorage.getItem(WEB_AUDIO_PREFIX + cacheKey);
+      if (stored) {
+        setAudioCache((prev) => ({ ...prev, [cacheKey]: stored }));
+        return stored;
+      }
+    }
+
+    // 3. Generate via API
     try {
       const response = await fetch(`${BASE_URL}/api/meditations/generate`, {
         method: "POST",
@@ -122,26 +183,30 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         body: JSON.stringify({ meditationId, voiceId, voiceType }),
       });
 
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
       const arrayBuffer = await response.arrayBuffer();
       const uint8Array = new Uint8Array(arrayBuffer);
       let binary = "";
-      for (let i = 0; i < uint8Array.length; i++) {
-        binary += String.fromCharCode(uint8Array[i]);
-      }
+      for (let i = 0; i < uint8Array.length; i++) binary += String.fromCharCode(uint8Array[i]);
       const base64 = btoa(binary);
-      const dataUri = `data:audio/mpeg;base64,${base64}`;
 
-      setAudioCache((prev) => ({ ...prev, [meditationId]: dataUri }));
-      return dataUri;
+      if (Platform.OS !== "web") {
+        // Save to device filesystem — returns a file:// URI
+        const filePath = await nativeSaveAudio(cacheKey, base64);
+        setAudioCache((prev) => ({ ...prev, [cacheKey]: filePath }));
+        return filePath;
+      } else {
+        const dataUri = `data:audio/mpeg;base64,${base64}`;
+        try { localStorage.setItem(WEB_AUDIO_PREFIX + cacheKey, dataUri); } catch {}
+        setAudioCache((prev) => ({ ...prev, [cacheKey]: dataUri }));
+        return dataUri;
+      }
     } catch (err) {
       console.error("generateAudio error", err);
       return null;
     }
-  }, [selectedVoiceType, customVoice]);
+  }, [audioCache]);
 
   const playAudioUrl = useCallback((url: string): Promise<void> => {
     return new Promise((resolve, reject) => {
@@ -152,8 +217,6 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         audio.onerror = () => reject(new Error("Audio playback error"));
         audio.play().catch(reject);
       } else {
-        // For native, use expo-av if available, else resolve immediately
-        // We'll dynamically import it
         import("expo-av").then(({ Audio }) => {
           Audio.setAudioModeAsync({
             playsInSilentModeIOS: true,
@@ -174,10 +237,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
               sound.playAsync().catch(reject);
             }).catch(reject);
           }).catch(reject);
-        }).catch(() => {
-          // expo-av not available, resolve after a delay
-          setTimeout(resolve, 3000);
-        });
+        }).catch(() => setTimeout(resolve, 3000));
       }
     });
   }, []);
@@ -206,16 +266,18 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     currentIndexRef.current = index;
     setIsPlaying(true);
 
-    setGenerationProgress(`Preparing "${meditation.title}"...`);
+    const vt = selectedVoiceTypeRef.current;
+    const cv = customVoiceRef.current;
+    const cacheKey = audioCacheKey(meditation.id, vt, cv?.voiceId);
 
-    let audioUrl = audioCache[meditation.id];
+    let audioUrl = audioCache[cacheKey];
     if (!audioUrl) {
+      setGenerationProgress(`Preparing "${meditation.title}"...`);
       setIsGenerating(true);
       audioUrl = await generateAudio(meditation.id) ?? "";
       setIsGenerating(false);
+      setGenerationProgress("");
     }
-
-    setGenerationProgress("");
 
     if (!audioUrl || stoppedRef.current) return;
 
@@ -227,7 +289,6 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
 
     if (stoppedRef.current) return;
 
-    // Move to next
     const nextIndex = index + 1;
     if (nextIndex < MEDITATIONS.length) {
       playMeditation(nextIndex);
@@ -249,12 +310,15 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     stoppedRef.current = false;
     setIsPlaying(true);
 
-    // Pre-generate all audio
+    // Pre-generate any missing audio (already-cached ones are instant)
     setIsGenerating(true);
     for (let i = 0; i < MEDITATIONS.length; i++) {
       if (stoppedRef.current) break;
       const m = MEDITATIONS[i];
-      if (!audioCache[m.id]) {
+      const vt = selectedVoiceTypeRef.current;
+      const cv = customVoiceRef.current;
+      const key = audioCacheKey(m.id, vt, cv?.voiceId);
+      if (!audioCache[key]) {
         setGenerationProgress(`Generating ${i + 1} of ${MEDITATIONS.length}...`);
         await generateAudio(m.id);
       }
