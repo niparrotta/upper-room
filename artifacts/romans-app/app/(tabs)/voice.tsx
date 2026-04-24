@@ -1,5 +1,5 @@
 import { Feather } from "@expo/vector-icons";
-import { Audio } from "expo-av";
+import { Audio as ExpoAudio } from "expo-av";
 import * as DocumentPicker from "expo-document-picker";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
@@ -53,8 +53,8 @@ export default function VoiceScreen() {
   const [isPlayingPreview, setIsPlayingPreview] = useState(false);
   const [uploading, setUploading] = useState(false);
 
-  const recordingRef = useRef<Audio.Recording | null>(null);
-  const previewSoundRef = useRef<Audio.Sound | null>(null);
+  const recordingRef = useRef<ExpoAudio.Recording | null>(null);
+  const previewSoundRef = useRef<ExpoAudio.Sound | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   // Web MediaRecorder refs
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -129,19 +129,19 @@ export default function VoiceScreen() {
 
     // Native
     try {
-      const { granted } = await Audio.requestPermissionsAsync();
+      const { granted } = await ExpoAudio.requestPermissionsAsync();
       if (!granted) {
         Alert.alert("Microphone Access", "Please allow microphone access to record your voice.");
         return;
       }
 
-      await Audio.setAudioModeAsync({
+      await ExpoAudio.setAudioModeAsync({
         allowsRecordingIOS: true,
         playsInSilentModeIOS: true,
       });
 
-      const { recording } = await Audio.Recording.createAsync(
-        Audio.RecordingOptionsPresets.HIGH_QUALITY
+      const { recording } = await ExpoAudio.Recording.createAsync(
+        ExpoAudio.RecordingOptionsPresets.HIGH_QUALITY
       );
       recordingRef.current = recording;
       setRecordingState("recording");
@@ -170,7 +170,7 @@ export default function VoiceScreen() {
       recordingRef.current = null;
       setRecordingUri(uri ?? null);
       setRecordingState("recorded");
-      await Audio.setAudioModeAsync({ allowsRecordingIOS: false });
+      await ExpoAudio.setAudioModeAsync({ allowsRecordingIOS: false });
     } catch (err) {
       Alert.alert("Error", "Could not stop recording.");
     }
@@ -197,7 +197,7 @@ export default function VoiceScreen() {
     }
 
     try {
-      const { sound } = await Audio.Sound.createAsync({ uri: recordingUri });
+      const { sound } = await ExpoAudio.Sound.createAsync({ uri: recordingUri });
       previewSoundRef.current = sound;
       sound.setOnPlaybackStatusUpdate((s: any) => {
         if (s.didJustFinish) {
