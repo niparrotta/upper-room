@@ -51,7 +51,13 @@ export function hashText(text: string): string {
 // History:
 //   v1 — initial render (no `speed` param; ElevenLabs default cadence).
 //   v2 — slower, calmer custom-voice pacing (Task #66).
-const AUDIO_RENDER_VERSION = 2;
+//   v3 — audio quality cleanup (Task #74): voice clone now denoises the
+//        sample, TTS output bumped to 192 kbps MP3 on both paths, and
+//        custom-voice settings dropped `style` to 0 with
+//        `use_speaker_boost` off. Bumping here invalidates every
+//        on-device cached audio file so existing users automatically
+//        pick up the cleaner re-renders on next play.
+const AUDIO_RENDER_VERSION = 3;
 
 /**
  * Versioned text hash used as the `textVersion` portion of every audio

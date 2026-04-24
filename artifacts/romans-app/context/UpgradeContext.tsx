@@ -17,11 +17,17 @@ import React, {
 interface UpgradeState {
   chosenMeditationId: string | null;
   recordingUri: string | null;
+  /**
+   * Mime type of the recorded sample, propagated to the clone-voice
+   * upload so ElevenLabs doesn't have to guess and re-decode (Task #74).
+   * Filled in by the recording screen when the recording is finalised.
+   */
+  recordingMimeType: string | null;
 }
 
 interface UpgradeContextValue extends UpgradeState {
   setChosenMeditationId: (id: string | null) => void;
-  setRecordingUri: (uri: string | null) => void;
+  setRecordingUri: (uri: string | null, mimeType?: string | null) => void;
   reset: () => void;
 }
 
@@ -31,18 +37,32 @@ export function UpgradeProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<UpgradeState>({
     chosenMeditationId: null,
     recordingUri: null,
+    recordingMimeType: null,
   });
 
   const setChosenMeditationId = useCallback((id: string | null) => {
     setState((prev) => ({ ...prev, chosenMeditationId: id }));
   }, []);
 
-  const setRecordingUri = useCallback((uri: string | null) => {
-    setState((prev) => ({ ...prev, recordingUri: uri }));
-  }, []);
+  const setRecordingUri = useCallback(
+    (uri: string | null, mimeType?: string | null) => {
+      setState((prev) => ({
+        ...prev,
+        recordingUri: uri,
+        // When the recording is cleared (uri === null) we also clear the
+        // mime so a stale value can't leak into the next attempt.
+        recordingMimeType: uri === null ? null : mimeType ?? prev.recordingMimeType,
+      }));
+    },
+    [],
+  );
 
   const reset = useCallback(() => {
-    setState({ chosenMeditationId: null, recordingUri: null });
+    setState({
+      chosenMeditationId: null,
+      recordingUri: null,
+      recordingMimeType: null,
+    });
   }, []);
 
   const value = useMemo<UpgradeContextValue>(

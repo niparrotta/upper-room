@@ -34,6 +34,16 @@ export default function UpgradeRecordScreen() {
   const { user } = useAuth();
   const { chosenMeditationId, setRecordingUri, recordingUri } = useUpgrade();
 
+  // Default upload mime by platform — matches the on-disk format produced
+  // by each recording branch below. Sent up to /clone-voice (Task #74) so
+  // ElevenLabs labels the multipart upload accurately instead of
+  // re-decoding it from a generic webm guess.
+  //   web      → audio/webm   (MediaRecorder default container)
+  //   ios      → audio/mp4    (expo-av HIGH_QUALITY = AAC-in-MP4)
+  //   android  → audio/mp4    (expo-av HIGH_QUALITY = AAC-in-MP4)
+  const defaultMimeForPlatform =
+    Platform.OS === "web" ? "audio/webm" : "audio/mp4";
+
   const [state, setState] = useState<"idle" | "recording" | "recorded">(
     recordingUri ? "recorded" : "idle",
   );
@@ -82,7 +92,18 @@ export default function UpgradeRecordScreen() {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         audioChunksRef.current = [];
-        const mr = new MediaRecorder(stream, { mimeType: "audio/webm" });
+        // Task #74: pin a sensible 128 kbps constant Opus bitrate so cross-
+        // browser uploads land at consistent quality. Default MediaRecorder
+        // bitrates vary wildly (Chrome ~40-64 kbps mono, Firefox ~24 kbps),
+        // and the ElevenLabs clone quality drops noticeably below ~96 kbps.
+        // `audioBitrateMode` is recent (Chromium-only at time of writing) —
+        // browsers that don't recognise the option just ignore it, so this
+        // is a safe additive change.
+        const mr = new MediaRecorder(stream, {
+          mimeType: "audio/webm",
+          audioBitsPerSecond: 128_000,
+          audioBitrateMode: "constant",
+        } as MediaRecorderOptions & { audioBitrateMode?: "constant" | "variable" });
         mediaRecorderRef.current = mr;
         mr.ondataavailable = (e) => {
           if (e.data.size > 0) audioChunksRef.current.push(e.data);
@@ -90,7 +111,7 @@ export default function UpgradeRecordScreen() {
         mr.onstop = () => {
           const blob = new Blob(audioChunksRef.current, { type: "audio/webm" });
           const url = URL.createObjectURL(blob);
-          setRecordingUri(url);
+          setRecordingUri(url, "audio/webm");
           stream.getTracks().forEach((t) => t.stop());
         };
         mr.start(1000);
@@ -148,7 +169,10 @@ export default function UpgradeRecordScreen() {
       await rec.stopAndUnloadAsync();
       const uri = rec.getURI();
       recordingRef.current = null;
-      setRecordingUri(uri ?? null);
+      // expo-av HIGH_QUALITY preset writes AAC-in-MP4 on both iOS and
+      // Android. Pass that explicitly so the upload labels the multipart
+      // file accurately for ElevenLabs (Task #74).
+      setRecordingUri(uri ?? null, uri ? defaultMimeForPlatform : null);
       await ExpoAudio.setAudioModeAsync({ allowsRecordingIOS: false });
       setState("recorded");
     } catch {
@@ -197,7 +221,19 @@ export default function UpgradeRecordScreen() {
         <Text style={[styles.subtitle, { color: colors.creamMuted }]}>
           Read the short script below slowly and calmly, as if you were
           comforting yourself. Your meditations will inherit this exact pace,
-          so unhurried is best. Aim for at least 30 seconds in a quiet room.
+          so unhurried is best. Aim for at least 30 seconds.
+        </Text>
+
+        {/*
+          Task #74: a short, gentle nudge toward a clean recording space.
+          Background hum from a fan or AC is the single biggest source of
+          "swirly" artifacts in the cloned voice — the server-side
+          background-noise removal helps, but starting clean helps far
+          more. Visual treatment intentionally matches the subtitle
+          colour/sizing so it reads as the same family of guidance.
+        */}
+        <Text style={[styles.hint, { color: colors.creamMuted }]}>
+          A quiet room with no fan or AC noise gives the cleanest result.
         </Text>
 
         <View
@@ -313,7 +349,8 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   title: { fontSize: 28, fontWeight: "700", lineHeight: 34, marginBottom: 12 },
-  subtitle: { fontSize: 15, lineHeight: 22, marginBottom: 24 },
+  subtitle: { fontSize: 15, lineHeight: 22, marginBottom: 12 },
+  hint: { fontSize: 14, lineHeight: 20, marginBottom: 24, fontStyle: "italic" },
   passageCard: {
     padding: 20,
     borderRadius: 16,

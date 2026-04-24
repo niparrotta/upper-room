@@ -36,7 +36,21 @@ function hashText(text: string): string {
 //   v1 — initial render (no `speed` param; ElevenLabs default cadence).
 //   v2 — added `speed: 0.9` and slightly higher `stability` to the custom-
 //        voice path for a calmer, more meditative pacing (Task #66).
-const AUDIO_RENDER_VERSION = 2;
+//   v3 — audio quality cleanup (Task #74): voice-clone now requests
+//        ElevenLabs background-noise removal on the user's sample;
+//        TTS bumped to 192 kbps MP3 (mp3_44100_192) on both paths;
+//        custom-voice settings dropped `style` to 0 and turned
+//        `use_speaker_boost` off to remove cloned-voice artifacts on
+//        sibilants/breaths. Default-voice settings unchanged.
+const AUDIO_RENDER_VERSION = 3;
+
+// Preferred ElevenLabs MP3 output format. 192 kbps eliminates the 128 kbps
+// swirl on sibilants without breaking standard MP3 playback. Some plans do
+// not allow 192 kbps — when that happens we re-issue the request at the
+// 128 kbps fallback (still standard MP3) and log a warning rather than
+// failing the user's generation.
+const TTS_OUTPUT_FORMAT_PREFERRED = "mp3_44100_192";
+const TTS_OUTPUT_FORMAT_FALLBACK = "mp3_44100_128";
 
 function meditationVersion(text: string): string {
   return `${hashText(text)}_v${AUDIO_RENDER_VERSION}`;
@@ -95,6 +109,78 @@ function hasUsedFreeGeneration(user: {
 
 const ALREADY_GENERATED_MESSAGE =
   "Your free meditation has already been generated.";
+
+// Voice settings shape we pass to ElevenLabs. Kept loose-typed because the
+// exact set of fields differs slightly between the custom-voice and default-
+// voice call sites (custom voice also passes `speed`).
+type VoiceSettings = {
+  stability: number;
+  similarity_boost: number;
+  style: number;
+  use_speaker_boost: boolean;
+  speed?: number;
+};
+
+/**
+ * Call the ElevenLabs TTS endpoint, preferring 192 kbps MP3 and falling back
+ * to 128 kbps MP3 if the account/plan rejects the higher bitrate. Returns
+ * the raw MP3 bytes on success. Throws with `{ status, errText }` on a
+ * non-recoverable failure so callers can map it to a 502.
+ *
+ * Why the fallback exists: Task #74 bumps both paths to 192 kbps to remove
+ * the audible "swirl" on sibilants, but ElevenLabs gates higher bitrates
+ * by plan. We never want a perfectly-good generation to fail just because
+ * the plan was downgraded — instead we silently retry at 128 and log it.
+ */
+async function ttsWithBitrateFallback(
+  voiceId: string,
+  text: string,
+  voice_settings: VoiceSettings,
+  log: { warn: (...args: unknown[]) => void },
+): Promise<{ ok: true; bytes: Buffer } | { ok: false; status: number; errText: string }> {
+  for (const output_format of [TTS_OUTPUT_FORMAT_PREFERRED, TTS_OUTPUT_FORMAT_FALLBACK]) {
+    const response = await fetch(
+      `${ELEVENLABS_BASE}/v1/text-to-speech/${voiceId}`,
+      {
+        method: "POST",
+        headers: {
+          "xi-api-key": ELEVENLABS_API_KEY,
+          "Content-Type": "application/json",
+          Accept: "audio/mpeg",
+        },
+        body: JSON.stringify({
+          text,
+          model_id: "eleven_multilingual_v2",
+          output_format,
+          voice_settings,
+        }),
+      },
+    );
+
+    if (response.ok) {
+      const buf = Buffer.from(await response.arrayBuffer());
+      return { ok: true, bytes: buf };
+    }
+
+    const errText = await response.text();
+    // Only retry the preferred → fallback transition; any other failure is
+    // returned to the caller verbatim. Plan-gating typically surfaces as
+    // 401/403 with a specific error message, but ElevenLabs has historically
+    // returned other codes too — to stay forgiving we retry on any non-2xx
+    // for the preferred format, then surface whatever the fallback returns.
+    if (output_format === TTS_OUTPUT_FORMAT_PREFERRED) {
+      log.warn(
+        { status: response.status, errText, output_format },
+        "ElevenLabs rejected 192 kbps MP3; retrying at 128 kbps",
+      );
+      continue;
+    }
+
+    return { ok: false, status: response.status, errText };
+  }
+  // Unreachable — the loop always returns. Required for type narrowing.
+  return { ok: false, status: 500, errText: "tts loop exited unexpectedly" };
+}
 
 // Server-side cache for a user's custom-voice generation. Keyed so the file
 // is unique per user + voice + meditation + text version: any of those
@@ -186,40 +272,40 @@ router.post("/generate", requireAuth, async (req, res) => {
   }
 
   try {
-    const response = await fetch(
-      `${ELEVENLABS_BASE}/v1/text-to-speech/${user.customVoiceId}`,
+    // Custom-voice settings:
+    //   - `stability: 0.75` + `similarity_boost: 0.9` + `speed: 0.9` come
+    //     from Task #66 — they slow the cloned voice's natural cadence to a
+    //     calmer meditation pace and even out emphasis swings.
+    //   - `style: 0` and `use_speaker_boost: false` come from Task #74:
+    //     ElevenLabs' style param adds expressive variability that surfaces
+    //     as audible artifacts on cloned voices, and speaker_boost
+    //     amplifies any residual mic noise from the user's 30-second
+    //     sample into a harsh, swirly edge. Turning both off noticeably
+    //     cleans up sibilants and breaths without making the voice sound
+    //     dead. Default-voice settings below intentionally keep the
+    //     original style/boost — bundled Sarah/Josh voices are studio-
+    //     clean and benefit from the slight expressive lift.
+    const result = await ttsWithBitrateFallback(
+      user.customVoiceId,
+      meditation.text,
       {
-        method: "POST",
-        headers: {
-          "xi-api-key": ELEVENLABS_API_KEY,
-          "Content-Type": "application/json",
-          Accept: "audio/mpeg",
-        },
-        body: JSON.stringify({
-          text: meditation.text,
-          model_id: "eleven_multilingual_v2",
-          // Custom-voice pacing (Task #66): a cloned voice inherits the
-          // cadence of its 30s sample, which is often a quick conversational
-          // read — too fast for meditation. `speed: 0.9` slows playback ~10%
-          // for a calmer feel without sounding unnatural; nudging
-          // `stability` up a little smooths out emphasis swings. Default-
-          // voice path below intentionally keeps the original settings —
-          // those bundled voices already sound calm enough.
-          voice_settings: {
-            stability: 0.75,
-            similarity_boost: 0.9,
-            style: 0.1,
-            use_speaker_boost: true,
-            speed: 0.9,
-          },
-        }),
+        stability: 0.75,
+        similarity_boost: 0.9,
+        style: 0,
+        use_speaker_boost: false,
+        speed: 0.9,
       },
+      req.log,
     );
 
-    if (!response.ok) {
-      const errText = await response.text();
-      req.log.error({ status: response.status, errText }, "ElevenLabs TTS error");
-      res.status(502).json({ error: "Voice generation failed", details: errText });
+    if (!result.ok) {
+      req.log.error(
+        { status: result.status, errText: result.errText },
+        "ElevenLabs TTS error",
+      );
+      res
+        .status(502)
+        .json({ error: "Voice generation failed", details: result.errText });
       return;
     }
 
@@ -244,8 +330,7 @@ router.post("/generate", requireAuth, async (req, res) => {
       .set(updates)
       .where(eq(usersTable.id, user.id));
 
-    const audioBuffer = await response.arrayBuffer();
-    const audioBytes = Buffer.from(audioBuffer);
+    const audioBytes = result.bytes;
 
     // Persist server-side so a future reinstall / cache wipe can re-fetch
     // this exact audio without re-billing ElevenLabs and without tripping
@@ -292,41 +377,37 @@ router.get("/:id/audio/:voiceType", async (req, res) => {
 
   const targetVoiceId = DEFAULT_VOICES[voiceType as "female" | "male"];
   try {
-    const response = await fetch(
-      `${ELEVENLABS_BASE}/v1/text-to-speech/${targetVoiceId}`,
+    // Default-voice settings deliberately unchanged from Task #66 — the
+    // bundled Sarah/Josh voices already sound calm and meditative at
+    // ElevenLabs' default cadence, so we only slow the custom-voice path
+    // (which inherits the user's faster sample-recording pace). Task #74
+    // bumps the output MP3 bitrate to 192 kbps for both paths via the
+    // shared TTS helper to remove sibilant swirl, but does NOT touch the
+    // style/boost knobs here.
+    const result = await ttsWithBitrateFallback(
+      targetVoiceId,
+      meditation.text,
       {
-        method: "POST",
-        headers: {
-          "xi-api-key": ELEVENLABS_API_KEY,
-          "Content-Type": "application/json",
-          Accept: "audio/mpeg",
-        },
-        body: JSON.stringify({
-          text: meditation.text,
-          model_id: "eleven_multilingual_v2",
-          // Default-voice settings deliberately unchanged by Task #66 — the
-          // bundled Sarah/Josh voices already sound calm and meditative at
-          // ElevenLabs' default cadence, so we only slow the custom-voice
-          // path (which inherits the user's faster sample-recording pace).
-          voice_settings: {
-            stability: 0.65,
-            similarity_boost: 0.9,
-            style: 0.1,
-            use_speaker_boost: true,
-          },
-        }),
+        stability: 0.65,
+        similarity_boost: 0.9,
+        style: 0.1,
+        use_speaker_boost: true,
       },
+      req.log,
     );
 
-    if (!response.ok) {
-      const errText = await response.text();
-      req.log.error({ status: response.status, errText }, "ElevenLabs TTS error (default audio)");
-      res.status(502).json({ error: "Voice generation failed", details: errText });
+    if (!result.ok) {
+      req.log.error(
+        { status: result.status, errText: result.errText },
+        "ElevenLabs TTS error (default audio)",
+      );
+      res
+        .status(502)
+        .json({ error: "Voice generation failed", details: result.errText });
       return;
     }
 
-    const audioBuffer = await response.arrayBuffer();
-    const audioBytes = Buffer.from(audioBuffer);
+    const audioBytes = result.bytes;
 
     try {
       fs.writeFileSync(cacheFile, audioBytes);
@@ -345,9 +426,26 @@ router.get("/:id/audio/:voiceType", async (req, res) => {
 });
 
 // POST /api/meditations/clone-voice — clone a voice from uploaded audio (requires auth)
+//
+// Accepts an optional `audioMimeType` from the client so the multipart upload
+// to ElevenLabs is labeled accurately (Task #74). Without it, every sample
+// was sent as `voice_sample.webm` + `audio/webm` regardless of source — fine
+// for web blobs, but iOS/Android upload AAC-in-MP4 and ElevenLabs had to
+// guess the format and re-decode, hurting clone quality.
+const ALLOWED_CLONE_MIME_TYPES: Record<string, { ext: string; ct: string }> = {
+  "audio/webm": { ext: "webm", ct: "audio/webm" },
+  "audio/mp4": { ext: "m4a", ct: "audio/mp4" },
+  "audio/aac": { ext: "m4a", ct: "audio/aac" },
+  "audio/mpeg": { ext: "mp3", ct: "audio/mpeg" },
+  "audio/wav": { ext: "wav", ct: "audio/wav" },
+  "audio/x-wav": { ext: "wav", ct: "audio/wav" },
+};
+const DEFAULT_CLONE_MIME = ALLOWED_CLONE_MIME_TYPES["audio/webm"];
+
 router.post("/clone-voice", requireAuth, async (req, res) => {
   const user = req.user!;
-  const { name, description, audioBase64, meditationId } = req.body ?? {};
+  const { name, description, audioBase64, meditationId, audioMimeType } =
+    req.body ?? {};
 
   if (!audioBase64) {
     res.status(400).json({ error: "audioBase64 is required" });
@@ -358,6 +456,16 @@ router.post("/clone-voice", requireAuth, async (req, res) => {
     res.status(400).json({ error: "Invalid meditationId" });
     return;
   }
+
+  // Resolve the upload's filename + content-type from the client-declared
+  // mime. Unknown values fall back to the original `audio/webm` default
+  // rather than rejecting the request — keeping the clone path forgiving
+  // for older clients that don't yet send the header.
+  const mime =
+    typeof audioMimeType === "string" &&
+    ALLOWED_CLONE_MIME_TYPES[audioMimeType.toLowerCase()]
+      ? ALLOWED_CLONE_MIME_TYPES[audioMimeType.toLowerCase()]
+      : DEFAULT_CLONE_MIME;
 
   // One-and-done lock applies to the clone endpoint too — otherwise a
   // locked user could replace their voice and effectively re-generate.
@@ -400,10 +508,17 @@ router.post("/clone-voice", requireAuth, async (req, res) => {
 
     addField("name", voiceName);
     if (description) addField("description", description);
+    // Task #74: ask ElevenLabs to denoise the user's 30-second sample
+    // before fitting the voice model. This is the single biggest source
+    // of "grainy / swirly" timbre in cloned-voice output — any room hum,
+    // fan noise, or mouth-click in the sample bakes itself into every
+    // generation otherwise. The flag is documented as a string on the
+    // multipart form (`"true"` / `"false"`).
+    addField("remove_background_noise", "true");
 
     parts.push(
       Buffer.from(
-        `--${boundary}${nl}Content-Disposition: form-data; name="files"; filename="voice_sample.webm"${nl}Content-Type: audio/webm${nl}${nl}`,
+        `--${boundary}${nl}Content-Disposition: form-data; name="files"; filename="voice_sample.${mime.ext}"${nl}Content-Type: ${mime.ct}${nl}${nl}`,
       ),
     );
     parts.push(audioBuffer);

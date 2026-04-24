@@ -25,7 +25,8 @@ export default function UpgradeGenerateScreen() {
   const colors = useColors();
   const router = useRouter();
   const { token, refresh, user } = useAuth();
-  const { chosenMeditationId, recordingUri, reset } = useUpgrade();
+  const { chosenMeditationId, recordingUri, recordingMimeType, reset } =
+    useUpgrade();
   const { generateCustomAudioForChosen, playAll } = useMeditation();
 
   const meditation = MEDITATIONS.find((m) => m.id === chosenMeditationId);
@@ -58,11 +59,16 @@ export default function UpgradeGenerateScreen() {
       const base64 = await readRecordingAsBase64(recordingUri!);
 
       setStage("cloning");
+      // Pass through the recorded mime type (Task #74) so the server can
+      // label the multipart upload to ElevenLabs accurately. Falls back
+      // to a sensible per-platform default on the server if missing.
       const cloneResult = await apiCloneVoice(
         token!,
         base64,
         meditation!.id,
         deriveVoiceName(user?.email),
+        recordingMimeType ??
+          (Platform.OS === "web" ? "audio/webm" : "audio/mp4"),
       );
 
       // Refresh user so customVoiceId/chosenMeditationId are current for

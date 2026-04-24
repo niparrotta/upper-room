@@ -129,6 +129,14 @@ export async function apiCloneVoice(
   audioBase64: string,
   meditationId: string,
   name?: string,
+  /**
+   * Mime type of the recorded sample (e.g. "audio/webm", "audio/mp4").
+   * Forwarded to the server so the multipart upload to ElevenLabs is
+   * labeled correctly instead of always being sent as audio/webm
+   * (Task #74). Optional for back-compat with older callers; the server
+   * defaults to audio/webm when missing.
+   */
+  audioMimeType?: string,
 ): Promise<CloneVoiceResponse> {
   const res = await fetch(`${BASE_URL}/api/meditations/clone-voice`, {
     method: "POST",
@@ -141,6 +149,7 @@ export async function apiCloneVoice(
       description: "Custom voice for Romans 12:2 meditation app",
       audioBase64,
       meditationId,
+      audioMimeType,
     }),
   });
   const body = await readJson<CloneVoiceResponse & ApiError>(res);
