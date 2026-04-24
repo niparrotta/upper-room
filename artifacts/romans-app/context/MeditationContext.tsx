@@ -25,11 +25,20 @@ import {
   MeditationRef,
   _memCache,
   audioCacheKey,
-  generateMissingAudiosForUser as _batchGenerate,
+  generateAudioFromAPI,
+  getPlaybackAudioForMeditation,
   getPlayableAudioForMeditation,
+  getSavedAudio,
   hashText,
   purgeStaleAudioCache,
+  saveGeneratedAudio,
 } from "@/services/audioGenerationService";
+import {
+  addGeneratedAudioRecord,
+  getFreeVoiceGenerationUsed,
+  hasGeneratedAudioRecord,
+  setFreeVoiceGenerationUsed,
+} from "@/services/freeVersionStorage";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -341,71 +350,175 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         setGenerationProgress(`Retrying "${meditation.title}"… (attempt ${attempt})`);
       };
 
+      const cacheKey = audioCacheKey(
+        meditationId,
+        vt,
+        meditation.textVersion,
+        cv?.voiceId
+      );
+
+      // Pre-generation duplicate check — if we already have saved audio for
+      // this exact meditation+voice, use it and skip the API call.
+      const alreadySaved = await getSavedAudio(cacheKey);
+      if (alreadySaved) {
+        console.log(`Using saved audio: "${meditationId}"`);
+        setAudioCache((prev) => ({ ...prev, [cacheKey]: alreadySaved }));
+        setStaleAudioIds((prev) => prev.filter((id) => id !== meditationId));
+        return alreadySaved;
+      }
+
+      // Default voices (female/male) come from the server-cached endpoint —
+      // the Expo client never calls ElevenLabs for them. Free-version gating
+      // applies only to custom-voice generation.
+      if (vt !== "custom" || !cv) {
+        try {
+          const { uri, source } = await getPlayableAudioForMeditation(
+            meditationId,
+            vt,
+            meditation.textVersion,
+            cv?.voiceId,
+            BASE_URL,
+            meditation.defaultAudioUrl,
+            handleRetry
+          );
+
+          if (uri) {
+            console.log(`Using default audio: "${meditationId}"`);
+            setAudioCache((prev) => ({ ...prev, [cacheKey]: uri }));
+            setStaleAudioIds((prev) => prev.filter((id) => id !== meditationId));
+            if (source === "generated") {
+              console.log(`[AudioGen] Default audio cached: "${meditationId}"`);
+            }
+          }
+          return uri;
+        } catch (err) {
+          console.error(
+            `[AudioGen] generateAudio (default) crashed for "${meditationId}":`,
+            err
+          );
+          return null;
+        }
+      }
+
+      // Custom voice path — enforce the one-free-generation rule.
+      const voiceKey = cv.voiceId;
+
+      // The free-generation flag is the source of truth for blocking. We only
+      // reach this point if the saved cache lookup above missed; if the user
+      // has already used their free generation, block here (regardless of
+      // whether a stale generatedAudioRecords entry still exists). The
+      // playback path will fall back to default audio.
+      if (await getFreeVoiceGenerationUsed()) {
+        const reason = (await hasGeneratedAudioRecord(meditationId, voiceKey))
+          ? "free generation already used; saved audio missing — falling back"
+          : "free generation already used";
+        console.log(`Generation blocked: "${meditationId}" (${reason})`);
+        showSinglePlayError("You have already generated your free meditation");
+        return null;
+      }
+
+      console.log(`Generating meditation: "${meditationId}" in custom voice`);
       try {
-        const { uri, source } = await getPlayableAudioForMeditation(
+        const data = await generateAudioFromAPI(
           meditationId,
-          vt,
-          meditation.textVersion,
-          cv?.voiceId,
+          "custom",
+          voiceKey,
           BASE_URL,
-          meditation.defaultAudioUrl,
           handleRetry
         );
-
-        if (uri) {
-          const cacheKey = audioCacheKey(meditationId, vt, meditation.textVersion, cv?.voiceId);
-          setAudioCache((prev) => ({ ...prev, [cacheKey]: uri }));
-          setStaleAudioIds((prev) => prev.filter((id) => id !== meditationId));
-          if (source === "generated") {
-            console.log(`[AudioGen] Audio generated and cached: "${meditationId}"`);
-          }
+        if (!data) {
+          console.warn(`[AudioGen] Generation failed for "${meditationId}"`);
+          return null;
         }
-
+        const uri = await saveGeneratedAudio(cacheKey, data);
+        await setFreeVoiceGenerationUsed(true);
+        await addGeneratedAudioRecord(meditationId, voiceKey);
+        setAudioCache((prev) => ({ ...prev, [cacheKey]: uri }));
+        setStaleAudioIds((prev) => prev.filter((id) => id !== meditationId));
+        console.log(`[AudioGen] Audio generated and cached: "${meditationId}"`);
         return uri;
       } catch (err) {
         console.error(`[AudioGen] generateAudio crashed for "${meditationId}":`, err);
         return null;
       }
     },
-    [setGenerationProgress]
+    [setGenerationProgress, showSinglePlayError]
   );
 
   const generateMissingAudiosForUser = useCallback(
     async (voiceId: string, voiceType: VoiceType): Promise<void> => {
+      // Free-version rule: a user is allowed exactly ONE custom-voice
+      // generation. Instead of batch-generating every meditation in the
+      // user's voice (which would burn multiple ElevenLabs calls), we
+      // generate at most ONE — the first meditation that doesn't already
+      // have saved audio. All other meditations fall back to default audio
+      // at playback time.
+      if (voiceType !== "custom") {
+        // Default voices are served from the server-cached endpoint.
+        // No client-side batch generation is needed.
+        console.log(
+          `[AudioGen] Skipping batch generation for default voice "${voiceType}"`
+        );
+        return;
+      }
+
+      if (await getFreeVoiceGenerationUsed()) {
+        console.log(
+          `Generation blocked: batch (free generation already used, voice="${voiceId}")`
+        );
+        return;
+      }
+
       const freeMeditations: MeditationRef[] = MEDITATIONS.filter(
         (m) => m.isFree && m.isActive
       );
 
+      // Pick the first meditation that does not already have saved audio
+      // for this voice. If they're all already saved, there's nothing to do.
+      let target: MeditationRef | undefined;
+      let targetTextVersion = "";
+      for (const m of freeMeditations) {
+        const tv = TEXT_VERSIONS[m.id] ?? hashText(m.text);
+        const ck = audioCacheKey(m.id, "custom", tv, voiceId);
+        const saved = await getSavedAudio(ck);
+        if (!saved) {
+          target = m;
+          targetTextVersion = tv;
+          break;
+        }
+      }
+
+      if (!target) {
+        console.log(`[AudioGen] Batch skipped: all meditations already saved`);
+        return;
+      }
+
       setIsBatchGenerating(true);
-      setBatchProgress("Preparing your meditations…");
+      setBatchProgress(`Generating "${target.title}"…`);
       console.log(
-        `[AudioGen] Queue started: batch generation for voice="${voiceId}", ${freeMeditations.length} meditations`
+        `Generating meditation: "${target.id}" in custom voice (one-time free generation)`
       );
 
-      await _batchGenerate(
-        voiceType,
-        voiceId,
-        TEXT_VERSIONS,
-        freeMeditations,
-        BASE_URL,
-        (current, total, title) => {
-          const msg = `Generating "${title}" (${current}/${total})…`;
-          setBatchProgress(msg);
-          // Update audioCache entry so UI reflects new audio
-          const cacheKey = audioCacheKey(
-            freeMeditations[current - 1]?.id ?? "",
-            voiceType,
-            TEXT_VERSIONS[freeMeditations[current - 1]?.id ?? ""] ?? "",
-            voiceId
-          );
-          if (_memCache[cacheKey]) {
-            setAudioCache((prev) => ({
-              ...prev,
-              [cacheKey]: _memCache[cacheKey],
-            }));
-          }
+      try {
+        const data = await generateAudioFromAPI(
+          target.id,
+          "custom",
+          voiceId,
+          BASE_URL
+        );
+        if (data) {
+          const ck = audioCacheKey(target.id, "custom", targetTextVersion, voiceId);
+          const uri = await saveGeneratedAudio(ck, data);
+          await setFreeVoiceGenerationUsed(true);
+          await addGeneratedAudioRecord(target.id, voiceId);
+          setAudioCache((prev) => ({ ...prev, [ck]: uri }));
+          console.log(`[AudioGen] Audio generated and cached: "${target.id}"`);
+        } else {
+          console.warn(`[AudioGen] Batch generation failed for "${target.id}"`);
         }
-      );
+      } catch (err) {
+        console.warn(`[AudioGen] Batch generation error for "${target.id}":`, err);
+      }
 
       setIsBatchGenerating(false);
       setBatchProgress("");
@@ -531,11 +644,31 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       let audioUrl: string | null = _memCache[cacheKey] ?? null;
 
       if (!audioUrl) {
+        // Playback-safe path: only loads saved audio or falls back to default.
+        // It NEVER calls the ElevenLabs /generate endpoint, satisfying the
+        // free-version rule that pressing play must not trigger generation.
         setGenerationProgress(`Preparing "${meditation.title}"…`);
         setIsGenerating(true);
-        audioUrl = await generateAudio(meditation.id);
+        const { uri, source } = await getPlaybackAudioForMeditation(
+          meditation.id,
+          vt,
+          meditation.textVersion,
+          cv?.voiceId,
+          BASE_URL
+        );
+        audioUrl = uri;
+        if (uri) {
+          if (source === "saved") {
+            console.log(`Using saved audio: "${meditation.id}"`);
+          } else if (source === "default") {
+            console.log(`Using default audio: "${meditation.id}"`);
+          }
+          setAudioCache((prev) => ({ ...prev, [cacheKey]: uri }));
+        }
         setIsGenerating(false);
         setGenerationProgress("");
+      } else {
+        console.log(`Using saved audio: "${meditation.id}" (mem-cache)`);
       }
 
       if (stoppedRef.current) return;
@@ -612,7 +745,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         queuePosRef.current = -1;
       }
     },
-    [generateAudio, playAudioUrl, showPlaybackError, sleepGuarded]
+    [playAudioUrl, showPlaybackError, sleepGuarded]
   );
 
   const startQueue = useCallback(
@@ -705,11 +838,29 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       let audioUrl: string | null = _memCache[cacheKey] ?? null;
 
       if (!audioUrl) {
+        // Playback-safe: never triggers ElevenLabs /generate.
         setGenerationProgress(`Preparing "${meditation.title}"…`);
         setIsGenerating(true);
-        audioUrl = await generateAudio(meditation.id);
+        const { uri, source } = await getPlaybackAudioForMeditation(
+          meditation.id,
+          vt,
+          meditation.textVersion,
+          cv?.voiceId,
+          BASE_URL
+        );
+        audioUrl = uri;
+        if (uri) {
+          if (source === "saved") {
+            console.log(`Using saved audio: "${meditation.id}"`);
+          } else if (source === "default") {
+            console.log(`Using default audio: "${meditation.id}"`);
+          }
+          setAudioCache((prev) => ({ ...prev, [cacheKey]: uri }));
+        }
         setIsGenerating(false);
         setGenerationProgress("");
+      } else {
+        console.log(`Using saved audio: "${meditation.id}" (mem-cache)`);
       }
 
       if (!audioUrl || stoppedRef.current) {
@@ -748,7 +899,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         currentIndexRef.current = -1;
       }
     },
-    [stopPlayback, generateAudio, playAudioUrl, showSinglePlayError]
+    [stopPlayback, playAudioUrl, showSinglePlayError]
   );
 
   const loopMeditation = useCallback(

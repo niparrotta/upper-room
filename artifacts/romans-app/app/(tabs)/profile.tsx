@@ -20,6 +20,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useMeditation } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
+import {
+  getHasRecordedVoice,
+  setHasRecordedVoice,
+} from "@/services/freeVersionStorage";
 
 const RECORDING_SCRIPT = `The morning light came in slowly through the window, casting long shadows across the floor. She sat at the kitchen table with a warm cup of coffee, watching the steam rise and disappear into the air. Outside, the neighborhood was quiet — just birdsong and the distant sound of a car driving past. She took a deep breath and reminded herself that today was a fresh start, full of possibility.`;
 
@@ -146,6 +150,13 @@ export default function ProfileScreen() {
   useEffect(() => () => stopTimer(), [stopTimer]);
 
   const startRecording = async () => {
+    // Free-version rule: a user is only allowed to record their voice once.
+    if (await getHasRecordedVoice()) {
+      console.log("Recording blocked");
+      Alert.alert("Already Recorded", "You have already recorded your voice");
+      return;
+    }
+
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
 
     if (Platform.OS === "web") {
@@ -206,6 +217,9 @@ export default function ProfileScreen() {
     if (Platform.OS === "web") {
       mediaRecorderRef.current?.stop();
       setRecordingState("recorded");
+      // Mark that the user has recorded a voice — re-recording is now blocked.
+      await setHasRecordedVoice(true);
+      console.log("[Profile] hasRecordedVoice set to true (web recording)");
       return;
     }
 
@@ -218,6 +232,9 @@ export default function ProfileScreen() {
       setRecordingUri(uri ?? null);
       setRecordingState("recorded");
       await ExpoAudio.setAudioModeAsync({ allowsRecordingIOS: false });
+      // Mark that the user has recorded a voice — re-recording is now blocked.
+      await setHasRecordedVoice(true);
+      console.log("[Profile] hasRecordedVoice set to true (native recording)");
     } catch {
       Alert.alert("Error", "Could not stop recording.");
     }

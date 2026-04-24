@@ -282,6 +282,61 @@ export async function getPlayableAudioForMeditation(
   return { uri, source: "generated" };
 }
 
+// ─── Playback-safe audio fetch (NEVER calls /generate) ────────────────────
+
+/**
+ * Returns a playable audio URI WITHOUT ever invoking the ElevenLabs
+ * /generate endpoint. Used by the playback path so pressing play can
+ * never trigger a custom-voice generation.
+ *
+ * Resolution order:
+ *   1. Saved audio for the requested voice (mem-cache or disk).
+ *   2. For default voices (female/male): server-cached default audio
+ *      (GET /api/meditations/:id/audio/:voiceType — generated on the
+ *      server once, then cached to disk; out of scope per the task).
+ *   3. For custom voices with no saved audio: fall back to the female
+ *      default voice (also via the server-cached endpoint).
+ *
+ * Returns the URI plus a source tag for logging:
+ *   - "saved"   — found cached audio for the requested voice
+ *   - "default" — used the default server-cached audio
+ *   - "failed"  — could not obtain any audio
+ */
+export async function getPlaybackAudioForMeditation(
+  meditationId: string,
+  voiceType: VoiceType,
+  textVersion: string,
+  customVoiceId: string | undefined,
+  baseUrl: string
+): Promise<{ uri: string | null; source: "saved" | "default" | "failed" }> {
+  // 1. Saved audio for the exact requested voice
+  const cacheKey = audioCacheKey(meditationId, voiceType, textVersion, customVoiceId);
+  const saved = await getSavedAudio(cacheKey);
+  if (saved) return { uri: saved, source: "saved" };
+
+  // 2. Default voice path — fetch server-cached default audio
+  const fallbackVoice: "female" | "male" =
+    voiceType === "male" ? "male" : "female";
+  const fallbackKey = audioCacheKey(meditationId, fallbackVoice, textVersion);
+  const savedFallback = await getSavedAudio(fallbackKey);
+  if (savedFallback) return { uri: savedFallback, source: "default" };
+
+  // Fetch default audio from the server-cached endpoint and persist locally.
+  const url = `${baseUrl}/api/meditations/${meditationId}/audio/${fallbackVoice}`;
+  try {
+    const response = await _fetchWithRetry(url, {}, MAX_RETRIES);
+    if (response?.ok) {
+      const data = await response.arrayBuffer();
+      const uri = await saveGeneratedAudio(fallbackKey, data);
+      return { uri, source: "default" };
+    }
+  } catch (err) {
+    console.warn(`[AudioGen] Default audio fetch failed for "${meditationId}":`, err);
+  }
+
+  return { uri: null, source: "failed" };
+}
+
 // ─── Batch generation ──────────────────────────────────────────────────────
 
 export interface MeditationRef {
