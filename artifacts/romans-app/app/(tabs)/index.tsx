@@ -238,8 +238,8 @@ export default function LibraryScreen() {
             style={[
               styles.ownerCard,
               {
-                backgroundColor: colors.highlight,
-                borderColor: colors.gold,
+                backgroundColor: "rgba(255,255,255,0.025)",
+                borderColor: "rgba(212,175,55,0.28)",
               },
             ]}
           >
@@ -286,7 +286,10 @@ export default function LibraryScreen() {
                 styles.ownerBtn,
                 {
                   backgroundColor:
-                    ownerGenStatus !== null ? colors.highlightStrong : colors.gold,
+                    ownerGenStatus !== null
+                      ? "rgba(255,255,255,0.04)"
+                      : "rgba(212,175,55,0.16)",
+                  borderColor: "rgba(212,175,55,0.40)",
                   opacity: pressed ? 0.85 : 1,
                 },
               ]}
@@ -306,12 +309,12 @@ export default function LibraryScreen() {
                 </>
               ) : (
                 <>
-                  <Feather name="zap" size={15} color={colors.deepNavy} />
+                  <Feather name="zap" size={14} color={colors.gold} />
                   <Text
                     style={[
                       styles.ownerBtnText,
                       {
-                        color: colors.deepNavy,
+                        color: colors.gold,
                         fontFamily: "Inter_600SemiBold",
                       },
                     ]}
@@ -560,7 +563,7 @@ export default function LibraryScreen() {
                             : colors.card,
                           borderColor: isActive
                             ? "rgba(212,175,55,0.45)"
-                            : "rgba(255,255,255,0.06)",
+                            : "rgba(255,255,255,0.08)",
                           opacity: pressed ? 0.88 : 1,
                         },
                       ]}
@@ -763,13 +766,13 @@ const styles = StyleSheet.create({
   upgradeSubtitle: { fontSize: 12, lineHeight: 17 },
   ownerCard: {
     paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingVertical: 8,
     borderRadius: 14,
     borderWidth: 1,
     borderStyle: "dashed",
-    marginBottom: 16,
-    gap: 8,
-    opacity: 0.85,
+    marginBottom: 18,
+    gap: 6,
+    opacity: 0.7,
   },
   ownerHeaderRow: {
     flexDirection: "row",
@@ -786,20 +789,21 @@ const styles = StyleSheet.create({
     letterSpacing: 0.8,
   },
   ownerCardTitle: {
-    fontSize: 14,
+    fontSize: 13,
     flex: 1,
   },
   ownerCardSubtitle: {
-    fontSize: 12,
-    lineHeight: 17,
+    fontSize: 11,
+    lineHeight: 16,
   },
   ownerBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    paddingVertical: 10,
+    paddingVertical: 8,
     borderRadius: 10,
+    borderWidth: 1,
   },
   ownerBtnText: {
     fontSize: 14,
@@ -839,11 +843,11 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   categorySection: {
-    marginBottom: 44,
+    marginBottom: 56,
   },
   categoryHeader: {
-    marginTop: 4,
-    marginBottom: 10,
+    marginTop: 12,
+    marginBottom: 6,
     gap: 3,
   },
   categoryName: {
@@ -860,14 +864,16 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingVertical: 14,
     overflow: "hidden",
-    // Soft, premium shadow — barely there but lifts the card off the navy bg.
+    // Soft, premium elevation — barely there but lifts the card off the
+    // navy background. Combined with a faint light edge (borderColor on
+    // each card instance) this reads as a calm, intentional surface.
     shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.22,
-    shadowRadius: 8,
-    elevation: 3,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.28,
+    shadowRadius: 12,
+    elevation: 4,
   },
   cardRow: {
     flexDirection: "row",
