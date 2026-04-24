@@ -10,23 +10,24 @@ import { useColors } from "@/hooks/useColors";
 /**
  * NowPlayingCard
  * ──────────────
- * Read-only view over the global player state from `useMeditation`.
- * Buttons only call existing playback functions — no audio is generated
- * here, no second audio instance is created, and no queue mutations
- * happen beyond the existing prev/next/loop helpers.
+ * Compact, premium "now playing" surface that lives at the top of the
+ * Library tab. Read-only view over `useMeditation` — buttons only call
+ * existing playback helpers, no audio is generated here, no second
+ * audio instance is created.
+ *
+ * When no track is loaded, the same slot renders a soft placeholder
+ * card with the copy "Choose a meditation to begin" so the layout
+ * never collapses.
  */
 export function NowPlayingCard() {
   const colors = useColors();
   const {
     currentTrack,
-    nextTrack,
     isPlaying,
     isPaused,
     loopMode,
     pause,
     resume,
-    nextTrack_action,
-    previousTrack,
     toggleLoopMode,
     playMeditation,
     currentMeditationIndex,
@@ -42,12 +43,56 @@ export function NowPlayingCard() {
     return Math.max(0, Math.min(1, ratio));
   }, [playbackPositionMs, playbackDurationMs]);
 
-  if (!currentTrack || currentMeditationIndex < 0) return null;
+  // Placeholder: no track selected yet.
+  if (!currentTrack || currentMeditationIndex < 0) {
+    return (
+      <View
+        style={[
+          styles.placeholderCard,
+          {
+            backgroundColor: "rgba(255,255,255,0.025)",
+            borderColor: "rgba(212,175,55,0.18)",
+          },
+        ]}
+      >
+        <View
+          style={[
+            styles.placeholderIcon,
+            {
+              backgroundColor: "rgba(201,169,110,0.10)",
+              borderColor: "rgba(201,169,110,0.28)",
+            },
+          ]}
+        >
+          <Feather name="headphones" size={18} color={colors.gold} />
+        </View>
+        <View style={styles.placeholderText}>
+          <Text
+            style={[
+              styles.placeholderEyebrow,
+              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            NOW PLAYING
+          </Text>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.placeholderTitle,
+              { color: colors.cream, fontFamily: "Inter_500Medium" },
+            ]}
+          >
+            Choose a meditation to begin
+          </Text>
+        </View>
+      </View>
+    );
+  }
 
   const queuePos = currentQueue.indexOf(currentMeditationIndex);
   const positionLabel =
     currentQueue.length > 1 && queuePos >= 0
-      ? `${currentTrack.category} · Track ${queuePos + 1} of ${currentQueue.length}`
+      ? `${currentTrack.category} · ${queuePos + 1} of ${currentQueue.length}`
       : currentTrack.category;
 
   const handlePlayPause = () => {
@@ -66,7 +111,6 @@ export function NowPlayingCard() {
 
   const loopActive = loopMode !== "off";
   const loopOne = loopMode === "one";
-  const loopQueue = loopMode === "queue";
 
   const showingPaused = isPlaying && isPaused;
 
@@ -75,19 +119,19 @@ export function NowPlayingCard() {
       style={[
         styles.card,
         {
-          backgroundColor: colors.highlightStrong,
-          borderColor: colors.gold,
+          backgroundColor: "rgba(212,175,55,0.10)",
+          borderColor: "rgba(212,175,55,0.40)",
         },
       ]}
     >
       <LinearGradient
-        colors={["rgba(212,175,55,0.18)", "rgba(212,175,55,0.04)"]}
+        colors={["rgba(212,175,55,0.14)", "rgba(212,175,55,0.02)"]}
         style={StyleSheet.absoluteFillObject}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
       />
 
-      {/* Top row: status label + Now Playing pill */}
+      {/* Top row: status label + category meta */}
       <View style={styles.topRow}>
         <View style={styles.labelGroup}>
           <View
@@ -109,6 +153,7 @@ export function NowPlayingCard() {
           </Text>
         </View>
         <Text
+          numberOfLines={1}
           style={[
             styles.metaLabel,
             { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
@@ -159,31 +204,12 @@ export function NowPlayingCard() {
         </View>
       </View>
 
-      {/* Next-up line */}
-      <View style={styles.nextRow}>
-        <Feather
-          name={nextTrack ? "skip-forward" : "check-circle"}
-          size={12}
-          color={colors.creamMuted}
-        />
-        <Text
-          numberOfLines={1}
-          style={[
-            styles.nextText,
-            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-          ]}
-        >
-          {nextTrack
-            ? `Next: ${nextTrack.title}`
-            : loopQueue
-              ? "Loops back to start"
-              : "End of queue"}
-        </Text>
-      </View>
-
-      {/* Controls */}
+      {/* Controls — loop indicator + play/pause only.
+          Prev / Next and the "Next: …" hint were intentionally removed
+          for a calmer, more premium look. The underlying helpers
+          (previousTrack, nextTrack_action) remain in MeditationContext
+          for other surfaces. */}
       <View style={styles.controls}>
-        {/* Loop toggle */}
         <Pressable
           onPress={() => {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -194,9 +220,11 @@ export function NowPlayingCard() {
             styles.iconBtn,
             {
               backgroundColor: loopActive
-                ? "rgba(212,175,55,0.20)"
+                ? "rgba(212,175,55,0.18)"
                 : "rgba(255,255,255,0.04)",
-              borderColor: loopActive ? colors.gold : colors.border,
+              borderColor: loopActive
+                ? "rgba(212,175,55,0.55)"
+                : colors.border,
               opacity: pressed ? 0.8 : 1,
             },
           ]}
@@ -222,26 +250,6 @@ export function NowPlayingCard() {
           )}
         </Pressable>
 
-        {/* Previous */}
-        <Pressable
-          onPress={() => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            previousTrack();
-          }}
-          hitSlop={8}
-          style={({ pressed }) => [
-            styles.iconBtn,
-            {
-              backgroundColor: "rgba(255,255,255,0.04)",
-              borderColor: colors.border,
-              opacity: pressed ? 0.8 : 1,
-            },
-          ]}
-        >
-          <Feather name="skip-back" size={18} color={colors.cream} />
-        </Pressable>
-
-        {/* Play / Pause */}
         <Pressable
           onPress={handlePlayPause}
           hitSlop={8}
@@ -256,28 +264,6 @@ export function NowPlayingCard() {
             color={colors.deepNavy}
           />
         </Pressable>
-
-        {/* Next */}
-        <Pressable
-          onPress={() => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            nextTrack_action();
-          }}
-          hitSlop={8}
-          style={({ pressed }) => [
-            styles.iconBtn,
-            {
-              backgroundColor: "rgba(255,255,255,0.04)",
-              borderColor: colors.border,
-              opacity: pressed ? 0.8 : 1,
-            },
-          ]}
-        >
-          <Feather name="skip-forward" size={18} color={colors.cream} />
-        </Pressable>
-
-        {/* Spacer to balance the loop button on the left */}
-        <View style={styles.iconBtnSpacer} />
       </View>
     </View>
   );
@@ -285,16 +271,50 @@ export function NowPlayingCard() {
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 18,
+    borderRadius: 20,
     borderWidth: 1,
-    padding: 18,
-    marginBottom: 20,
+    paddingHorizontal: 18,
+    paddingTop: 16,
+    paddingBottom: 16,
+    marginBottom: 24,
     overflow: "hidden",
+  },
+  placeholderCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    borderRadius: 20,
+    borderWidth: 1,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    marginBottom: 24,
+  },
+  placeholderIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  placeholderText: {
+    flex: 1,
+    gap: 3,
+  },
+  placeholderEyebrow: {
+    fontSize: 10,
+    letterSpacing: 1.4,
+    textTransform: "uppercase",
+  },
+  placeholderTitle: {
+    fontSize: 14,
+    lineHeight: 19,
   },
   topRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: 12,
     marginBottom: 10,
   },
   labelGroup: {
@@ -303,22 +323,24 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   statusDot: {
-    width: 8,
-    height: 8,
+    width: 7,
+    height: 7,
     borderRadius: 4,
   },
   label: {
-    fontSize: 11,
+    fontSize: 10,
     letterSpacing: 1.4,
     textTransform: "uppercase",
   },
   metaLabel: {
     fontSize: 11,
     letterSpacing: 0.4,
+    flexShrink: 1,
+    textAlign: "right",
   },
   title: {
-    fontSize: 20,
-    lineHeight: 26,
+    fontSize: 19,
+    lineHeight: 25,
     marginBottom: 4,
   },
   scripture: {
@@ -327,7 +349,7 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   progressWrap: {
-    marginBottom: 12,
+    marginBottom: 14,
   },
   progressTrack: {
     height: 3,
@@ -338,21 +360,11 @@ const styles = StyleSheet.create({
     height: "100%",
     borderRadius: 2,
   },
-  nextRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginBottom: 16,
-  },
-  nextText: {
-    fontSize: 12,
-    flex: 1,
-  },
   controls: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 10,
+    gap: 12,
   },
   iconBtn: {
     width: 42,
@@ -363,21 +375,17 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     overflow: "hidden",
   },
-  iconBtnSpacer: {
-    width: 42,
-    height: 42,
-  },
   playBtn: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
     alignItems: "center",
     justifyContent: "center",
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 6,
+    shadowOpacity: 0.18,
+    shadowRadius: 6,
+    elevation: 4,
   },
   loopBadge: {
     position: "absolute",

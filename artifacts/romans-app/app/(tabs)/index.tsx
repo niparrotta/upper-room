@@ -32,6 +32,18 @@ import {
 
 const CATEGORIES: MeditationCategory[] = ["Peace", "Anxiety", "Grief", "Confidence"];
 
+// Visual-only mapping — picks a soft, calm icon per category for the
+// meditation-card thumbnail. Pure cosmetic; no behavior depends on it.
+const CATEGORY_ICON: Record<
+  MeditationCategory,
+  React.ComponentProps<typeof Feather>["name"]
+> = {
+  Peace: "feather",
+  Anxiety: "wind",
+  Grief: "droplet",
+  Confidence: "sun",
+};
+
 function queuesMatch(a: number[], b: number[]) {
   return a.length === b.length && a.every((v, i) => v === b[i]);
 }
@@ -61,7 +73,6 @@ export default function LibraryScreen() {
   const { user, token } = useAuth();
   const {
     currentMeditationIndex,
-    currentTrack,
     isPlaying,
     loopMode,
     currentQueue,
@@ -69,7 +80,6 @@ export default function LibraryScreen() {
     preparingTitle,
     playAll,
     loopAll,
-    playCategory,
     playMeditation,
     stopPlayback,
     voiceForMeditation,
@@ -151,8 +161,9 @@ export default function LibraryScreen() {
   }, [token, user?.customVoiceId]);
 
   const topPad = Platform.OS === "web" ? 67 + 16 : insets.top + 16;
-  // Tab bar is ~84pt; leave breathing room so nothing hides behind it.
-  const botPad = Platform.OS === "web" ? 34 + 110 : insets.bottom + 110;
+  // Tab bar is ~84pt; leave generous breathing room so the last
+  // meditation card never hides behind it on any device.
+  const botPad = Platform.OS === "web" ? 34 + 140 : insets.bottom + 140;
 
   const allIndices = MEDITATIONS.map((_, i) => i);
   const isPlayAllActive =
@@ -176,18 +187,6 @@ export default function LibraryScreen() {
       return;
     }
     loopAll();
-  };
-
-  const handlePlayCategory = (category: MeditationCategory) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    const indices = categoryIndices(category);
-    const isActive =
-      isPlaying && queuesMatch(currentQueue, indices) && loopMode !== "queue";
-    if (isActive) {
-      stopPlayback();
-      return;
-    }
-    playCategory(category);
   };
 
   const handleMeditationPress = (index: number) => {
@@ -458,64 +457,69 @@ export default function LibraryScreen() {
         {/* Now Playing card — sits above the global controls */}
         <NowPlayingCard />
 
-        {/* Global controls — hidden while a track is loaded in the Now
-            Playing card, since stop / pause / loop are operated from there.
-            When nothing is playing, surface clean Play All / Loop All. */}
-        {!currentTrack && (
-          <View style={styles.globalControls}>
-            <Pressable
-              onPress={handlePlayAll}
-              style={({ pressed }) => [
-                styles.controlBtn,
+        {/* Top-level actions — always visible per the premium-pass spec
+            ("keep exactly two top-level actions in their current row").
+            Labels and icons stay constant; only the underlying handlers
+            decide whether the action toggles the queue on or off. The
+            visual treatment is intentionally static so the row reads as
+            two clean primary actions rather than mode switches. */}
+        <View style={styles.globalControls}>
+          <Pressable
+            onPress={handlePlayAll}
+            style={({ pressed }) => [
+              styles.controlBtn,
+              {
+                backgroundColor: colors.gold,
+                borderColor: colors.gold,
+                opacity: pressed ? 0.85 : 1,
+              },
+            ]}
+          >
+            <Feather name="play" size={15} color={colors.deepNavy} />
+            <Text
+              style={[
+                styles.controlBtnText,
                 {
-                  backgroundColor: colors.gold,
-                  borderColor: colors.gold,
-                  opacity: pressed ? 0.85 : 1,
+                  color: colors.deepNavy,
+                  fontFamily: "Inter_600SemiBold",
                 },
               ]}
             >
-              <Feather name="play" size={16} color={colors.deepNavy} />
-              <Text
-                style={[
-                  styles.controlBtnText,
-                  {
-                    color: colors.deepNavy,
-                    fontFamily: "Inter_600SemiBold",
-                  },
-                ]}
-              >
-                Play All
-              </Text>
-            </Pressable>
+              Play All
+            </Text>
+          </Pressable>
 
-            <Pressable
-              onPress={handleLoopAll}
-              style={({ pressed }) => [
-                styles.controlBtn,
+          <Pressable
+            onPress={handleLoopAll}
+            style={({ pressed }) => [
+              styles.controlBtn,
+              {
+                backgroundColor: "rgba(255,255,255,0.04)",
+                borderColor: "rgba(212,175,55,0.30)",
+                opacity: pressed ? 0.85 : 1,
+              },
+            ]}
+          >
+            <Feather name="repeat" size={15} color={colors.gold} />
+            <Text
+              style={[
+                styles.controlBtnText,
                 {
-                  backgroundColor: colors.highlight,
-                  borderColor: colors.border,
-                  opacity: pressed ? 0.8 : 1,
+                  color: colors.gold,
+                  fontFamily: "Inter_600SemiBold",
                 },
               ]}
             >
-              <Feather name="repeat" size={16} color={colors.gold} />
-              <Text
-                style={[
-                  styles.controlBtnText,
-                  {
-                    color: colors.gold,
-                    fontFamily: "Inter_600SemiBold",
-                  },
-                ]}
-              >
-                Loop All
-              </Text>
-            </Pressable>
-          </View>
-        )}
+              Loop All
+            </Text>
+          </Pressable>
+        </View>
 
-        {/* Category sections */}
+        {/* Category sections.
+            Per-category Play / Stop button has been removed from the
+            visible header per the premium-pass spec. The
+            `playCategory` / `loopCategory` helpers in MeditationContext
+            remain untouched and can be surfaced elsewhere later. */}
         {CATEGORIES.map((category) => {
           const meta = CATEGORY_META[category];
           const indices = categoryIndices(category);
@@ -523,73 +527,30 @@ export default function LibraryScreen() {
             index: i,
             meditation: MEDITATIONS[i],
           }));
-          const isPlayCatActive =
-            isPlaying &&
-            queuesMatch(currentQueue, indices) &&
-            loopMode !== "queue";
+          const categoryIcon = CATEGORY_ICON[category];
 
           return (
             <View key={category} style={styles.categorySection}>
-              {/* Category header — single primary action (Play). The
-                  per-category Loop function is preserved in the context
-                  but no longer surfaced in the visible row. */}
               <View style={styles.categoryHeader}>
-                <View style={styles.categoryHeaderText}>
-                  <Text
-                    style={[
-                      styles.categoryName,
-                      { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-                    ]}
-                  >
-                    {category}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.categorySubtitle,
-                      {
-                        color: colors.creamMuted,
-                        fontFamily: "Inter_400Regular",
-                      },
-                    ]}
-                  >
-                    {meta.subtitle}
-                  </Text>
-                </View>
-                <Pressable
-                  onPress={() => handlePlayCategory(category)}
-                  hitSlop={6}
-                  style={({ pressed }) => [
-                    styles.categoryBtn,
+                <Text
+                  style={[
+                    styles.categoryName,
+                    { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                  ]}
+                >
+                  {category}
+                </Text>
+                <Text
+                  style={[
+                    styles.categorySubtitle,
                     {
-                      backgroundColor: isPlayCatActive
-                        ? colors.gold
-                        : "transparent",
-                      borderColor: isPlayCatActive
-                        ? colors.gold
-                        : "rgba(212,175,55,0.45)",
-                      opacity: pressed ? 0.8 : 1,
+                      color: colors.creamMuted,
+                      fontFamily: "Inter_400Regular",
                     },
                   ]}
                 >
-                  <Feather
-                    name={isPlayCatActive ? "square" : "play"}
-                    size={13}
-                    color={isPlayCatActive ? colors.deepNavy : colors.gold}
-                  />
-                  <Text
-                    style={[
-                      styles.categoryBtnText,
-                      {
-                        color: isPlayCatActive
-                          ? colors.deepNavy
-                          : colors.gold,
-                        fontFamily: "Inter_500Medium",
-                      },
-                    ]}
-                  >
-                    {isPlayCatActive ? "Stop" : "Play"}
-                  </Text>
-                </Pressable>
+                  {meta.subtitle}
+                </Text>
               </View>
 
               {/* Meditations */}
@@ -607,63 +568,51 @@ export default function LibraryScreen() {
                         styles.card,
                         {
                           backgroundColor: isActive
-                            ? colors.highlightStrong
+                            ? "rgba(212,175,55,0.10)"
                             : colors.card,
-                          borderColor: isActive ? colors.gold : colors.border,
-                          opacity: pressed ? 0.85 : 1,
+                          borderColor: isActive
+                            ? "rgba(212,175,55,0.45)"
+                            : "rgba(255,255,255,0.06)",
+                          opacity: pressed ? 0.88 : 1,
                         },
                       ]}
                     >
-                      {isActive && (
-                        <LinearGradient
-                          colors={[colors.highlightStrong, "transparent"]}
-                          style={styles.cardGlow}
-                          start={{ x: 0, y: 0 }}
-                          end={{ x: 1, y: 1 }}
-                        />
-                      )}
+                      <View style={styles.cardRow}>
+                        {/* Thumbnail — soft gold→navy gradient square
+                            with a calm category icon. Purely decorative. */}
+                        <View style={styles.cardThumb}>
+                          <LinearGradient
+                            colors={[
+                              "rgba(212,175,55,0.30)",
+                              "rgba(30,42,64,0.60)",
+                            ]}
+                            style={StyleSheet.absoluteFillObject}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 1 }}
+                          />
+                          <Feather
+                            name={categoryIcon}
+                            size={18}
+                            color={colors.gold}
+                          />
+                        </View>
 
-                      <View style={styles.cardTop}>
+                        {/* Title / scripture / preview */}
                         <View style={styles.cardInfo}>
-                          <View style={styles.cardTitleRow}>
-                            {isActive && (
-                              <View
-                                style={[
-                                  styles.activePill,
-                                  { backgroundColor: colors.gold },
-                                ]}
-                              >
-                                <Feather
-                                  name="volume-2"
-                                  size={9}
-                                  color={colors.deepNavy}
-                                />
-                                <Text
-                                  style={[
-                                    styles.activePillText,
-                                    {
-                                      color: colors.deepNavy,
-                                      fontFamily: "Inter_600SemiBold",
-                                    },
-                                  ]}
-                                >
-                                  Playing
-                                </Text>
-                              </View>
-                            )}
-                            <Text
-                              style={[
-                                styles.cardTitle,
-                                {
-                                  color: colors.cream,
-                                  fontFamily: "Inter_600SemiBold",
-                                },
-                              ]}
-                            >
-                              {meditation.title}
-                            </Text>
-                          </View>
                           <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.cardTitle,
+                              {
+                                color: colors.cream,
+                                fontFamily: "Inter_600SemiBold",
+                              },
+                            ]}
+                          >
+                            {meditation.title}
+                          </Text>
+                          <Text
+                            numberOfLines={1}
                             style={[
                               styles.cardScripture,
                               {
@@ -674,74 +623,63 @@ export default function LibraryScreen() {
                           >
                             {meditation.scripture}
                           </Text>
-                        </View>
-
-                        <View style={styles.cardActions}>
-                          {/* Voice tag — show "Your voice" when applicable.
-                              Per-card Add-to-queue and Loop-one icons have
-                              been removed from the visible row to keep the
-                              card calm; their underlying functions remain
-                              in MeditationContext for future surfaces. */}
-                          {voice === "custom" && (
-                            <View
+                          <View style={styles.cardMetaRow}>
+                            <Text
+                              numberOfLines={1}
                               style={[
-                                styles.voiceTag,
+                                styles.cardPreview,
                                 {
-                                  backgroundColor: "rgba(212,175,55,0.18)",
-                                  borderColor: colors.gold,
+                                  color: colors.creamMuted,
+                                  fontFamily: "Inter_400Regular",
                                 },
                               ]}
                             >
-                              <Feather
-                                name="mic"
-                                size={10}
-                                color={colors.gold}
-                              />
-                              <Text
-                                style={[
-                                  styles.voiceTagText,
-                                  { color: colors.gold },
-                                ]}
-                              >
-                                Your voice
-                              </Text>
-                            </View>
-                          )}
-
-                          <View
-                            style={[
-                              styles.cardPlayIcon,
-                              {
-                                backgroundColor: isActive
-                                  ? colors.gold
-                                  : "rgba(212,175,55,0.12)",
-                                borderColor: isActive
-                                  ? colors.gold
-                                  : "rgba(212,175,55,0.4)",
-                              },
-                            ]}
-                          >
-                            <Feather
-                              name={isActive ? "pause" : "play"}
-                              size={16}
-                              color={isActive ? colors.deepNavy : colors.gold}
-                            />
+                              {meditation.text}
+                            </Text>
+                            {voice === "custom" && (
+                              <View style={styles.voiceTag}>
+                                <Feather
+                                  name="mic"
+                                  size={9}
+                                  color={colors.gold}
+                                />
+                                <Text
+                                  style={[
+                                    styles.voiceTagText,
+                                    {
+                                      color: colors.gold,
+                                      fontFamily: "Inter_500Medium",
+                                    },
+                                  ]}
+                                >
+                                  Your voice
+                                </Text>
+                              </View>
+                            )}
                           </View>
                         </View>
-                      </View>
 
-                      <Text
-                        numberOfLines={2}
-                        style={[
-                          styles.cardText,
-                          {
-                            color: colors.creamMuted,
-                            fontFamily: "Inter_400Regular",
-                          },
-                        ]}
-                      >
-                        {meditation.text}
-                      </Text>
+                        {/* Single play / pause action */}
+                        <View
+                          style={[
+                            styles.cardPlayIcon,
+                            {
+                              backgroundColor: isActive
+                                ? colors.gold
+                                : "rgba(212,175,55,0.10)",
+                              borderColor: isActive
+                                ? colors.gold
+                                : "rgba(212,175,55,0.30)",
+                            },
+                          ]}
+                        >
+                          <Feather
+                            name={isActive ? "pause" : "play"}
+                            size={16}
+                            color={isActive ? colors.deepNavy : colors.gold}
+                          />
+                        </View>
+                      </View>
                     </Pressable>
                   );
                 })}
@@ -762,8 +700,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   header: {
-    marginBottom: 28,
-    gap: 8,
+    marginBottom: 24,
+    gap: 6,
   },
   eyebrow: {
     fontSize: 11,
@@ -771,8 +709,8 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
   },
   title: {
-    fontSize: 28,
-    lineHeight: 36,
+    fontSize: 24,
+    lineHeight: 31,
     letterSpacing: -0.2,
   },
   statusBar: {
@@ -876,7 +814,7 @@ const styles = StyleSheet.create({
   globalControls: {
     flexDirection: "row",
     gap: 12,
-    marginBottom: 28,
+    marginBottom: 32,
   },
   controlBtn: {
     flex: 1,
@@ -885,124 +823,100 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 8,
     paddingVertical: 14,
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: 1,
   },
   controlBtnText: {
-    fontSize: 15,
+    fontSize: 14,
   },
   categorySection: {
-    marginBottom: 28,
+    marginBottom: 32,
   },
   categoryHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 12,
-    gap: 12,
-  },
-  categoryHeaderText: {
-    flex: 1,
-    minWidth: 0,
+    marginBottom: 14,
+    gap: 3,
   },
   categoryName: {
-    fontSize: 18,
-    marginBottom: 2,
+    fontSize: 17,
   },
   categorySubtitle: {
     fontSize: 12,
-  },
-  categoryBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  categoryBtnText: {
-    fontSize: 13,
+    letterSpacing: 0.2,
   },
   cards: {
-    gap: 10,
+    gap: 12,
   },
   card: {
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
-    padding: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     overflow: "hidden",
+    // Soft, premium shadow — barely there.
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.12,
+    shadowRadius: 4,
+    elevation: 1,
   },
-  cardGlow: {
-    ...StyleSheet.absoluteFillObject,
-    opacity: 0.4,
-  },
-  cardTop: {
+  cardRow: {
     flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    marginBottom: 8,
+    alignItems: "center",
+    gap: 12,
+  },
+  cardThumb: {
+    width: 48,
+    height: 48,
+    borderRadius: 12,
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
   },
   cardInfo: {
     flex: 1,
-    marginRight: 12,
-  },
-  cardTitleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: 6,
-    marginBottom: 3,
+    minWidth: 0,
+    gap: 2,
   },
   cardTitle: {
     fontSize: 15,
-    flexShrink: 1,
+    lineHeight: 19,
   },
   cardScripture: {
-    fontSize: 12,
+    fontSize: 11,
     letterSpacing: 0.4,
+    lineHeight: 15,
   },
-  activePill: {
+  cardMetaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 2,
+  },
+  cardPreview: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  voiceTag: {
     flexDirection: "row",
     alignItems: "center",
     gap: 3,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
-  },
-  activePillText: {
-    fontSize: 9,
-    letterSpacing: 0.6,
-    textTransform: "uppercase",
-  },
-  cardActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  voiceTag: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    borderRadius: 6,
-    borderWidth: 1,
+    backgroundColor: "rgba(212,175,55,0.12)",
   },
   voiceTagText: {
-    fontSize: 10,
-    fontFamily: "Inter_500Medium",
+    fontSize: 9,
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
   },
   cardPlayIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
-  },
-  cardText: {
-    fontSize: 13,
-    lineHeight: 19,
   },
 });
