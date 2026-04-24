@@ -29,7 +29,6 @@ import {
   generateAndSaveCustomAudio,
   getCustomVoiceUri,
 } from "@/services/audioGenerationService";
-import { getMeditationArtwork } from "@/services/meditationArtwork";
 
 const CATEGORIES: MeditationCategory[] = ["Peace", "Anxiety", "Grief", "Confidence"];
 
@@ -549,7 +548,7 @@ export default function LibraryScreen() {
                   const isActive =
                     currentMeditationIndex === index && isPlaying;
                   const voice = voiceForMeditation(meditation.id);
-                  const artwork = getMeditationArtwork(meditation.scripture);
+                  const artwork = meditation.artwork;
 
                   return (
                     <Pressable
@@ -569,14 +568,10 @@ export default function LibraryScreen() {
                       ]}
                     >
                       <View style={styles.cardRow}>
-                        {/* Artwork slot. Resolution order:
-                            1. Scripture-driven lookup so any meditation
-                               whose book has bundled artwork registered
-                               (e.g. Psalms, 1 John, Philippians)
-                               automatically picks it up with no
-                               per-meditation wiring.
-                            2. The original gradient placeholder so
-                               untouched meditations don't regress. */}
+                        {/* Artwork slot. Renders meditation.artwork when
+                            set; otherwise a clean empty square. To add an
+                            image, set `artwork: require("@/assets/images/<file>")`
+                            on the meditation entry in MeditationContext. */}
                         <View
                           style={[
                             styles.cardThumb,
@@ -594,37 +589,7 @@ export default function LibraryScreen() {
                               style={StyleSheet.absoluteFillObject}
                               resizeMode="cover"
                             />
-                          ) : (
-                            <LinearGradient
-                              colors={[
-                                "rgba(30,42,64,0.55)",
-                                "rgba(10,14,26,0.55)",
-                              ]}
-                              style={StyleSheet.absoluteFillObject}
-                              start={{ x: 0, y: 0 }}
-                              end={{ x: 1, y: 1 }}
-                            />
-                          )}
-                          {/* Soft inner highlight: a faint top-left glow
-                              fading into a darker bottom-right gives the
-                              tile gentle interior depth so it reads as a
-                              premium artwork chip rather than a flat
-                              thumbnail. Sits on top of both the Image
-                              and the gradient placeholder. */}
-                          <LinearGradient
-                            colors={[
-                              "rgba(255,255,255,0.18)",
-                              "rgba(255,255,255,0.00)",
-                              "rgba(0,0,0,0.18)",
-                            ]}
-                            locations={[0, 0.55, 1]}
-                            style={[
-                              StyleSheet.absoluteFillObject,
-                              { pointerEvents: "none" },
-                            ]}
-                            start={{ x: 0, y: 0 }}
-                            end={{ x: 1, y: 1 }}
-                          />
+                          ) : null}
                         </View>
 
                         {/* Title / scripture / preview */}

@@ -6,7 +6,6 @@ import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useMeditation } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
-import { getMeditationArtwork } from "@/services/meditationArtwork";
 
 /**
  * NowPlayingCard
@@ -177,10 +176,8 @@ export function NowPlayingCard() {
         </Text>
       </View>
 
-      {/* Artwork + text row.
-          The square on the left renders the meditation's bundled
-          artwork when its scripture book has one registered; otherwise
-          the original soft navy gradient placeholder is used. */}
+      {/* Artwork + text row. Renders meditation.artwork when set;
+          otherwise a clean empty square. */}
       <View style={styles.trackRow}>
         <View
           style={[
@@ -191,26 +188,13 @@ export function NowPlayingCard() {
             },
           ]}
         >
-          {(() => {
-            const artwork = getMeditationArtwork(currentTrack.scripture);
-            if (artwork) {
-              return (
-                <Image
-                  source={artwork}
-                  style={StyleSheet.absoluteFillObject}
-                  resizeMode="cover"
-                />
-              );
-            }
-            return (
-              <LinearGradient
-                colors={["rgba(30,42,64,0.55)", "rgba(10,14,26,0.55)"]}
-                style={StyleSheet.absoluteFillObject}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-              />
-            );
-          })()}
+          {currentTrack.artwork ? (
+            <Image
+              source={currentTrack.artwork}
+              style={StyleSheet.absoluteFillObject}
+              resizeMode="cover"
+            />
+          ) : null}
         </View>
 
         <View style={styles.trackText}>

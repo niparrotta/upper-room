@@ -57,6 +57,10 @@ export interface Meditation {
   text: string;
   category: MeditationCategory;
   textVersion: string;
+  // Per-meditation artwork. Set with `require("@/assets/images/...")` on
+  // each meditation entry below to show an image on the Library card and
+  // Now Playing card. Leave undefined for a clean empty slot.
+  artwork?: import("react-native").ImageSourcePropType;
 }
 
 interface MeditationContextType {
