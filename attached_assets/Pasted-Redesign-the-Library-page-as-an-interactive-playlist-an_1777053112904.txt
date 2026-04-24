@@ -1,0 +1,143 @@
+Redesign the Library page as an interactive playlist and queue experience.
+
+IMPORTANT:
+Do not break playback.
+Do not break looping.
+Do not break saved audio.
+Do not break generation.
+Do not change meditation text.
+Do not rebuild backend.
+Do not remove existing functionality.
+
+Goal:
+The Library should feel like a beautiful audio library similar to Spotify and Netflix.
+Users should be able to:
+1. Play one meditation
+2. Play all meditations
+3. Loop all meditations
+4. Play a category
+5. Loop a category
+6. Add meditations to queue
+7. See what is currently playing
+8. Later create playlists
+
+Design and UX focus only unless existing functions need to be surfaced.
+
+Library layout:
+
+1. Top Hero Player
+Create a strong Now Playing hero card at the top.
+It should feel like the center of the app.
+
+Show:
+- current meditation artwork placeholder
+- title
+- scripture
+- category
+- progress bar
+- play/pause
+- previous
+- next
+- loop button
+- queue button
+
+If nothing is playing:
+Show:
+“Choose a meditation to begin”
+
+2. Quick Actions Row
+Below Now Playing show clean action buttons:
+- Play All
+- Loop All
+- Queue
+
+These should feel like Spotify controls, not big random blocks.
+
+3. Mood Rows
+Show categories like Netflix rows:
+Peace
+Anxiety
+Grief
+Confidence
+
+Each category should have:
+- title
+- subtitle
+- small action:
+  “Play mood” or “Loop mood”
+
+Meditation cards should appear as clean horizontal cards or compact rows.
+
+4. Meditation Card Actions
+Each meditation card should support:
+- Play
+- Add to Queue
+- Loop this meditation
+
+Do not clutter the card.
+Use a subtle “more” button if needed to reveal secondary actions.
+
+Primary action:
+Play
+
+Secondary actions:
+Add to Queue
+Loop
+Save to Playlist later
+
+5. Queue Panel
+Add a simple queue view or bottom sheet if feasible.
+
+It should show:
+- Now Playing
+- Up Next
+- queued meditations
+- clear queue button
+
+If too much for now, add a queue icon and placeholder panel without complex logic.
+
+6. Playlist Ready Design
+Do not fully build custom playlists yet unless simple.
+But prepare the UI for:
+- My Playlists section
+- Create Playlist button
+- Saved playlist cards later
+
+For now show a placeholder:
+“My Playlists”
+“Create your own meditation sequence”
+Button:
+“Coming soon” or disabled
+
+7. Visual Style
+Keep:
+- dark navy
+- warm gold
+- calm spiritual tone
+- rounded premium cards
+- artwork placeholders
+
+Make it feel:
+- organized
+- interactive
+- audio first
+- playlist driven
+- not just a static list
+
+8. Do not duplicate controls
+Avoid having play and loop buttons repeated everywhere in a messy way.
+Use:
+- main player for global controls
+- cards for play and more actions
+- queue panel for sequence control
+
+Final goal:
+The user should immediately understand:
+- what is playing
+- what is next
+- how to loop
+- how to play by mood
+- how to build a queue
+
+Keep all existing logic working.
+Only expose and organize it beautifully.
