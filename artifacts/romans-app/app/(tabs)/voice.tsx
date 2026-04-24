@@ -425,13 +425,24 @@ export default function VoiceScreen() {
                     </Text>
                   </View>
                 </View>
-                {isSelected ? (
-                  <View style={[styles.checkCircle, { backgroundColor: colors.gold }]}>
-                    <Feather name="check" size={14} color={colors.deepNavy} />
-                  </View>
-                ) : opt.key === "custom" && !customVoice ? (
-                  <Feather name="chevron-down" size={16} color={colors.mutedForeground} />
-                ) : null}
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  {opt.key === "custom" && customVoice && (
+                    <Pressable
+                      onPress={(e) => { e.stopPropagation?.(); handleRemoveCustomVoice(); }}
+                      hitSlop={12}
+                      style={[styles.trashBtn, { backgroundColor: colors.destructive + "22", borderColor: colors.destructive + "55" }]}
+                    >
+                      <Feather name="trash-2" size={15} color={colors.destructive} />
+                    </Pressable>
+                  )}
+                  {isSelected ? (
+                    <View style={[styles.checkCircle, { backgroundColor: colors.gold }]}>
+                      <Feather name="check" size={14} color={colors.deepNavy} />
+                    </View>
+                  ) : opt.key === "custom" && !customVoice ? (
+                    <Feather name="chevron-down" size={16} color={colors.mutedForeground} />
+                  ) : null}
+                </View>
               </Pressable>
             );
           })}
@@ -685,6 +696,7 @@ const styles = StyleSheet.create({
   uploadBtn: { borderRadius: 12, borderWidth: 1, paddingVertical: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 },
   uploadBtnText: { fontSize: 15 },
 
+  trashBtn: { width: 32, height: 32, borderRadius: 8, borderWidth: 1, alignItems: "center", justifyContent: "center" },
   removeBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, marginTop: 16, paddingVertical: 8 },
   removeBtnText: { fontSize: 13 },
 });
