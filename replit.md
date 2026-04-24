@@ -38,11 +38,17 @@ Expo mobile app for Bible-based audio meditations.
 3. **Optional upgrade** — CTA on Library + Profile launches a 4-step modal flow at `/upgrade`: pick meditation → email/password sign-up or sign-in → record voice → clone + generate. After upgrade the chosen meditation plays in the user's voice and is queued first; the other 3 stay in the default voice.
 
 **Features:**
-- 4 meditations (Peace, Anxiety, Grief, Confidence categories)
+- 4 meditations (categories internally still keyed `Peace` / `Anxiety` / `Grief` / `Confidence`; **displayed** as Peace / Anxiety / **Healing** / **Identity** via `CATEGORY_LABEL`)
 - Default Female / Male voices via ElevenLabs, **bundled** as MP3s for offline play
 - Mixed-voice playback: chosen meditation in user's voice, others in default voice; chosen track played first in Play All / Loop All / category queues
 - Loop Off / Loop One / Loop All playback modes, mini-player with prev/next/close
 - "Your voice" tag on the chosen meditation card
+- **Library tab (Task #114 redesign)** — Spotify-style audio library:
+  - Header (with subtitle "Choose a meditation, mood playlist, or your own playlist.") → conditional Now Playing card (only when audio is loaded) → "Start Listening" card (Play All / Loop All / Create Playlist) → Emotional Playlists 2×2 grid → All Meditations list → My Playlists section → "Hear in your own voice" footer (when no custom voice).
+  - **Mood card** (each of 4): renamed label, chevron-right open badge, subtitle, and a Play / Loop button row — tapping the card body navigates to the mood detail; Play/Loop fire directly from the card with `e.stopPropagation()`.
+  - **My Playlists card**: thumb + name + count + chevron header row, plus a Play / Loop / Edit button row underneath. Edit opens `PlaylistCardMenu` (rename + delete bottom sheet) without leaving the Library.
+  - The owner-only "Generate all in my voice" card was removed from Library in this redesign — owner generation now lives only via the regular per-meditation flow. The underlying `generateAndSaveCustomAudio` / `getCustomVoiceUri` services still exist for the upgrade flow.
+- **User playlists** (`context/PlaylistsContext.tsx`) — AsyncStorage-backed CRUD under key `romans:playlists:v1`; each playlist is `{ id, name, meditationIds[], createdAt, updatedAt }`. Routes: `/playlist/mood/[id]` (id is the original `MeditationCategory` key), `/playlist/user/[id]`, `/playlist/new`. Playback for user playlists uses `playMeditationsByIds` / `loopMeditationsByIds` which preserve user-chosen order (do NOT apply `orderForFullQueue`).
 
 **Auth:**
 - Bearer-token auth (scrypt-hashed passwords, sessions table)

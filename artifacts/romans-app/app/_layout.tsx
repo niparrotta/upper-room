@@ -20,6 +20,7 @@ import {
   OnboardingProvider,
   useOnboarding,
 } from "@/context/OnboardingContext";
+import { PlaylistsProvider } from "@/context/PlaylistsContext";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -51,6 +52,7 @@ function GatedNav() {
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="onboarding" options={{ headerShown: false }} />
+      <Stack.Screen name="playlist" options={{ headerShown: false }} />
       <Stack.Screen
         name="upgrade"
         options={{ headerShown: false, presentation: "modal" }}
@@ -83,9 +85,11 @@ export default function RootLayout() {
             <KeyboardProvider>
               <AuthProvider>
                 <OnboardingProvider>
-                  <MeditationProvider>
-                    <GatedNav />
-                  </MeditationProvider>
+                  <PlaylistsProvider>
+                    <MeditationProvider>
+                      <GatedNav />
+                    </MeditationProvider>
+                  </PlaylistsProvider>
                 </OnboardingProvider>
               </AuthProvider>
             </KeyboardProvider>

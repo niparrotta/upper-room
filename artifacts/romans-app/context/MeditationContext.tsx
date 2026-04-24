@@ -93,6 +93,10 @@ interface MeditationContextType {
   loopAll: () => void;
   playCategory: (category: MeditationCategory) => void;
   loopCategory: (category: MeditationCategory) => void;
+  /** Play an arbitrary list of meditations by id, once. Unknown ids are skipped. */
+  playMeditationsByIds: (ids: string[]) => void;
+  /** Loop an arbitrary list of meditations by id continuously. Unknown ids are skipped. */
+  loopMeditationsByIds: (ids: string[]) => void;
   toggleLoopMode: () => void;
   nextTrack_action: () => void;
   previousTrack: () => void;
@@ -155,12 +159,54 @@ export const MEDITATIONS: Meditation[] = [
   }),
 ];
 
-export const CATEGORY_META: Record<MeditationCategory, { subtitle: string }> = {
-  Peace: { subtitle: "Find stillness and rest" },
-  Anxiety: { subtitle: "Release worry, receive peace" },
-  Grief: { subtitle: "Heal and let go" },
-  Confidence: { subtitle: "Walk in strength and wisdom" },
+/**
+ * Display labels for each mood category. The underlying type still uses
+ * the original keys ("Grief", "Confidence") so saved data, audio cache
+ * keys, and mood-to-meditation mappings keep working — only what we
+ * SHOW the user changed.
+ *   Grief      → "Healing"
+ *   Confidence → "Identity"
+ */
+export const CATEGORY_LABEL: Record<MeditationCategory, string> = {
+  Peace: "Peace",
+  Anxiety: "Anxiety",
+  Grief: "Healing",
+  Confidence: "Identity",
 };
+
+export const CATEGORY_META: Record<
+  MeditationCategory,
+  { subtitle: string; description: string }
+> = {
+  Peace: {
+    subtitle: "Find stillness and rest",
+    description: "Quiet your mind and remember God is with you.",
+  },
+  Anxiety: {
+    subtitle: "Release worry, receive peace",
+    description: "Trade fear for the perfect love that casts it out.",
+  },
+  Grief: {
+    subtitle: "Heal and let go",
+    description: "Forgive yesterday and walk forward in peace.",
+  },
+  Confidence: {
+    subtitle: "Walk in strength and wisdom",
+    description: "Stand strong in who Christ has made you to be.",
+  },
+};
+
+/** Convert a meditation id to its index in the MEDITATIONS array. */
+export function meditationIndexById(id: string): number {
+  return MEDITATIONS.findIndex((m) => m.id === id);
+}
+
+/** Convert an array of meditation ids to indices, dropping unknown ids. */
+export function meditationIndicesByIds(ids: string[]): number[] {
+  return ids
+    .map((id) => meditationIndexById(id))
+    .filter((idx) => idx >= 0);
+}
 
 const BETWEEN_TRACK_PAUSE_MS = 4000;
 
@@ -901,6 +947,27 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     [startQueue, orderForFullQueue],
   );
 
+  // Generic playback for an arbitrary list of meditation ids (used by
+  // user-created playlists). We DO NOT apply `orderForFullQueue` here —
+  // user-built playlists must play in the exact order the user arranged.
+  const playMeditationsByIds = useCallback(
+    (ids: string[]) => {
+      const indices = meditationIndicesByIds(ids);
+      if (indices.length === 0) return;
+      startQueue(indices, false);
+    },
+    [startQueue],
+  );
+
+  const loopMeditationsByIds = useCallback(
+    (ids: string[]) => {
+      const indices = meditationIndicesByIds(ids);
+      if (indices.length === 0) return;
+      startQueue(indices, true);
+    },
+    [startQueue],
+  );
+
   // ─── Derived values ───────────────────────────────────────────────────────
 
   const currentTrack = useMemo<Meditation | null>(() => {
@@ -951,6 +1018,8 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         loopAll,
         playCategory,
         loopCategory,
+        playMeditationsByIds,
+        loopMeditationsByIds,
         toggleLoopMode,
         nextTrack_action,
         previousTrack,

@@ -1,0 +1,288 @@
+import { Feather } from "@expo/vector-icons";
+import * as Haptics from "expo-haptics";
+import React from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+
+import {
+  CATEGORY_LABEL,
+  Meditation,
+  useMeditation,
+} from "@/context/MeditationContext";
+import { useColors } from "@/hooks/useColors";
+
+type Props = {
+  meditation: Meditation;
+  /** Show the mood category badge inline (default: true). */
+  showMoodBadge?: boolean;
+  /** Open the Add-to-Playlist sheet for this meditation. */
+  onAddToPlaylist?: (meditationId: string) => void;
+  /** Open the More menu for this meditation. */
+  onMore?: (meditationId: string) => void;
+};
+
+/**
+ * MeditationRow
+ * ─────────────
+ * Compact list row used in the mood playlist screen, the All Meditations
+ * section, and inside user playlists. Title + scripture + short preview,
+ * with Play (toggles play/pause for this single track), Add-to-Playlist,
+ * and a More menu.
+ */
+export function MeditationRow({
+  meditation,
+  showMoodBadge = true,
+  onAddToPlaylist,
+  onMore,
+}: Props) {
+  const colors = useColors();
+  const {
+    currentMeditationIndex,
+    isPlaying,
+    isPaused,
+    playMeditation,
+    pause,
+    resume,
+    voiceForMeditation,
+    meditations,
+  } = useMeditation();
+
+  const myIndex = meditations.findIndex((m) => m.id === meditation.id);
+  const isActive =
+    myIndex >= 0 && currentMeditationIndex === myIndex && isPlaying;
+  const showingPaused = isActive && isPaused;
+  const voice = voiceForMeditation(meditation.id);
+
+  const handlePlay = () => {
+    if (myIndex < 0) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (isActive && !isPaused) {
+      pause();
+    } else if (isActive && isPaused) {
+      resume();
+    } else {
+      playMeditation(myIndex);
+    }
+  };
+
+  const handleAdd = () => {
+    if (!onAddToPlaylist) return;
+    Haptics.selectionAsync();
+    onAddToPlaylist(meditation.id);
+  };
+
+  const handleMore = () => {
+    if (!onMore) return;
+    Haptics.selectionAsync();
+    onMore(meditation.id);
+  };
+
+  return (
+    <View
+      style={[
+        styles.row,
+        {
+          backgroundColor: isActive
+            ? "rgba(212,175,55,0.10)"
+            : colors.card,
+          borderColor: isActive
+            ? "rgba(212,175,55,0.45)"
+            : "rgba(255,255,255,0.10)",
+        },
+      ]}
+    >
+      <Pressable
+        onPress={handlePlay}
+        hitSlop={6}
+        style={({ pressed }) => [
+          styles.playBtn,
+          {
+            backgroundColor: isActive
+              ? colors.gold
+              : "rgba(212,175,55,0.14)",
+            borderColor: "rgba(212,175,55,0.45)",
+            opacity: pressed ? 0.85 : 1,
+          },
+        ]}
+      >
+        <Feather
+          name={isActive && !showingPaused ? "pause" : "play"}
+          size={16}
+          color={isActive ? colors.deepNavy : colors.gold}
+        />
+      </Pressable>
+
+      <View style={styles.info}>
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.title,
+            { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+          ]}
+        >
+          {meditation.title}
+        </Text>
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.scripture,
+            { color: colors.gold, fontFamily: "Inter_400Regular" },
+          ]}
+        >
+          {meditation.scripture}
+        </Text>
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.preview,
+            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+          ]}
+        >
+          {meditation.text}
+        </Text>
+        <View style={styles.metaRow}>
+          {showMoodBadge && (
+            <View
+              style={[
+                styles.moodBadge,
+                { backgroundColor: "rgba(212,175,55,0.14)" },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.moodBadgeText,
+                  { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                {CATEGORY_LABEL[meditation.category]}
+              </Text>
+            </View>
+          )}
+          {voice === "custom" && (
+            <View style={styles.voiceTag}>
+              <Feather name="mic" size={9} color={colors.gold} />
+              <Text
+                style={[
+                  styles.voiceTagText,
+                  { color: colors.gold, fontFamily: "Inter_500Medium" },
+                ]}
+              >
+                Your voice
+              </Text>
+            </View>
+          )}
+        </View>
+      </View>
+
+      <View style={styles.actions}>
+        {onAddToPlaylist && (
+          <Pressable
+            onPress={handleAdd}
+            hitSlop={8}
+            style={({ pressed }) => [
+              styles.iconBtn,
+              { opacity: pressed ? 0.5 : 1 },
+            ]}
+          >
+            <Feather name="plus" size={20} color={colors.creamMuted} />
+          </Pressable>
+        )}
+        {onMore && (
+          <Pressable
+            onPress={handleMore}
+            hitSlop={8}
+            style={({ pressed }) => [
+              styles.iconBtn,
+              { opacity: pressed ? 0.5 : 1 },
+            ]}
+          >
+            <Feather
+              name="more-horizontal"
+              size={20}
+              color={colors.creamMuted}
+            />
+          </Pressable>
+        )}
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  playBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  info: {
+    flex: 1,
+    gap: 2,
+  },
+  title: {
+    fontSize: 14,
+    lineHeight: 18,
+    letterSpacing: -0.1,
+  },
+  scripture: {
+    fontSize: 11,
+    lineHeight: 14,
+    letterSpacing: 0.2,
+  },
+  preview: {
+    fontSize: 11,
+    lineHeight: 15,
+    marginTop: 2,
+  },
+  metaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 6,
+    flexWrap: "wrap",
+  },
+  moodBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  moodBadgeText: {
+    fontSize: 9,
+    letterSpacing: 1,
+    textTransform: "uppercase",
+  },
+  voiceTag: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 999,
+    backgroundColor: "rgba(212,175,55,0.10)",
+  },
+  voiceTagText: {
+    fontSize: 9,
+    letterSpacing: 0.5,
+  },
+  actions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  iconBtn: {
+    width: 28,
+    height: 28,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+});

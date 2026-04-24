@@ -4,7 +4,11 @@ import { LinearGradient } from "expo-linear-gradient";
 import React, { useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { MeditationCategory, useMeditation } from "@/context/MeditationContext";
+import {
+  CATEGORY_LABEL,
+  MeditationCategory,
+  useMeditation,
+} from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
 
 const CATEGORY_GRADIENTS: Record<MeditationCategory, [string, string]> = {
@@ -53,62 +57,10 @@ export function NowPlayingCard({ onOpenQueue }: Props) {
     return Math.max(0, Math.min(1, ratio));
   }, [playbackPositionMs, playbackDurationMs]);
 
-  // ─── Empty state ────────────────────────────────────────────────────────
+  // Render nothing when no audio is loaded — the Library no longer shows
+  // an empty placeholder. The card only appears during active playback.
   if (!currentTrack || currentMeditationIndex < 0) {
-    return (
-      <View
-        style={[
-          styles.heroCard,
-          {
-            backgroundColor: "rgba(255,255,255,0.03)",
-            borderColor: "rgba(212,175,55,0.20)",
-          },
-        ]}
-      >
-        <View
-          style={[
-            styles.artwork,
-            {
-              backgroundColor: "rgba(255,255,255,0.04)",
-              borderColor: "rgba(212,175,55,0.22)",
-            },
-          ]}
-        >
-          <LinearGradient
-            colors={["rgba(30,42,64,0.9)", "rgba(10,14,26,0.9)"]}
-            style={StyleSheet.absoluteFillObject}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-          />
-          <Feather name="headphones" size={36} color={colors.gold} />
-        </View>
-
-        <Text
-          style={[
-            styles.eyebrow,
-            { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-          ]}
-        >
-          NOW PLAYING
-        </Text>
-        <Text
-          style={[
-            styles.placeholderTitle,
-            { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-          ]}
-        >
-          Choose a meditation to begin
-        </Text>
-        <Text
-          style={[
-            styles.placeholderHint,
-            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-          ]}
-        >
-          Pick from a mood below or tap Play All
-        </Text>
-      </View>
-    );
+    return null;
   }
 
   // ─── Active state ───────────────────────────────────────────────────────
@@ -270,7 +222,7 @@ export function NowPlayingCard({ onOpenQueue }: Props) {
               { color: colors.gold, fontFamily: "Inter_600SemiBold" },
             ]}
           >
-            {currentTrack.category}
+            {CATEGORY_LABEL[currentTrack.category]}
           </Text>
         </View>
       </View>

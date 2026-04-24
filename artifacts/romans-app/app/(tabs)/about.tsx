@@ -104,7 +104,7 @@ export default function AboutScreen() {
             Free Forever
           </Text>
           <Text style={[styles.freeDesc, { color: colors.creamMuted, fontFamily: "Inter_400Regular" }]}>
-            All four meditations — Peace, Anxiety, Grief, and Confidence — are completely free in our default voice. Record a short sample to hear one of them in your own voice, also free, and loop them endlessly to renew your mind.
+            All four meditations — Peace, Anxiety, Healing, and Identity — are completely free in our default voice. Record a short sample to hear one of them in your own voice, also free, and loop them endlessly to renew your mind.
           </Text>
         </View>
       </ScrollView>

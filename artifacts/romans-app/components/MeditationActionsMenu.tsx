@@ -11,13 +11,22 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { MEDITATIONS, useMeditation } from "@/context/MeditationContext";
+import {
+  CATEGORY_LABEL,
+  MEDITATIONS,
+  useMeditation,
+} from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
 
 type Props = {
   visible: boolean;
   meditationIndex: number | null;
   onClose: () => void;
+  /**
+   * Called when the user taps "Add to Playlist". The parent should then
+   * open `AddToPlaylistSheet` for this meditation. Hidden when omitted.
+   */
+  onAddToPlaylist?: (meditationId: string) => void;
 };
 
 /**
@@ -31,6 +40,7 @@ export function MeditationActionsMenu({
   visible,
   meditationIndex,
   onClose,
+  onAddToPlaylist,
 }: Props) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -88,7 +98,7 @@ export function MeditationActionsMenu({
                   { color: colors.gold, fontFamily: "Inter_600SemiBold" },
                 ]}
               >
-                {meditation.category.toUpperCase()}
+                {CATEGORY_LABEL[meditation.category].toUpperCase()}
               </Text>
               <Text
                 numberOfLines={1}
@@ -114,13 +124,18 @@ export function MeditationActionsMenu({
             onPress={handleLoopOne}
             colors={colors}
           />
-          <ActionRow
-            icon="bookmark"
-            label="Save to Playlist"
-            badge="Soon"
-            disabled
-            colors={colors}
-          />
+          {onAddToPlaylist && meditation ? (
+            <ActionRow
+              icon="plus"
+              label="Add to Playlist"
+              onPress={() => {
+                Haptics.selectionAsync();
+                onAddToPlaylist(meditation.id);
+                onClose();
+              }}
+              colors={colors}
+            />
+          ) : null}
         </Pressable>
       </Pressable>
     </Modal>
