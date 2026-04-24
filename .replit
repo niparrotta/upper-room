@@ -29,21 +29,5 @@ channel = "stable-25_05"
 ELEVEN_API_KEY = "sk_3c0329da30591a5cfebf61b7a3c6c48156f142dc67db33f4"
 
 [[ports]]
-localPort = 8080
-externalPort = 8080
-
-[[ports]]
-localPort = 8081
-externalPort = 8081
-
-[[ports]]
-localPort = 8082
-externalPort = 3001
-
-[[ports]]
-localPort = 21225
-externalPort = 3000
-
-[[ports]]
 localPort = 21226
 externalPort = 80
