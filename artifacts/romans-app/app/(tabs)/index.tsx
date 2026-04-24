@@ -15,18 +15,14 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AddToPlaylistSheet } from "@/components/AddToPlaylistSheet";
-import { LibraryActionsMenu } from "@/components/LibraryActionsMenu";
-import { MeditationActionsMenu } from "@/components/MeditationActionsMenu";
 import { MeditationRow } from "@/components/MeditationRow";
 import { NowPlayingCard } from "@/components/NowPlayingCard";
 import { PlaylistCardMenu } from "@/components/PlaylistCardMenu";
-import { useAuth } from "@/context/AuthContext";
 import {
   CATEGORY_LABEL,
   CATEGORY_META,
   MEDITATIONS,
   MeditationCategory,
-  meditationIndexById,
   meditationIndicesByIds,
   useMeditation,
 } from "@/context/MeditationContext";
@@ -46,10 +42,6 @@ function queuesMatch(a: number[], b: number[]) {
   return a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
-function categoryMeditationCount(category: MeditationCategory): number {
-  return MEDITATIONS.filter((m) => m.category === category).length;
-}
-
 function categoryMeditationIndices(category: MeditationCategory): number[] {
   return MEDITATIONS.map((m, i) => (m.category === category ? i : -1)).filter(
     (i) => i >= 0,
@@ -60,7 +52,6 @@ export default function LibraryScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { user } = useAuth();
   const {
     isPlaying,
     loopMode,
@@ -75,13 +66,7 @@ export default function LibraryScreen() {
   } = useMeditation();
   const { playlists } = usePlaylists();
 
-  const hasCustomVoice = Boolean(user?.customVoiceId);
-
-  // Per-track action sheets
-  const [actionsForIndex, setActionsForIndex] = React.useState<number | null>(
-    null,
-  );
-  const [globalActionsOpen, setGlobalActionsOpen] = React.useState(false);
+  // Add-to-playlist sheet (per meditation)
   const [addToPlaylistFor, setAddToPlaylistFor] = React.useState<string | null>(
     null,
   );
@@ -211,19 +196,9 @@ export default function LibraryScreen() {
     setEditPlaylistId(id);
   };
 
-  const handleOpenActions = (index: number) => {
-    Haptics.selectionAsync();
-    setActionsForIndex(index);
-  };
-
   const handleAddToPlaylist = (meditationId: string) => {
     Haptics.selectionAsync();
     setAddToPlaylistFor(meditationId);
-  };
-
-  const handleOpenGlobalActions = () => {
-    Haptics.selectionAsync();
-    setGlobalActionsOpen(true);
   };
 
   return (
@@ -280,7 +255,7 @@ export default function LibraryScreen() {
         {/* Conditional Now Playing — only shows when audio is loaded */}
         <NowPlayingCard />
 
-        {/* Start Listening — three primary entry points */}
+        {/* Start Listening — primary entry point */}
         <View
           style={[
             styles.startCard,
@@ -292,19 +267,19 @@ export default function LibraryScreen() {
         >
           <Text
             style={[
-              styles.startEyebrow,
-              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            START LISTENING
-          </Text>
-          <Text
-            style={[
               styles.startTitle,
               { color: colors.cream, fontFamily: "Inter_600SemiBold" },
             ]}
           >
-            Begin your meditation
+            Start Listening
+          </Text>
+          <Text
+            style={[
+              styles.startSubtitle,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            Play everything or choose a path below
           </Text>
           <View style={styles.startActions}>
             <Pressable
@@ -364,27 +339,6 @@ export default function LibraryScreen() {
               </Text>
             </Pressable>
           </View>
-          <Pressable
-            onPress={handleCreatePlaylist}
-            style={({ pressed }) => [
-              styles.createPlaylistBtn,
-              {
-                borderColor: colors.border,
-                backgroundColor: "rgba(255,255,255,0.025)",
-                opacity: pressed ? 0.85 : 1,
-              },
-            ]}
-          >
-            <Feather name="plus" size={14} color={colors.gold} />
-            <Text
-              style={[
-                styles.createPlaylistText,
-                { color: colors.cream, fontFamily: "Inter_500Medium" },
-              ]}
-            >
-              Create Playlist
-            </Text>
-          </Pressable>
         </View>
 
         {/* Preparing status */}
@@ -434,7 +388,6 @@ export default function LibraryScreen() {
           {CATEGORIES.map((category) => {
             const meta = CATEGORY_META[category];
             const label = CATEGORY_LABEL[category];
-            const count = categoryMeditationCount(category);
             const gradient = MOOD_GRADIENTS[category];
             const playActive = isMoodPlayActive(category);
             const loopActive = isMoodLoopActive(category);
@@ -459,36 +412,33 @@ export default function LibraryScreen() {
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 1 }}
                 />
-                <View style={styles.moodCardTop}>
-                  <Text
-                    style={[
-                      styles.moodCardLabel,
-                      { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-                    ]}
-                  >
-                    {label}
-                  </Text>
-                  <View
-                    style={[
-                      styles.moodOpenBadge,
-                      { backgroundColor: "rgba(255,255,255,0.18)" },
-                    ]}
-                  >
-                    <Feather
-                      name="chevron-right"
-                      size={14}
-                      color={colors.cream}
-                    />
-                  </View>
-                </View>
                 <Text
-                  numberOfLines={2}
+                  style={[
+                    styles.moodCardEyebrow,
+                    {
+                      color: "rgba(255,255,255,0.78)",
+                      fontFamily: "Inter_600SemiBold",
+                    },
+                  ]}
+                >
+                  PLAYLIST
+                </Text>
+                <Text
+                  style={[
+                    styles.moodCardLabel,
+                    { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                  ]}
+                >
+                  {label}
+                </Text>
+                <Text
+                  numberOfLines={3}
                   style={[
                     styles.moodCardSubtitle,
                     { color: colors.cream, fontFamily: "Inter_400Regular" },
                   ]}
                 >
-                  {meta.subtitle}
+                  {meta.description}
                 </Text>
                 <View style={styles.moodCardActions}>
                   <Pressable
@@ -570,52 +520,9 @@ export default function LibraryScreen() {
                     </Text>
                   </Pressable>
                 </View>
-                <Text
-                  style={[
-                    styles.moodCardMeta,
-                    {
-                      color: "rgba(255,255,255,0.72)",
-                      fontFamily: "Inter_500Medium",
-                    },
-                  ]}
-                >
-                  {count} {count === 1 ? "meditation" : "meditations"}
-                </Text>
               </Pressable>
             );
           })}
-        </View>
-
-        {/* ─── All Meditations section ───────────────────────────────── */}
-        <View style={styles.sectionHeader}>
-          <Text
-            style={[
-              styles.sectionTitle,
-              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            All Meditations
-          </Text>
-          <Text
-            style={[
-              styles.sectionSubtitle,
-              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            Tap to play any single meditation
-          </Text>
-        </View>
-
-        <View style={styles.list}>
-          {MEDITATIONS.map((meditation) => (
-            <MeditationRow
-              key={meditation.id}
-              meditation={meditation}
-              showMoodBadge
-              onAddToPlaylist={handleAddToPlaylist}
-              onMore={(mid) => handleOpenActions(meditationIndexById(mid))}
-            />
-          ))}
         </View>
 
         {/* ─── My Playlists section ──────────────────────────────────── */}
@@ -683,7 +590,7 @@ export default function LibraryScreen() {
                 { color: colors.cream, fontFamily: "Inter_600SemiBold" },
               ]}
             >
-              No playlists yet
+              Create your first playlist
             </Text>
             <Text
               style={[
@@ -694,8 +601,7 @@ export default function LibraryScreen() {
                 },
               ]}
             >
-              Build your own meditation sequence — perfect for morning, night,
-              or any moment that matters.
+              Build your own sequence for morning, night, or focus.
             </Text>
             <View
               style={[
@@ -912,67 +818,38 @@ export default function LibraryScreen() {
           </View>
         )}
 
-        {/* ─── Hear in your own voice — small footer card ────────────── */}
-        {!hasCustomVoice && (
-          <Pressable
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              router.push("/upgrade");
-            }}
-            style={({ pressed }) => [
-              styles.voiceFooterCard,
-              {
-                backgroundColor: colors.highlight,
-                borderColor: "rgba(212,175,55,0.40)",
-                opacity: pressed ? 0.92 : 1,
-              },
+        {/* ─── All Meditations section ───────────────────────────────── */}
+        <View style={styles.sectionHeader}>
+          <Text
+            style={[
+              styles.sectionTitle,
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
             ]}
           >
-            <View
-              style={[
-                styles.voiceFooterIcon,
-                {
-                  backgroundColor: "rgba(212,175,55,0.18)",
-                  borderColor: colors.gold,
-                },
-              ]}
-            >
-              <Feather name="mic" size={14} color={colors.gold} />
-            </View>
-            <View style={styles.voiceFooterText}>
-              <Text
-                style={[
-                  styles.voiceFooterTitle,
-                  { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-                ]}
-              >
-                Hear in your own voice
-              </Text>
-              <Text
-                style={[
-                  styles.voiceFooterSubtitle,
-                  {
-                    color: colors.creamMuted,
-                    fontFamily: "Inter_400Regular",
-                  },
-                ]}
-              >
-                Free · one-time · 30-second sample
-              </Text>
-            </View>
-            <Feather name="chevron-right" size={16} color={colors.gold} />
-          </Pressable>
-        )}
+            All Meditations
+          </Text>
+          <Text
+            style={[
+              styles.sectionSubtitle,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            Tap to play any single meditation
+          </Text>
+        </View>
+
+        <View style={styles.list}>
+          {MEDITATIONS.map((meditation) => (
+            <MeditationRow
+              key={meditation.id}
+              meditation={meditation}
+              showMoodBadge
+              onAddToPlaylist={handleAddToPlaylist}
+            />
+          ))}
+        </View>
 
       </ScrollView>
-
-      {/* Per-track actions menu */}
-      <MeditationActionsMenu
-        visible={actionsForIndex !== null}
-        meditationIndex={actionsForIndex}
-        onClose={() => setActionsForIndex(null)}
-        onAddToPlaylist={handleAddToPlaylist}
-      />
 
       {/* Add-to-playlist sheet */}
       <AddToPlaylistSheet
@@ -986,22 +863,6 @@ export default function LibraryScreen() {
         visible={editPlaylistId !== null}
         playlistId={editPlaylistId}
         onClose={() => setEditPlaylistId(null)}
-      />
-
-      {/* Global overflow — currently hosts Loop All as a tertiary access point */}
-      <LibraryActionsMenu
-        visible={globalActionsOpen}
-        eyebrow="LIBRARY"
-        title="More options"
-        onClose={() => setGlobalActionsOpen(false)}
-        actions={[
-          {
-            icon: "repeat",
-            label: "Loop all meditations",
-            active: isLoopAllActive,
-            onPress: handleLoopAll,
-          },
-        ]}
       />
     </View>
   );
@@ -1036,21 +897,22 @@ const styles = StyleSheet.create({
     paddingVertical: 18,
     gap: 12,
     marginTop: 14,
-    marginBottom: 24,
-  },
-  startEyebrow: {
-    fontSize: 10,
-    letterSpacing: 1.6,
-    textTransform: "uppercase",
+    marginBottom: 32,
   },
   startTitle: {
     fontSize: 18,
     lineHeight: 24,
     letterSpacing: -0.2,
   },
+  startSubtitle: {
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: -6,
+  },
   startActions: {
     flexDirection: "row",
     gap: 10,
+    marginTop: 4,
   },
   startBtnPrimary: {
     flex: 1,
@@ -1073,16 +935,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   startBtnSecondaryText: { fontSize: 13, letterSpacing: 0.2 },
-  createPlaylistBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    paddingVertical: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
-  createPlaylistText: { fontSize: 13, letterSpacing: 0.2 },
   statusBar: {
     flexDirection: "row",
     alignItems: "center",
@@ -1096,15 +948,13 @@ const styles = StyleSheet.create({
   statusText: { fontSize: 12, lineHeight: 16 },
   sectionHeader: {
     gap: 4,
-    marginBottom: 12,
-    marginTop: 4,
+    marginBottom: 16,
   },
   sectionHeaderRow: {
     flexDirection: "row",
     alignItems: "flex-end",
     justifyContent: "space-between",
-    marginBottom: 12,
-    marginTop: 28,
+    marginBottom: 16,
     gap: 12,
   },
   sectionHeaderText: { flex: 1, gap: 4 },
@@ -1126,45 +976,38 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 12,
-    marginBottom: 8,
+    marginBottom: 32,
   },
   moodCard: {
     flexBasis: "48%",
     flexGrow: 1,
-    minHeight: 168,
+    minHeight: 184,
     borderRadius: 16,
     borderWidth: 1,
     paddingHorizontal: 14,
     paddingVertical: 14,
     overflow: "hidden",
-    gap: 8,
+    gap: 6,
     justifyContent: "space-between",
   },
-  moodCardTop: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+  moodCardEyebrow: {
+    fontSize: 9,
+    letterSpacing: 1.4,
   },
   moodCardLabel: {
     fontSize: 16,
     letterSpacing: -0.2,
   },
-  moodOpenBadge: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   moodCardSubtitle: {
     fontSize: 12,
     lineHeight: 16,
     opacity: 0.92,
+    flexGrow: 1,
   },
   moodCardActions: {
     flexDirection: "row",
     gap: 6,
-    marginTop: 4,
+    marginTop: 6,
   },
   moodActionBtn: {
     flexDirection: "row",
@@ -1181,12 +1024,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 0.2,
   },
-  moodCardMeta: {
-    fontSize: 10,
-    letterSpacing: 0.5,
-    textTransform: "uppercase",
-  },
-  list: { gap: 10, marginTop: 16 },
+  list: { gap: 10 },
   emptyPlaylistsCard: {
     borderRadius: 18,
     borderWidth: 1,
@@ -1194,6 +1032,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     alignItems: "center",
     gap: 10,
+    marginBottom: 32,
   },
   emptyPlaylistsIcon: {
     width: 44,
@@ -1220,7 +1059,7 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   emptyPlaylistsBtnText: { fontSize: 12, letterSpacing: 0.2 },
-  playlistList: { gap: 10 },
+  playlistList: { gap: 10, marginBottom: 32 },
   playlistCard: {
     paddingVertical: 12,
     paddingHorizontal: 12,
@@ -1263,25 +1102,4 @@ const styles = StyleSheet.create({
   playlistInfo: { flex: 1, gap: 3 },
   playlistName: { fontSize: 14, lineHeight: 18 },
   playlistMeta: { fontSize: 11, lineHeight: 14 },
-  voiceFooterCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    borderRadius: 14,
-    borderWidth: 1,
-    marginTop: 28,
-  },
-  voiceFooterIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  voiceFooterText: { flex: 1, gap: 2 },
-  voiceFooterTitle: { fontSize: 13, lineHeight: 18 },
-  voiceFooterSubtitle: { fontSize: 11, lineHeight: 14 },
 });

@@ -177,13 +177,27 @@ export function MeditationRow({
         {onAddToPlaylist && (
           <Pressable
             onPress={handleAdd}
-            hitSlop={8}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel={`Add ${meditation.title} to a playlist`}
             style={({ pressed }) => [
-              styles.iconBtn,
-              { opacity: pressed ? 0.5 : 1 },
+              styles.addBtn,
+              {
+                backgroundColor: "rgba(212,175,55,0.14)",
+                borderColor: "rgba(212,175,55,0.40)",
+                opacity: pressed ? 0.85 : 1,
+              },
             ]}
           >
-            <Feather name="plus" size={20} color={colors.creamMuted} />
+            <Feather name="plus" size={12} color={colors.gold} />
+            <Text
+              style={[
+                styles.addBtnText,
+                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Add
+            </Text>
           </Pressable>
         )}
         {onMore && (
@@ -284,5 +298,19 @@ const styles = StyleSheet.create({
     height: 28,
     alignItems: "center",
     justifyContent: "center",
+  },
+  addBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+    paddingVertical: 7,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  addBtnText: {
+    fontSize: 11,
+    letterSpacing: 0.2,
   },
 });
