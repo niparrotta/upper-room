@@ -153,3 +153,90 @@ If you get `{"error":"no_token"}`, the device hasn't successfully registered
 its token yet — check the Metro / device log for the `[Notifications]`
 warnings to see why (most commonly: still on the placeholder project id, or
 permission denied).
+
+## RevenueCat Premium — Required EAS Env Vars
+
+The Premium screen (`app/paywall.tsx`) loads its plans by calling
+`Purchases.getOfferings()`. For that call to succeed on a real device
+(TestFlight or App Store / Play Store build) the app needs the right
+public RevenueCat SDK key baked into the bundle at build time **and**
+the EAS build profile needs to be told which environment to pull EAS
+secrets from.
+
+### The env vars
+
+The keys are stored in EAS environment variables (not committed to the
+repo) and read by `lib/revenuecat.tsx`:
+
+| Env var                                  | Used for                                  | EAS environment   |
+| ---------------------------------------- | ----------------------------------------- | ----------------- |
+| `EXPO_PUBLIC_REVENUECAT_IOS_API_KEY`     | App Store builds (prefix `appl_…`)        | `production`      |
+| `EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY` | Play Store builds (prefix `goog_…`)       | `production`      |
+| `EXPO_PUBLIC_REVENUECAT_TEST_API_KEY`    | Expo Go / dev / web previews (`rcb_…`)    | `development`, `preview` |
+
+Set them once per environment from a machine with the EAS CLI:
+
+```bash
+cd artifacts/romans-app
+eas env:create --environment production \
+  --name EXPO_PUBLIC_REVENUECAT_IOS_API_KEY \
+  --type sensitive --value 'appl_…'
+eas env:create --environment production \
+  --name EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY \
+  --type sensitive --value 'goog_…'
+```
+
+These are **public** SDK keys (they ship in the app bundle and are
+visible to anyone who unpacks the binary), but `--type sensitive` keeps
+them out of EAS web logs.
+
+### Why `eas.json` has `"environment": "production"` / `"preview"`
+
+Each build profile in `eas.json` declares which EAS environment it
+pulls variables from:
+
+```json
+"production": {
+  "environment": "production",
+  ...
+}
+```
+
+If `environment` is omitted, EAS Build does **not** pull any EAS
+environment variables for that profile — only the hard-coded `env`
+block runs, and the RevenueCat keys end up missing from the bundle.
+That symptom looked exactly like the "store didn't respond" /
+"couldn't load Premium right now" error we hit on a real device,
+because `getOfferings()` returns a configuration error rather than a
+network error when no API key is configured.
+
+### Verifying on a real build
+
+1. Run `eas build --profile production --platform ios` (or `preview`).
+2. Install via TestFlight or directly on a registered device.
+3. Open the Premium screen. The Monthly plan should load with the
+   correct price string within a couple of seconds.
+4. If the error card appears instead, **long-press the error message**.
+   A diagnostic alert will show the API-key mode, key prefix
+   (`appl_` / `goog_` / `rcb_`), bundle id, RC error code, and the
+   underlying SDK message — enough to tell at a glance whether the key
+   is missing, the wrong store's key, or the SDK call hit a real
+   backend / dashboard issue.
+5. The same fields are also written to `console.warn` so they show up
+   in `console-logs` / Xcode device logs for TestFlight builds without
+   needing to long-press.
+
+### Common dashboard prerequisites (RevenueCat + App Store Connect)
+
+If diagnostics confirm the API key is loaded correctly but offerings
+still don't return, walk these once:
+
+- RevenueCat dashboard → iOS app entry uses bundle id
+  `com.niparrotta.romans122` exactly (matches `app.json`).
+- RevenueCat dashboard → Offerings → one offering is marked **Current**
+  and contains a **Monthly** package linked to the matching App Store
+  Connect product.
+- App Store Connect → in-app purchase products are **Ready to Submit**
+  or **Approved**, and the Paid Apps agreement is active.
+- Test device is signed into a sandbox / TestFlight Apple ID. Sandbox
+  sign-in errors commonly surface as a generic SDK failure too.

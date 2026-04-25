@@ -26,6 +26,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   AppState,
   Image,
   Modal,
@@ -43,9 +44,53 @@ import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
 import {
   getRevenueCatApiKeyMode,
+  getRevenueCatDiagnostics,
   isRevenueCatTestMode,
   useSubscription,
 } from "@/lib/revenuecat";
+
+/**
+ * Best-effort extraction of the RevenueCat-specific fields that the
+ * native iOS / Android bridge attaches to thrown errors. These are
+ * undocumented on the JS error type but are reliably present on
+ * `PurchasesError` shapes returned by `Purchases.getOfferings()`,
+ * `purchasePackage()`, etc. We pluck them defensively so a future SDK
+ * shape change just produces `null`s rather than throwing while
+ * building the diagnostic payload.
+ */
+function extractRevenueCatErrorDetails(err: unknown): {
+  code: string | number | null;
+  readableErrorCode: string | null;
+  underlyingErrorMessage: string | null;
+  message: string | null;
+} {
+  if (!err || typeof err !== "object") {
+    return {
+      code: null,
+      readableErrorCode: null,
+      underlyingErrorMessage: null,
+      message: err == null ? null : String(err),
+    };
+  }
+  const e = err as Record<string, unknown>;
+  const userInfo = (e.userInfo ?? null) as Record<string, unknown> | null;
+  const code =
+    typeof e.code === "string" || typeof e.code === "number"
+      ? (e.code as string | number)
+      : null;
+  const readableErrorCode =
+    (typeof e.readableErrorCode === "string" ? e.readableErrorCode : null) ??
+    (userInfo && typeof userInfo.readableErrorCode === "string"
+      ? (userInfo.readableErrorCode as string)
+      : null);
+  const underlyingErrorMessage =
+    typeof e.underlyingErrorMessage === "string"
+      ? (e.underlyingErrorMessage as string)
+      : null;
+  const message =
+    typeof e.message === "string" ? (e.message as string) : String(err);
+  return { code, readableErrorCode, underlyingErrorMessage, message };
+}
 
 const PREMIUM_FEATURES: { icon: keyof typeof Feather.glyphMap; text: string }[] =
   [
@@ -254,7 +299,18 @@ export default function PaywallScreen() {
    * Resets the "already logged" flag whenever a new fetch starts,
    * so each failed retry / focus re-fetch produces a fresh log line
    * we can pull from device or TestFlight logs.
+   *
+   * The full RC error shape (code, readableErrorCode, underlying
+   * message) is included so a TestFlight tester can grab the device
+   * log and tell us *why* `getOfferings()` failed without us guessing
+   * — the original "store didn't respond" symptom hid all of this.
    */
+  const errorDetails = useMemo(
+    () => extractRevenueCatErrorDetails(offeringsError),
+    [offeringsError],
+  );
+  const diagnostics = useMemo(() => getRevenueCatDiagnostics(), []);
+
   const errorLoggedRef = useRef(false);
   useEffect(() => {
     if (isFetching) {
@@ -268,19 +324,17 @@ export default function PaywallScreen() {
     }
     if (errorLoggedRef.current) return;
     errorLoggedRef.current = true;
-    const errMessage =
-      offeringsError instanceof Error
-        ? offeringsError.message
-        : offeringsError
-          ? String(offeringsError)
-          : null;
     console.warn("[Paywall] offerings unavailable", {
       offeringsReturned: offerings !== null,
       hasCurrentOffering: Boolean(currentOffering),
       availablePackagesCount: currentOffering?.availablePackages?.length ?? 0,
       hasMonthlyPackage: Boolean(currentOffering?.monthly),
       apiKeyMode: getRevenueCatApiKeyMode(),
-      offeringsErrorMessage: errMessage,
+      diagnostics,
+      errorCode: errorDetails.code,
+      readableErrorCode: errorDetails.readableErrorCode,
+      underlyingErrorMessage: errorDetails.underlyingErrorMessage,
+      offeringsErrorMessage: errorDetails.message,
     });
   }, [
     showOfferingError,
@@ -288,8 +342,39 @@ export default function PaywallScreen() {
     isFetching,
     offerings,
     currentOffering,
-    offeringsError,
+    errorDetails,
+    diagnostics,
   ]);
+
+  /**
+   * Long-press on the error card to dump the raw RC + config snapshot
+   * into a system Alert. Lets a TestFlight tester surface the actual
+   * SDK error code/message without needing a tethered device — they
+   * can screenshot the alert and send it. Kept on the error state
+   * only so production users in the happy path never see it.
+   */
+  const handleErrorLongPress = useCallback(() => {
+    Haptics.selectionAsync();
+    const lines = [
+      `mode: ${diagnostics.mode}`,
+      `platform: ${diagnostics.platform}`,
+      `executionEnvironment: ${diagnostics.executionEnvironment}`,
+      `apiKeyPresent: ${diagnostics.apiKeyPresent}`,
+      `apiKeyPrefix: ${diagnostics.apiKeyPrefix ?? "(none)"}`,
+      `apiKeyLooksValid: ${diagnostics.apiKeyLooksValid}`,
+      `initialised: ${diagnostics.initialised}`,
+      `bundleId: ${diagnostics.bundleId ?? "(unknown)"}`,
+      `appVersion: ${diagnostics.appVersion ?? "(unknown)"}`,
+      `offeringsReturned: ${offerings !== null}`,
+      `hasCurrentOffering: ${Boolean(currentOffering)}`,
+      `packages: ${currentOffering?.availablePackages?.length ?? 0}`,
+      `errorCode: ${errorDetails.code ?? "(none)"}`,
+      `readableErrorCode: ${errorDetails.readableErrorCode ?? "(none)"}`,
+      `underlying: ${errorDetails.underlyingErrorMessage ?? "(none)"}`,
+      `message: ${errorDetails.message ?? "(none)"}`,
+    ].join("\n");
+    Alert.alert("Premium diagnostic", lines, [{ text: "OK" }]);
+  }, [diagnostics, offerings, currentOffering, errorDetails]);
 
   /** One-tap retry from the error card. Re-fetches both queries and
    *  shows a spinner on the button while the refetch is in flight
@@ -450,7 +535,12 @@ export default function PaywallScreen() {
             </Text>
           </View>
         ) : showOfferingError ? (
-          <View
+          <Pressable
+            onLongPress={handleErrorLongPress}
+            delayLongPress={600}
+            accessibilityRole="alert"
+            accessibilityLabel="Premium failed to load — long-press for diagnostic details"
+            accessibilityHint="Long-press to see diagnostic details for support"
             style={[
               styles.errorCard,
               {
@@ -520,7 +610,7 @@ export default function PaywallScreen() {
                 </>
               )}
             </Pressable>
-          </View>
+          </Pressable>
         ) : (
           <>
             <View style={styles.priceBlock}>

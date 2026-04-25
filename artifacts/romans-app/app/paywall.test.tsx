@@ -89,6 +89,18 @@ vi.mock("@/lib/revenuecat", () => ({
   useSubscription: () => subscriptionState,
   isRevenueCatTestMode: () => isTestModeMock(),
   getRevenueCatApiKeyMode: () => "test",
+  getRevenueCatDiagnostics: () => ({
+    mode: "test",
+    platform: "ios",
+    isDev: true,
+    executionEnvironment: "storeClient",
+    apiKeyPresent: true,
+    apiKeyPrefix: "rcb_t",
+    apiKeyLooksValid: true,
+    initialised: true,
+    bundleId: "com.niparrotta.romans122",
+    appVersion: "1.0.0",
+  }),
   REVENUECAT_ENTITLEMENT_IDENTIFIER: "premium",
 }));
 
