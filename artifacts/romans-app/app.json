@@ -2,6 +2,7 @@
   "expo": {
     "name": "Romans 12:2",
     "slug": "romans-app",
+    "owner": "niparrotta",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -31,8 +32,7 @@
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
         "android.permission.WAKE_LOCK"
-      ],
-      "package": "com.romans122.app"
+      ]
     },
     "web": {
       "favicon": "./assets/images/icon.png"
