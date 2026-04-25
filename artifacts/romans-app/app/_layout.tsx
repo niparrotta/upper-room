@@ -141,6 +141,7 @@ function GatedNav() {
         name="paywall"
         options={{ headerShown: false, presentation: "modal" }}
       />
+      <Stack.Screen name="try" options={{ headerShown: false }} />
     </Stack>
   );
 }
