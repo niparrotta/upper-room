@@ -23,6 +23,7 @@ import React, {
   useEffect,
   useMemo,
   useRef,
+  useSyncExternalStore,
 } from "react";
 import { Platform } from "react-native";
 import Constants from "expo-constants";
@@ -93,6 +94,37 @@ export function getRevenueCatApiKeyMode(): "test" | "ios" | "android" {
 }
 
 let initialised = false;
+const _readyListeners = new Set<() => void>();
+
+function _subscribeReady(cb: () => void): () => void {
+  _readyListeners.add(cb);
+  return () => {
+    _readyListeners.delete(cb);
+  };
+}
+
+function _isReady(): boolean {
+  return initialised;
+}
+
+function _notifyReady(): void {
+  for (const cb of _readyListeners) {
+    try {
+      cb();
+    } catch {}
+  }
+}
+
+/**
+ * Reactively reports whether `initializeRevenueCat()` has finished.
+ * Used to gate React Query auto-fetches so we never call into the
+ * Purchases SDK before `Purchases.configure()` has run — calling RC
+ * methods before configure throws an NSException that crashes the
+ * iOS bridge during TurboModule conversion (TestFlight build 7).
+ */
+export function useIsRevenueCatReady(): boolean {
+  return useSyncExternalStore(_subscribeReady, _isReady, _isReady);
+}
 
 /**
  * Configure RevenueCat exactly once per app process. Safe to call
@@ -107,21 +139,25 @@ export function initializeRevenueCat(): void {
   );
   Purchases.configure({ apiKey });
   initialised = true;
+  _notifyReady();
   console.log("[RevenueCat] configured");
 }
 
 function useSubscriptionContext() {
   const queryClient = useQueryClient();
+  const ready = useIsRevenueCatReady();
 
   const customerInfoQuery = useQuery<CustomerInfo>({
     queryKey: ["revenuecat", "customer-info"],
     queryFn: () => Purchases.getCustomerInfo(),
+    enabled: ready,
     staleTime: 60 * 1000,
   });
 
   const offeringsQuery = useQuery<PurchasesOfferings>({
     queryKey: ["revenuecat", "offerings"],
     queryFn: () => Purchases.getOfferings(),
+    enabled: ready,
     staleTime: 5 * 60 * 1000,
   });
 
