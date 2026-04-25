@@ -18,8 +18,21 @@ project in Xcode on your Mac, do the following:
    your **Team** so the project can be code-signed for your device.
 5. Bundle identifier is set to `com.niparrotta.romans122` (matches what's
    registered in your Apple Developer account and App Store Connect).
-   Background audio (`UIBackgroundModes: audio`) and the development APS
+   Background audio (`UIBackgroundModes: audio`) and the production APS
    environment entitlement are already configured to match `app.json`.
+
+   **Push notification entitlement (`aps-environment`) is set to `production`.**
+   This is required for TestFlight and App Store builds — Apple rejects
+   uploads (or silently drops push notifications for TestFlight testers)
+   if the entitlement is `development`. Both `app.json` and
+   `ios/Romans122/Romans122.entitlements` are kept in sync at `production`.
+
+   If you ever need a true *development* APNs build (rare — only when
+   debugging push delivery against Apple's sandbox APNs servers from a
+   locally-signed Xcode build), temporarily flip the entitlement to
+   `development` in **both** `app.json` and `Romans122.entitlements`,
+   build, and then revert before committing or before any EAS / TestFlight
+   build.
 
 If you ever need to regenerate this folder from scratch, delete it and re-run
 `npx expo prebuild --platform ios` from `artifacts/romans-app`.
