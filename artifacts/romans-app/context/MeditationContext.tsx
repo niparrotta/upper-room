@@ -928,6 +928,18 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         if (state !== "active") return;
         const id = user?.id;
         if (!id) return;
+        // Don't churn the rehydrate while a queue is actively
+        // playing. The whole point of task-275 is that the queue
+        // keeps advancing in the background, so on the
+        // background→active transition there is very likely a queue
+        // already running. The rehydrate is only meant to recover
+        // from transient errors at sign-in / cold start — leaving an
+        // in-flight queue alone here also avoids any churn on
+        // `availableCustomIdsRef` mid-track that could flip the
+        // resolver between voices on the next transition.
+        if (queuePosRef.current >= 0 || currentIndexRef.current >= 0) {
+          return;
+        }
         // Only re-arm the rehydrate if last run was incomplete — i.e.
         // we still have a customVoiceId but local cache is empty for
         // the chosen meditation. Cheap heuristic: just clear the
@@ -1604,42 +1616,190 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
 
   // ─── Playback ─────────────────────────────────────────────────────────────
 
-  const playAudioUrl = useCallback((url: string): Promise<void> => {
-    return new Promise((resolve, reject) => {
+  // Native-only: attach a finish detector to an already-loaded sound and
+  // arm a duration-based safety net so the queue still advances if iOS
+  // delays or drops `didJustFinish` while the JS thread is suspended in
+  // the background. The caller is responsible for actually starting
+  // playback (via createAsync's `shouldPlay: true`, `playAsync`, or
+  // `replayAsync`); this helper purely watches for completion.
+  //
+  // The safety timer is **playback-time aware**: when status reports
+  // `isPlaying: false` (the user paused) we clear the timer so it can
+  // never advance through a paused track. When playback resumes we
+  // re-arm using the latest reported position so the deadline stays
+  // anchored to actual playback time, not wall-clock time.
+  const awaitSoundFinish = useCallback(
+    (sound: any, knownDurationMs?: number): Promise<void> => {
+      return new Promise((resolve) => {
+        let settled = false;
+        let safetyTimer: ReturnType<typeof setTimeout> | null = null;
+        let lastDurationMs: number | undefined =
+          typeof knownDurationMs === "number" && knownDurationMs > 0
+            ? knownDurationMs
+            : undefined;
+        const clearSafety = () => {
+          if (safetyTimer) {
+            clearTimeout(safetyTimer);
+            safetyTimer = null;
+          }
+        };
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          clearSafety();
+          // Detach the listener so a stale post-finish status update
+          // can't double-resolve later.
+          try {
+            sound.setOnPlaybackStatusUpdate(null);
+          } catch {}
+          resolve();
+        };
+        const armSafety = (durationMs: number, positionMs: number) => {
+          if (settled) return;
+          // Clear any prior timer so we always anchor the deadline to
+          // the freshest position the audio engine reported. This is
+          // what makes resume-after-pause re-arm correctly instead of
+          // firing immediately based on a stale pre-pause deadline.
+          clearSafety();
+          const remaining = Math.max(0, durationMs - positionMs);
+          safetyTimer = setTimeout(finish, remaining + 1000);
+        };
+        sound.setOnPlaybackStatusUpdate((status: any) => {
+          if (!status?.isLoaded) return;
+          if (status.didJustFinish) {
+            finish();
+            return;
+          }
+          if (
+            typeof status.durationMillis === "number" &&
+            status.durationMillis > 0
+          ) {
+            lastDurationMs = status.durationMillis;
+          }
+          // Pause = cancel safety timer, never advance through a
+          // paused track. Resume / actively-playing = (re-)arm with
+          // current position so the deadline tracks real playback.
+          if (status.isPlaying === false) {
+            clearSafety();
+            return;
+          }
+          if (
+            status.isPlaying === true &&
+            typeof lastDurationMs === "number" &&
+            lastDurationMs > 0
+          ) {
+            const pos =
+              typeof status.positionMillis === "number"
+                ? status.positionMillis
+                : 0;
+            armSafety(lastDurationMs, pos);
+          }
+        });
+      });
+    },
+    [],
+  );
+
+  // Native-only: replay the currently-loaded sound from position 0
+  // without unloading and recreating it. Used by loop-one paths so the
+  // audio session never goes silent across the repeat (a load gap is
+  // long enough on iOS for the OS to suspend the JS thread on the lock
+  // screen and stall the loop). Returns false if there is no active
+  // sound to replay so the caller can fall back to a fresh load.
+  const replayCurrent = useCallback((): Promise<boolean> => {
+    return new Promise((resolve) => {
       if (Platform.OS === "web") {
-        const audio = new Audio(url);
-        audioRef.current = audio;
-        audio.onended = () => resolve();
-        audio.onerror = () => reject(new Error("Audio playback error"));
-        audio.play().catch(reject);
-      } else {
-        // Audio session is configured once at startup (see the
-        // setAudioModeAsync useEffect above) so we don't reset it here
-        // — that would briefly tear down the background-capable session
-        // on every track and risk dropping playback while the screen is
-        // locked.
-        import("expo-av")
-          .then(({ Audio }) => {
-            if (audioRef.current?.unloadAsync) {
-              audioRef.current.unloadAsync().catch(() => {});
-            }
-            Audio.Sound.createAsync({ uri: url })
-              .then(({ sound }) => {
-                audioRef.current = sound;
-                sound.setOnPlaybackStatusUpdate((status: any) => {
-                  if (status.didJustFinish) {
-                    sound.unloadAsync().catch(() => {});
-                    resolve();
-                  }
-                });
-                sound.playAsync().catch(reject);
-              })
-              .catch(reject);
-          })
-          .catch(() => setTimeout(resolve, 3000));
+        resolve(false);
+        return;
       }
+      const sound = audioRef.current;
+      if (!sound?.replayAsync) {
+        resolve(false);
+        return;
+      }
+      const finishPromise = awaitSoundFinish(sound);
+      sound
+        .replayAsync()
+        .then(() => {
+          finishPromise.then(() => resolve(true));
+        })
+        .catch(() => {
+          // Replay failed — detach the listener we attached and tell
+          // the caller to use the fresh-load fallback.
+          try {
+            sound.setOnPlaybackStatusUpdate(null);
+          } catch {}
+          resolve(false);
+        });
     });
-  }, []);
+  }, [awaitSoundFinish]);
+
+  const playAudioUrl = useCallback(
+    (url: string): Promise<void> => {
+      return new Promise((resolve, reject) => {
+        if (Platform.OS === "web") {
+          const audio = new Audio(url);
+          audioRef.current = audio;
+          audio.onended = () => resolve();
+          audio.onerror = () => reject(new Error("Audio playback error"));
+          audio.play().catch(reject);
+        } else {
+          // Audio session is configured once at startup (see the
+          // setAudioModeAsync useEffect above) so we don't reset it
+          // here — that would briefly tear down the background-capable
+          // session on every track and risk dropping playback while
+          // the screen is locked.
+          import("expo-av")
+            .then(({ Audio }) => {
+              // Capture the previous sound BEFORE swapping it out so
+              // we can unload it AFTER the new sound is playing. iOS
+              // suspends the JS thread within a few seconds of the
+              // audio session going silent, so we deliberately avoid
+              // a "unload then load" gap here — see task-275.
+              const prev = audioRef.current;
+              Audio.Sound.createAsync(
+                { uri: url },
+                { shouldPlay: true },
+              )
+                .then(({ sound, status }) => {
+                  audioRef.current = sound;
+                  // New sound is already playing (shouldPlay: true), so
+                  // tearing down the previous one now does NOT leave
+                  // an audio-session gap.
+                  if (prev?.unloadAsync) {
+                    prev.unloadAsync().catch(() => {});
+                  }
+                  const knownDuration =
+                    status?.isLoaded &&
+                    typeof status.durationMillis === "number" &&
+                    status.durationMillis > 0
+                      ? status.durationMillis
+                      : undefined;
+                  // Don't unload on didJustFinish — leave the sound
+                  // loaded so loop-one's seek-and-replay path can
+                  // reuse it, and so the next caller (next track or
+                  // silent pad) can take over with no session gap.
+                  // stopPlayback / the next playAudioUrl / sleepGuarded
+                  // all unload audioRef.current as needed.
+                  awaitSoundFinish(sound, knownDuration).then(resolve);
+                })
+                .catch((err) => {
+                  // Failed to load the new sound — the previous sound
+                  // (if any) is still loaded; clean it up to avoid a
+                  // leak. The queue's caller will recover.
+                  if (prev?.unloadAsync) {
+                    prev.unloadAsync().catch(() => {});
+                  }
+                  if (audioRef.current === prev) audioRef.current = null;
+                  reject(err);
+                });
+            })
+            .catch(() => setTimeout(resolve, 3000));
+        }
+      });
+    },
+    [awaitSoundFinish],
+  );
 
   const stopPlayback = useCallback(() => {
     stoppedRef.current = true;
@@ -1718,39 +1878,45 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
             finish();
             return;
           }
-          if (audioRef.current?.unloadAsync) {
-            audioRef.current.unloadAsync().catch(() => {});
-            audioRef.current = null;
-          }
-          Audio.Sound.createAsync(SILENT_PAD_MODULE)
+          // Capture the previous (just-finished) track sound BEFORE
+          // we swap it out. Keeping it loaded until the silent pad is
+          // actually playing means the audio session never goes
+          // silent in the handoff — see task-275.
+          const prev = audioRef.current;
+          Audio.Sound.createAsync(SILENT_PAD_MODULE, { shouldPlay: true })
             .then(({ sound }) => {
               if (stoppedRef.current) {
                 sound.unloadAsync().catch(() => {});
+                if (prev?.unloadAsync) prev.unloadAsync().catch(() => {});
+                if (audioRef.current === prev) audioRef.current = null;
                 finish();
                 return;
               }
               audioRef.current = sound;
+              // Silent pad is playing now — the previous track's
+              // sound can be torn down without dropping the audio
+              // session.
+              if (prev?.unloadAsync) prev.unloadAsync().catch(() => {});
               // Belt-and-suspenders timer: if `didJustFinish` doesn't
               // fire within the gap + a small buffer, advance anyway.
+              // We don't unload the silent pad here — the next
+              // playAudioUrl (or stopPlayback) is responsible for
+              // taking it down so the audio session stays alive
+              // across the silent-pad → next-track handoff.
               pauseTimerRef.current = setTimeout(() => {
                 pauseTimerRef.current = null;
-                sound.unloadAsync().catch(() => {});
-                if (audioRef.current === sound) audioRef.current = null;
                 finish();
               }, ms + 500);
               sound.setOnPlaybackStatusUpdate((status: any) => {
-                if (status.didJustFinish) {
-                  sound.unloadAsync().catch(() => {});
-                  if (audioRef.current === sound) audioRef.current = null;
-                  finish();
-                }
-              });
-              sound.playAsync().catch(() => {
-                // Playback start failed — fall back to the wall-clock
-                // timer that's already armed above so we still advance.
+                if (status?.didJustFinish) finish();
               });
             })
             .catch(() => {
+              // Couldn't load the silent pad — fall back to a wall-
+              // clock timer. The previous track's sound will be
+              // unloaded by the next playAudioUrl, keeping behavior
+              // consistent with the happy path even though we have
+              // no session-keeping pad here.
               pauseTimerRef.current = setTimeout(() => {
                 pauseTimerRef.current = null;
                 finish();
@@ -1857,6 +2023,47 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
 
       const mode = loopModeRef.current;
       if (mode === "one") {
+        // Loop-one: keep looping the same track via seek-and-replay
+        // so the audio session never goes silent across the repeat.
+        // Recreating the sound on every iteration opens a load gap
+        // long enough for iOS to suspend the JS thread on the lock
+        // screen and stall the loop — see task-275.
+        if (Platform.OS !== "web") {
+          while (
+            loopModeRef.current === "one" &&
+            !stoppedRef.current
+          ) {
+            const ok = await replayCurrent();
+            if (!ok) break;
+          }
+          if (stoppedRef.current) return;
+          // If loop-one was turned off mid-loop, fall through to the
+          // natural post-track flow below.
+          if (loopModeRef.current === "one") {
+            // Replay broke (sound was lost). Fall back to the
+            // recreate path so the loop still progresses.
+            runQueueFrom(queuePos, 0);
+            return;
+          }
+          // Re-evaluate next-step with the (possibly changed) mode.
+          const newMode = loopModeRef.current;
+          if (nextPos < queue.length) {
+            await sleepGuarded(BETWEEN_TRACK_PAUSE_MS);
+            if (stoppedRef.current) return;
+            runQueueFrom(nextPos, 0);
+          } else if (newMode === "queue") {
+            await sleepGuarded(BETWEEN_TRACK_PAUSE_MS);
+            if (stoppedRef.current) return;
+            runQueueFrom(0, 0);
+          } else {
+            setIsPlaying(false);
+            setCurrentMeditationIndex(-1);
+            currentIndexRef.current = -1;
+            queuePosRef.current = -1;
+          }
+          return;
+        }
+        // Web: no background-suspension problem, recreate as before.
         runQueueFrom(queuePos, 0);
       } else if (nextPos < queue.length) {
         await sleepGuarded(BETWEEN_TRACK_PAUSE_MS);
@@ -1873,7 +2080,13 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         queuePosRef.current = -1;
       }
     },
-    [playAudioUrl, resolveAudioUri, showPlaybackError, sleepGuarded],
+    [
+      playAudioUrl,
+      replayCurrent,
+      resolveAudioUri,
+      showPlaybackError,
+      sleepGuarded,
+    ],
   );
 
   const startQueue = useCallback(
@@ -1987,9 +2200,22 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         return;
       }
 
+      let firstIteration = true;
       while (!stoppedRef.current) {
         try {
-          await playAudioUrl(audioUrl);
+          if (firstIteration) {
+            await playAudioUrl(audioUrl);
+            firstIteration = false;
+          } else {
+            // Subsequent loop-one iterations: replay the same loaded
+            // sound instead of recreating it. This keeps the audio
+            // session alive across the repeat so iOS doesn't suspend
+            // the JS thread on the lock screen — see task-275.
+            const replayed = await replayCurrent();
+            if (!replayed) {
+              await playAudioUrl(audioUrl);
+            }
+          }
         } catch (err) {
           console.warn("[Player] single play error:", err);
           break;
@@ -2005,7 +2231,13 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         currentIndexRef.current = -1;
       }
     },
-    [stopPlayback, playAudioUrl, resolveAudioUri, showPlaybackError],
+    [
+      stopPlayback,
+      playAudioUrl,
+      replayCurrent,
+      resolveAudioUri,
+      showPlaybackError,
+    ],
   );
 
   const loopMeditation = useCallback(
