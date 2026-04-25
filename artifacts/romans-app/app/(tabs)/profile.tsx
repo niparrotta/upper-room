@@ -313,16 +313,19 @@ export default function ProfileScreen() {
           </View>
         )}
 
-        {/* Plan section — shows the tier of the signed-in user.
-            Hidden for signed-out users since they have no account. */}
+        {/* Plan section — shows the tier of the signed-in user and a
+            showcase of Premium benefits. Free users see an aspirational
+            list with a visual-only "Coming soon" CTA; Premium users see
+            the same benefits marked as already-unlocked. Hidden for
+            signed-out users since they have no account. */}
         {user ? (
           <>
             <SectionHeader
               title="Plan"
               subtitle={
                 isPremium
-                  ? "Premium unlocks unlimited voice generations"
-                  : "Free includes one custom voice generation"
+                  ? "All Premium features are unlocked"
+                  : "Premium expands what's available in Romans 12:2"
               }
               colors={colors}
             />
@@ -377,37 +380,41 @@ export default function ProfileScreen() {
                   {isPremium ? "Premium Plan" : "Free Plan"}
                 </Text>
               </View>
+              <Text
+                style={[
+                  styles.planSubtitle,
+                  { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+                ]}
+              >
+                {isPremium
+                  ? "Thanks for being a Premium member — every benefit below is included in your plan."
+                  : "With Premium you unlock the full Romans 12:2 experience:"}
+              </Text>
               <View style={styles.planFeatureList}>
-                <PlanFeatureRow
-                  icon="check"
-                  text={
-                    isPremium
-                      ? "Unlimited voice generations"
-                      : "One free custom voice generation"
-                  }
-                  colors={colors}
-                />
-                <PlanFeatureRow
-                  icon="check"
-                  text={
-                    isPremium
-                      ? "Access to Premium meditations"
-                      : "All free meditations included"
-                  }
-                  colors={colors}
-                />
+                {PREMIUM_FEATURES.map((feature) => (
+                  <PlanFeatureRow
+                    key={feature.text}
+                    icon={feature.icon}
+                    text={feature.text}
+                    unlocked={isPremium}
+                    colors={colors}
+                  />
+                ))}
               </View>
               {isPremium ? null : (
-                <Pressable
-                  onPress={startUpgrade}
-                  accessibilityRole="button"
-                  accessibilityLabel="Upgrade to Premium"
-                  style={({ pressed }) => [
+                /* Visual-only CTA. Not a Pressable, no accessibilityRole
+                   "button" — tapping does nothing because real Premium
+                   purchase isn't wired yet (tracked in Task #157). The
+                   accessibilityLabel announces it as informational text so
+                   assistive tech doesn't promise an action. */
+                <View
+                  accessible
+                  accessibilityRole="text"
+                  accessibilityLabel="Upgrade to Premium — coming soon"
+                  style={[
                     styles.btnPrimary,
-                    {
-                      backgroundColor: colors.gold,
-                      opacity: pressed ? 0.85 : 1,
-                    },
+                    styles.upgradeCta,
+                    { backgroundColor: colors.gold },
                   ]}
                 >
                   <Feather name="arrow-up-circle" size={15} color={colors.deepNavy} />
@@ -417,9 +424,30 @@ export default function ProfileScreen() {
                       { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
                     ]}
                   >
-                    Upgrade
+                    Upgrade to Premium
                   </Text>
-                </Pressable>
+                  <View
+                    style={[
+                      styles.comingSoonPill,
+                      {
+                        backgroundColor: "rgba(10,14,26,0.18)",
+                        borderColor: "rgba(10,14,26,0.30)",
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.comingSoonText,
+                        {
+                          color: colors.deepNavy,
+                          fontFamily: "Inter_600SemiBold",
+                        },
+                      ]}
+                    >
+                      Coming soon
+                    </Text>
+                  </View>
+                </View>
               )}
             </View>
           </>
@@ -645,25 +673,56 @@ export default function ProfileScreen() {
   );
 }
 
+/**
+ * Concrete Premium benefits surfaced on the Profile Plan card. Each row
+ * mirrors a real piece of premium gating in the app:
+ *   • "Unlimited custom voice generations" — free users get one, premium
+ *     bypasses the `hasUsedFreeGeneration` lock.
+ *   • "Full Premium meditation library" — free users only see the four
+ *     `isFree` meditations; premium unlocks every active entry (see
+ *     `services/meditationAccess.ts`).
+ *   • "Re-record your voice anytime" — free users are locked in after
+ *     their first generation; premium can re-record without limit.
+ * Update this list if a new premium-only capability is added.
+ */
+const PREMIUM_FEATURES: ReadonlyArray<{
+  icon: keyof typeof Feather.glyphMap;
+  text: string;
+}> = [
+  { icon: "mic", text: "Unlimited custom voice generations" },
+  { icon: "book-open", text: "Full Premium meditation library" },
+  { icon: "refresh-ccw", text: "Re-record your voice anytime" },
+];
+
 interface PlanFeatureRowProps {
   icon: keyof typeof Feather.glyphMap;
   text: string;
+  unlocked: boolean;
   colors: ReturnType<typeof useColors>;
 }
 
-function PlanFeatureRow({ icon, text, colors }: PlanFeatureRowProps) {
+function PlanFeatureRow({ icon, text, unlocked, colors }: PlanFeatureRowProps) {
   return (
     <View style={styles.planFeatureRow}>
       <View
         style={[
           styles.planFeatureIcon,
-          {
-            backgroundColor: "rgba(212,175,55,0.16)",
-            borderColor: "rgba(212,175,55,0.40)",
-          },
+          unlocked
+            ? {
+                backgroundColor: colors.gold,
+                borderColor: colors.gold,
+              }
+            : {
+                backgroundColor: "rgba(212,175,55,0.16)",
+                borderColor: "rgba(212,175,55,0.40)",
+              },
         ]}
       >
-        <Feather name={icon} size={11} color={colors.gold} />
+        <Feather
+          name={unlocked ? "check" : icon}
+          size={11}
+          color={unlocked ? colors.deepNavy : colors.gold}
+        />
       </View>
       <Text
         style={[
@@ -673,6 +732,16 @@ function PlanFeatureRow({ icon, text, colors }: PlanFeatureRowProps) {
       >
         {text}
       </Text>
+      {unlocked ? (
+        <Text
+          style={[
+            styles.planFeatureBadge,
+            { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+          ]}
+        >
+          Included
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -937,8 +1006,13 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     letterSpacing: -0.2,
   },
+  planSubtitle: {
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: -2,
+  },
   planFeatureList: {
-    gap: 8,
+    gap: 10,
     marginTop: 2,
   },
   planFeatureRow: {
@@ -958,5 +1032,26 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 13,
     lineHeight: 18,
+  },
+  planFeatureBadge: {
+    fontSize: 10,
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
+  },
+  upgradeCta: {
+    paddingHorizontal: 14,
+    gap: 8,
+  },
+  comingSoonPill: {
+    paddingVertical: 2,
+    paddingHorizontal: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+    marginLeft: 4,
+  },
+  comingSoonText: {
+    fontSize: 10,
+    letterSpacing: 0.8,
+    textTransform: "uppercase",
   },
 });
