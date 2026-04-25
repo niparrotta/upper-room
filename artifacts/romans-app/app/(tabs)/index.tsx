@@ -24,11 +24,9 @@ import { UpgradePromptSheet } from "@/components/UpgradePromptSheet";
 import { MOOD_GRADIENTS } from "@/constants/moods";
 import {
   CATEGORY_LABEL,
-  CATEGORY_META,
   MEDITATIONS,
   MeditationCategory,
   meditationIndexById,
-  meditationIndicesByIds,
   useMeditation,
 } from "@/context/MeditationContext";
 import { useAuth } from "@/context/AuthContext";
@@ -73,6 +71,15 @@ function queuesMatch(a: number[], b: number[]) {
   return a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
+// Single source of truth for the playlist-card meta line. Curated mood
+// tiles and user-created playlist tiles both use this so the wording
+// stays in lockstep ("1 meditation" / "N meditations" / "Empty
+// playlist" for empty user playlists).
+function formatMeditationCount(count: number): string {
+  if (count === 0) return "Empty playlist";
+  return `${count} ${count === 1 ? "meditation" : "meditations"}`;
+}
+
 export default function LibraryScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -86,8 +93,6 @@ export default function LibraryScreen() {
     preparingTitle,
     playAll,
     stopPlayback,
-    playMeditationsByIds,
-    loopMeditationsByIds,
   } = useMeditation();
   const { playlists } = usePlaylists();
   const { user } = useAuth();
@@ -116,18 +121,26 @@ export default function LibraryScreen() {
     [user],
   );
 
-  const playableCategoryIndices = React.useCallback(
-    (category: MeditationCategory) =>
-      playableMeditations
-        .filter((m) => m.category === category)
-        .map((m) => MEDITATIONS.indexOf(m)),
-    [playableMeditations],
-  );
-
   const playableAllIndices = React.useMemo(
     () => playableMeditations.map((m) => MEDITATIONS.indexOf(m)),
     [playableMeditations],
   );
+
+  // Count of meditations per category for the curated playlist tiles.
+  // Computed against the full `MEDITATIONS` catalogue (not the playable
+  // subset) so the count on the card matches the number of items the
+  // user sees when they open the curated playlist detail screen — locked
+  // premium rows still appear there for free users, just gated.
+  const meditationCountByCategory = React.useMemo(() => {
+    const counts: Record<MeditationCategory, number> = {
+      Peace: 0,
+      Anxiety: 0,
+      Grief: 0,
+      Confidence: 0,
+    };
+    for (const m of MEDITATIONS) counts[m.category] += 1;
+    return counts;
+  }, []);
 
   // Tier indicator drives the small "Premium" pill and the Free upsell
   // card just below the Play Today button. Reads the server-stamped
@@ -214,98 +227,6 @@ export default function LibraryScreen() {
   const handleOpenUserPlaylist = (id: string) => {
     Haptics.selectionAsync();
     router.push(`/playlist/user/${id}`);
-  };
-
-  const isMoodPlayActive = (category: MeditationCategory) =>
-    isPlaying &&
-    queuesMatch(currentQueue, playableCategoryIndices(category)) &&
-    loopMode !== "queue";
-
-  const isMoodLoopActive = (category: MeditationCategory) =>
-    isPlaying &&
-    queuesMatch(currentQueue, playableCategoryIndices(category)) &&
-    loopMode === "queue";
-
-  const handlePlayMood = (category: MeditationCategory) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    if (isMoodPlayActive(category)) {
-      stopPlayback();
-      return;
-    }
-    const ids = playableMeditations
-      .filter((m) => m.category === category)
-      .map((m) => m.id);
-    playMeditationsByIds(ids);
-  };
-
-  const handleLoopMood = (category: MeditationCategory) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    if (isMoodLoopActive(category)) {
-      stopPlayback();
-      return;
-    }
-    const ids = playableMeditations
-      .filter((m) => m.category === category)
-      .map((m) => m.id);
-    loopMeditationsByIds(ids);
-  };
-
-  // Custom playlists may contain ids the current user can't play (e.g.
-  // a free user who saved a playlist when they were premium). The
-  // queue helpers in MeditationContext silently drop those locked ids,
-  // so the active-state comparison must do the same — otherwise the
-  // play/loop highlight on a Library playlist card would never light
-  // up for free users with mixed-tier playlists. We resolve ids to
-  // indices, then strip locked ones, mirroring `playMeditationsByIds`.
-  const playablePlaylistIndices = React.useCallback(
-    (ids: string[]): number[] =>
-      meditationIndicesByIds(ids).filter((i) => {
-        const m = MEDITATIONS[i];
-        return m ? !isMeditationLockedForUser(m, user) : false;
-      }),
-    [user],
-  );
-
-  const isPlaylistPlayActive = (ids: string[]) => {
-    if (ids.length === 0) return false;
-    const indices = playablePlaylistIndices(ids);
-    if (indices.length === 0) return false;
-    return (
-      isPlaying &&
-      queuesMatch(currentQueue, indices) &&
-      loopMode !== "queue"
-    );
-  };
-
-  const isPlaylistLoopActive = (ids: string[]) => {
-    if (ids.length === 0) return false;
-    const indices = playablePlaylistIndices(ids);
-    if (indices.length === 0) return false;
-    return (
-      isPlaying &&
-      queuesMatch(currentQueue, indices) &&
-      loopMode === "queue"
-    );
-  };
-
-  const handlePlayPlaylist = (ids: string[]) => {
-    if (ids.length === 0) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    if (isPlaylistPlayActive(ids)) {
-      stopPlayback();
-      return;
-    }
-    playMeditationsByIds(ids);
-  };
-
-  const handleLoopPlaylist = (ids: string[]) => {
-    if (ids.length === 0) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    if (isPlaylistLoopActive(ids)) {
-      stopPlayback();
-      return;
-    }
-    loopMeditationsByIds(ids);
   };
 
   const handleAddToPlaylist = (meditationId: string) => {
@@ -494,11 +415,10 @@ export default function LibraryScreen() {
 
       <View style={styles.moodGrid}>
         {CATEGORIES.map((category) => {
-          const meta = CATEGORY_META[category];
           const label = CATEGORY_LABEL[category];
           const gradient = MOOD_GRADIENTS[category];
-          const playActive = isMoodPlayActive(category);
-          const loopActive = isMoodLoopActive(category);
+          const count = meditationCountByCategory[category];
+          const meta = formatMeditationCount(count);
 
           return (
             <Pressable
@@ -529,94 +449,14 @@ export default function LibraryScreen() {
                 {label}
               </Text>
               <Text
-                numberOfLines={3}
+                numberOfLines={1}
                 style={[
                   styles.moodCardSubtitle,
                   { color: colors.cream, fontFamily: "Inter_400Regular" },
                 ]}
               >
-                {meta.description}
+                {meta}
               </Text>
-              <View style={styles.moodCardActions}>
-                <Pressable
-                  onPress={(e) => {
-                    e.stopPropagation();
-                    handlePlayMood(category);
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${
-                    playActive ? "Stop" : "Play"
-                  } ${label} playlist`}
-                  style={({ pressed }) => [
-                    styles.moodActionBtn,
-                    {
-                      backgroundColor: playActive
-                        ? colors.gold
-                        : "rgba(255,255,255,0.16)",
-                      borderColor: playActive
-                        ? colors.gold
-                        : "rgba(255,255,255,0.22)",
-                      opacity: pressed ? 0.85 : 1,
-                    },
-                  ]}
-                >
-                  <Feather
-                    name={playActive ? "pause" : "play"}
-                    size={12}
-                    color={playActive ? colors.deepNavy : colors.cream}
-                  />
-                  <Text
-                    style={[
-                      styles.moodActionText,
-                      {
-                        color: playActive ? colors.deepNavy : colors.cream,
-                        fontFamily: "Inter_600SemiBold",
-                      },
-                    ]}
-                  >
-                    Play
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={(e) => {
-                    e.stopPropagation();
-                    handleLoopMood(category);
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${
-                    loopActive ? "Stop looping" : "Loop"
-                  } ${label} playlist`}
-                  style={({ pressed }) => [
-                    styles.moodActionBtn,
-                    {
-                      backgroundColor: loopActive
-                        ? colors.gold
-                        : "rgba(255,255,255,0.10)",
-                      borderColor: loopActive
-                        ? colors.gold
-                        : "rgba(255,255,255,0.22)",
-                      opacity: pressed ? 0.85 : 1,
-                    },
-                  ]}
-                >
-                  <Feather
-                    name="repeat"
-                    size={12}
-                    color={loopActive ? colors.deepNavy : colors.cream}
-                  />
-                  <Text
-                    style={[
-                      styles.moodActionText,
-                      {
-                        color: loopActive ? colors.deepNavy : colors.cream,
-                        fontFamily: "Inter_600SemiBold",
-                      },
-                    ]}
-                  >
-                    Loop
-                  </Text>
-                </Pressable>
-              </View>
             </Pressable>
           );
         })}
@@ -625,22 +465,14 @@ export default function LibraryScreen() {
             after the curated four. Same card layout/sizing as the
             curated cards; gradient palette cycled from
             CUSTOM_PLAYLIST_GRADIENTS so each playlist has a stable
-            but distinct colour. Tapping the body opens the playlist
-            detail screen; Play / Loop buttons mirror the previous
-            user-playlist row behavior, including the disabled state
-            when the playlist is empty. */}
+            but distinct colour. The whole card is pressable and
+            opens the playlist detail screen — playback happens from
+            inside that screen rather than from the card itself. */}
         {playlists.map((playlist, idx) => {
           const ids = playlist.meditationIds;
-          const playActive = isPlaylistPlayActive(ids);
-          const loopActive = isPlaylistLoopActive(ids);
-          const isEmpty = ids.length === 0;
           const gradient =
             CUSTOM_PLAYLIST_GRADIENTS[idx % CUSTOM_PLAYLIST_GRADIENTS.length];
-          const meta = isEmpty
-            ? "Empty playlist"
-            : `${ids.length} ${
-                ids.length === 1 ? "meditation" : "meditations"
-              }`;
+          const meta = formatMeditationCount(ids.length);
 
           return (
             <Pressable
@@ -672,7 +504,7 @@ export default function LibraryScreen() {
                 {playlist.name}
               </Text>
               <Text
-                numberOfLines={3}
+                numberOfLines={1}
                 style={[
                   styles.moodCardSubtitle,
                   { color: colors.cream, fontFamily: "Inter_400Regular" },
@@ -680,88 +512,6 @@ export default function LibraryScreen() {
               >
                 {meta}
               </Text>
-              <View style={styles.moodCardActions}>
-                <Pressable
-                  onPress={(e) => {
-                    e.stopPropagation();
-                    handlePlayPlaylist(ids);
-                  }}
-                  disabled={isEmpty}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${
-                    playActive ? "Stop" : "Play"
-                  } ${playlist.name}`}
-                  style={({ pressed }) => [
-                    styles.moodActionBtn,
-                    {
-                      backgroundColor: playActive
-                        ? colors.gold
-                        : "rgba(255,255,255,0.16)",
-                      borderColor: playActive
-                        ? colors.gold
-                        : "rgba(255,255,255,0.22)",
-                      opacity: isEmpty ? 0.5 : pressed ? 0.85 : 1,
-                    },
-                  ]}
-                >
-                  <Feather
-                    name={playActive ? "pause" : "play"}
-                    size={12}
-                    color={playActive ? colors.deepNavy : colors.cream}
-                  />
-                  <Text
-                    style={[
-                      styles.moodActionText,
-                      {
-                        color: playActive ? colors.deepNavy : colors.cream,
-                        fontFamily: "Inter_600SemiBold",
-                      },
-                    ]}
-                  >
-                    Play
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={(e) => {
-                    e.stopPropagation();
-                    handleLoopPlaylist(ids);
-                  }}
-                  disabled={isEmpty}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${
-                    loopActive ? "Stop looping" : "Loop"
-                  } ${playlist.name}`}
-                  style={({ pressed }) => [
-                    styles.moodActionBtn,
-                    {
-                      backgroundColor: loopActive
-                        ? colors.gold
-                        : "rgba(255,255,255,0.10)",
-                      borderColor: loopActive
-                        ? colors.gold
-                        : "rgba(255,255,255,0.22)",
-                      opacity: isEmpty ? 0.5 : pressed ? 0.85 : 1,
-                    },
-                  ]}
-                >
-                  <Feather
-                    name="repeat"
-                    size={12}
-                    color={loopActive ? colors.deepNavy : colors.cream}
-                  />
-                  <Text
-                    style={[
-                      styles.moodActionText,
-                      {
-                        color: loopActive ? colors.deepNavy : colors.cream,
-                        fontFamily: "Inter_600SemiBold",
-                      },
-                    ]}
-                  >
-                    Loop
-                  </Text>
-                </Pressable>
-              </View>
             </Pressable>
           );
         })}
@@ -1208,10 +958,10 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     borderRadius: 16,
     borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 16,
     overflow: "hidden",
-    gap: 6,
+    gap: 4,
   },
   moodCardLabel: {
     fontSize: 16,
@@ -1220,27 +970,7 @@ const styles = StyleSheet.create({
   moodCardSubtitle: {
     fontSize: 12,
     lineHeight: 16,
-    opacity: 0.92,
-  },
-  moodCardActions: {
-    flexDirection: "row",
-    gap: 6,
-    marginTop: 6,
-  },
-  moodActionBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 4,
-    flex: 1,
-    paddingVertical: 7,
-    paddingHorizontal: 8,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  moodActionText: {
-    fontSize: 11,
-    letterSpacing: 0.2,
+    opacity: 0.85,
   },
   // Distinct treatment for the "+ Create your own playlist" tile that
   // sits as the last block in the playlist grid. Inherits the moodCard
