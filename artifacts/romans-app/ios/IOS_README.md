@@ -22,3 +22,64 @@ project in Xcode on your Mac, do the following:
 
 If you ever need to regenerate this folder from scratch, delete it and re-run
 `npx expo prebuild --platform ios` from `artifacts/romans-app`.
+
+---
+
+## How to build for iPhone with EAS (no Xcode required)
+
+If you don't want to deal with Xcode, CocoaPods, and the local pnpm-monorepo
+build pain, use **EAS Build** instead. EAS runs the iOS build on Expo's cloud
+servers and gives you back an installable `.ipa` you can put on your phone via
+a download link / QR code.
+
+`eas-cli` ships as a devDependency of this app, so you don't need a global
+install. You'll need a free Expo account (https://expo.dev/signup) and an
+Apple Developer account ($99/year) for the device-installable build.
+
+Run these in order from the repo root:
+
+1. **Move into the Romans app folder:**
+   ```sh
+   cd artifacts/romans-app
+   ```
+   All the following commands run from here.
+
+2. **Sign in to Expo (one-time):**
+   ```sh
+   pnpm exec eas login
+   ```
+   Logs the EAS CLI into your Expo account.
+
+3. **Link the project to your Expo account (one-time):**
+   ```sh
+   pnpm exec eas init
+   ```
+   Creates the project on Expo's side and writes `extra.eas.projectId` into
+   `app.json`. Commit that change.
+
+4. **Register your iPhone for ad-hoc provisioning (one-time):**
+   ```sh
+   pnpm exec eas device:create
+   ```
+   Walks you through registering your physical iPhone's UDID with your Apple
+   Developer account so EAS can sign builds your device will accept.
+
+5. **Build the `preview` profile in the cloud (~15 min):**
+   ```sh
+   pnpm exec eas build --profile preview --platform ios
+   ```
+   Triggers the cloud build. When it finishes EAS prints a QR code / install
+   link — open it on your iPhone and tap install. EAS handles signing
+   credentials interactively the first time.
+
+Rerun command #5 any time you change native code or dependencies. For pure
+JS/TS changes you don't need a new build — just run the dev workflow and
+reload.
+
+### Build profiles in `eas.json`
+
+- `development` — internal-distribution dev client (iOS Simulator build) for
+  iterating on native modules.
+- `preview` — internal-distribution `.ipa` for ad-hoc install on registered
+  devices. **Use this one for installing on your phone without TestFlight.**
+- `production` — store-distribution build for future App Store submission.
