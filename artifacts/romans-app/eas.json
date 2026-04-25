@@ -42,9 +42,9 @@
       "ios": {
         "ascAppId": "6763769654",
         "ascApiKeyPath": "$ASC_API_KEY_PATH",
-        "ascApiKeyId": "$ASC_API_KEY_ID",
-        "ascApiKeyIssuerId": "$ASC_API_KEY_ISSUER_ID",
-        "appleTeamId": "$APPLE_TEAM_ID"
+        "ascApiKeyId": "HPUZJLFC82",
+        "ascApiKeyIssuerId": "3aae09ed-f7af-4dc5-824f-d03b8a4ffc49",
+        "appleTeamId": "MB68UV67FW"
       }
     }
   }
