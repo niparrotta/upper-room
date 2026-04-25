@@ -15,6 +15,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AddToPlaylistSheet } from "@/components/AddToPlaylistSheet";
+import { MeditationActionsMenu } from "@/components/MeditationActionsMenu";
 import { MeditationRow } from "@/components/MeditationRow";
 import { MINI_PLAYER_HEIGHT } from "@/components/MiniPlayer";
 import { PlaylistCardMenu } from "@/components/PlaylistCardMenu";
@@ -25,6 +26,7 @@ import {
   CATEGORY_META,
   MEDITATIONS,
   MeditationCategory,
+  meditationIndexById,
   meditationIndicesByIds,
   useMeditation,
 } from "@/context/MeditationContext";
@@ -122,6 +124,11 @@ export default function LibraryScreen() {
   const [addToPlaylistFor, setAddToPlaylistFor] = React.useState<string | null>(
     null,
   );
+  // "More" actions sheet for a meditation in the All Meditations
+  // grouped sections — opened from the row's 3-dot affordance or a
+  // long-press. Routes Add-to-Playlist back through the same sheet
+  // above so the surface matches the rest of the Library.
+  const [moreFor, setMoreFor] = React.useState<string | null>(null);
   // Quick rename/delete sheet for a user playlist row on the Library
   const [editPlaylistId, setEditPlaylistId] = React.useState<string | null>(
     null,
@@ -141,6 +148,20 @@ export default function LibraryScreen() {
     if (!upgradePromptFor) return null;
     return MEDITATIONS.find((m) => m.id === upgradePromptFor)?.title ?? null;
   }, [upgradePromptFor]);
+
+  // Collapse state for each grouped category in the redesigned All
+  // Meditations section. Default collapsed (false = collapsed, true =
+  // expanded) so the section opens compact and the user reveals only
+  // the categories they care about. Per-category state lets each group
+  // toggle independently without blowing away the others.
+  const [expandedCategories, setExpandedCategories] = React.useState<
+    Record<MeditationCategory, boolean>
+  >({
+    Peace: false,
+    Anxiety: false,
+    Grief: false,
+    Confidence: false,
+  });
 
   // Scroll target for the "Browse Library" affordance — jumps to the
   // All Meditations section.
@@ -298,6 +319,21 @@ export default function LibraryScreen() {
     setAddToPlaylistFor(meditationId);
   };
 
+  const handleOpenMore = (meditationId: string) => {
+    // No haptic here — `MeditationRow` already fires
+    // `Haptics.selectionAsync()` from its own `handleMore`, so adding
+    // a second one would double-buzz on every tap.
+    setMoreFor(meditationId);
+  };
+
+  const handleToggleCategory = (category: MeditationCategory) => {
+    Haptics.selectionAsync();
+    setExpandedCategories((prev) => ({
+      ...prev,
+      [category]: !prev[category],
+    }));
+  };
+
   const handleOpenUpgrade = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     router.push("/upgrade");
@@ -309,6 +345,28 @@ export default function LibraryScreen() {
   // in different orders without duplicating their bodies. The All
   // Meditations header keeps its `onLayout` so the "Browse Library"
   // affordance still scrolls to it regardless of where it sits.
+
+  // Number of meditations to show per category before the user taps
+  // "View all" to expand the rest. Three keeps the section visually
+  // light (about a screenful even with all four categories collapsed)
+  // while still revealing more than one row so people can read the
+  // category at a glance.
+  const COLLAPSED_PREVIEW_COUNT = 3;
+
+  // Group the full meditation catalogue by category once. We iterate
+  // MEDITATIONS (not just `playableMeditations`) so locked premium
+  // rows still appear inside their category for free users — the
+  // freemium model surfaces them with a lock icon rather than hiding
+  // them. Empty groups are filtered out for safety so an empty
+  // category never renders an orphan header. Order follows CATEGORIES
+  // so Peace → Anxiety → Grief → Confidence stays stable across
+  // renders.
+  const groupedAllMeditations = React.useMemo(() => {
+    return CATEGORIES.map((category) => ({
+      category,
+      meditations: MEDITATIONS.filter((m) => m.category === category),
+    })).filter((group) => group.meditations.length > 0);
+  }, []);
 
   const allMeditationsSection = (
     <React.Fragment key="all-meditations">
@@ -330,20 +388,188 @@ export default function LibraryScreen() {
             { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
           ]}
         >
-          Tap to play any single meditation
+          Browse by mood — tap a category to see more
         </Text>
       </View>
 
-      <View style={styles.list}>
-        {MEDITATIONS.map((meditation) => (
-          <MeditationRow
-            key={meditation.id}
-            meditation={meditation}
-            showMoodBadge
-            onAddToPlaylist={handleAddToPlaylist}
-            onLocked={handleLockedTap}
-          />
-        ))}
+      <View style={styles.categoryGroupList}>
+        {groupedAllMeditations.map(({ category, meditations }) => {
+          const label = CATEGORY_LABEL[category];
+          const subtitle = CATEGORY_META[category].subtitle;
+          const isExpanded = expandedCategories[category];
+          const playActive = isMoodPlayActive(category);
+          const overflowCount = Math.max(
+            0,
+            meditations.length - COLLAPSED_PREVIEW_COUNT,
+          );
+          const visibleRows = isExpanded
+            ? meditations
+            : meditations.slice(0, COLLAPSED_PREVIEW_COUNT);
+
+          return (
+            <View key={category} style={styles.categoryGroup}>
+              <View style={styles.categoryHeaderRow}>
+                <Pressable
+                  onPress={() => handleToggleCategory(category)}
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: isExpanded }}
+                  accessibilityLabel={`${label} meditations, ${
+                    isExpanded ? "expanded" : "collapsed"
+                  }`}
+                  accessibilityHint={
+                    overflowCount > 0
+                      ? `Tap to ${
+                          isExpanded ? "collapse" : "show all"
+                        } ${meditations.length} meditations`
+                      : "Tap to expand or collapse"
+                  }
+                  style={({ pressed }) => [
+                    styles.categoryHeaderTitleRow,
+                    { opacity: pressed ? 0.75 : 1 },
+                  ]}
+                >
+                  <View style={styles.categoryHeaderText}>
+                    <View style={styles.categoryHeaderTitleLine}>
+                      <Text
+                        style={[
+                          styles.categoryHeaderTitle,
+                          {
+                            color: colors.cream,
+                            fontFamily: "Inter_600SemiBold",
+                          },
+                        ]}
+                      >
+                        {label}
+                      </Text>
+                      <View
+                        style={[
+                          styles.categoryCountPill,
+                          {
+                            backgroundColor: "rgba(255,255,255,0.05)",
+                            borderColor: "rgba(255,255,255,0.10)",
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.categoryCountText,
+                            {
+                              color: colors.creamMuted,
+                              fontFamily: "Inter_600SemiBold",
+                            },
+                          ]}
+                        >
+                          {meditations.length}
+                        </Text>
+                      </View>
+                      <Feather
+                        name={isExpanded ? "chevron-up" : "chevron-down"}
+                        size={16}
+                        color={colors.creamMuted}
+                        style={styles.categoryHeaderChevron}
+                      />
+                    </View>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.categoryHeaderSubtitle,
+                        {
+                          color: colors.creamMuted,
+                          fontFamily: "Inter_400Regular",
+                        },
+                      ]}
+                    >
+                      {subtitle}
+                    </Text>
+                  </View>
+                </Pressable>
+                <Pressable
+                  onPress={() => handlePlayMood(category)}
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${
+                    playActive ? "Stop" : "Play"
+                  } ${label} category`}
+                  accessibilityState={{ selected: playActive }}
+                  style={({ pressed }) => [
+                    styles.categoryPlayBtn,
+                    {
+                      backgroundColor: playActive
+                        ? colors.gold
+                        : "rgba(212,175,55,0.14)",
+                      borderColor: playActive
+                        ? colors.gold
+                        : "rgba(212,175,55,0.45)",
+                      opacity: pressed ? 0.85 : 1,
+                    },
+                  ]}
+                >
+                  <Feather
+                    name={playActive ? "pause" : "play"}
+                    size={14}
+                    color={playActive ? colors.deepNavy : colors.gold}
+                  />
+                </Pressable>
+              </View>
+
+              <View style={styles.categoryRows}>
+                {visibleRows.map((meditation) => (
+                  <MeditationRow
+                    key={meditation.id}
+                    meditation={meditation}
+                    showMoodBadge
+                    compact
+                    onAddToPlaylist={handleAddToPlaylist}
+                    onMore={handleOpenMore}
+                    onLocked={handleLockedTap}
+                  />
+                ))}
+              </View>
+
+              {overflowCount > 0 && (
+                <Pressable
+                  onPress={() => handleToggleCategory(category)}
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    isExpanded
+                      ? `Show fewer ${label} meditations`
+                      : `View ${overflowCount} more ${label} meditation${
+                          overflowCount === 1 ? "" : "s"
+                        }`
+                  }
+                  style={({ pressed }) => [
+                    styles.categoryViewAllBtn,
+                    {
+                      borderColor: "rgba(212,175,55,0.30)",
+                      opacity: pressed ? 0.7 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.categoryViewAllText,
+                      {
+                        color: colors.gold,
+                        fontFamily: "Inter_600SemiBold",
+                      },
+                    ]}
+                  >
+                    {isExpanded
+                      ? "Show less"
+                      : `View ${overflowCount} more`}
+                  </Text>
+                  <Feather
+                    name={isExpanded ? "chevron-up" : "chevron-down"}
+                    size={14}
+                    color={colors.gold}
+                  />
+                </Pressable>
+              )}
+            </View>
+          );
+        })}
       </View>
     </React.Fragment>
   );
@@ -1068,6 +1294,19 @@ export default function LibraryScreen() {
         onClose={() => setAddToPlaylistFor(null)}
       />
 
+      {/* "More" actions sheet for compact rows in the All Meditations
+          grouped sections. Mirrors the mood/playlist screens so the
+          add-to-playlist, queue, and loop actions live in one place
+          even though the row no longer carries a visible "+". */}
+      <MeditationActionsMenu
+        visible={moreFor !== null}
+        meditationIndex={
+          moreFor !== null ? meditationIndexById(moreFor) : null
+        }
+        onClose={() => setMoreFor(null)}
+        onAddToPlaylist={(mid) => setAddToPlaylistFor(mid)}
+      />
+
       {/* Quick rename / delete from a My Playlists card */}
       <PlaylistCardMenu
         visible={editPlaylistId !== null}
@@ -1293,6 +1532,83 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
   },
   list: { gap: 16 },
+  categoryGroupList: {
+    gap: 18,
+  },
+  categoryGroup: {
+    gap: 8,
+  },
+  categoryHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingRight: 2,
+  },
+  categoryHeaderTitleRow: {
+    flex: 1,
+    minHeight: 36,
+    justifyContent: "center",
+  },
+  categoryHeaderText: {
+    gap: 2,
+  },
+  categoryHeaderTitleLine: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  categoryHeaderTitle: {
+    fontSize: 15,
+    lineHeight: 20,
+    letterSpacing: -0.1,
+  },
+  categoryCountPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 1,
+    borderRadius: 999,
+    borderWidth: 1,
+    minWidth: 22,
+    alignItems: "center",
+  },
+  categoryCountText: {
+    fontSize: 10,
+    letterSpacing: 0.4,
+  },
+  categoryHeaderChevron: {
+    marginLeft: -2,
+  },
+  categoryHeaderSubtitle: {
+    fontSize: 11,
+    lineHeight: 14,
+  },
+  categoryPlayBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  categoryRows: {
+    gap: 8,
+    marginTop: 4,
+  },
+  categoryViewAllBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    alignSelf: "flex-start",
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+    marginTop: 4,
+  },
+  categoryViewAllText: {
+    fontSize: 12,
+    letterSpacing: 0.2,
+  },
   emptyPlaylistsCard: {
     borderRadius: 18,
     borderWidth: 1,

@@ -73,6 +73,17 @@ type Props = {
    * is expected to wire this up so free users always get the prompt.
    */
   onLocked?: (meditationId: string) => void;
+  /**
+   * Compact display variant — opt-in by the All Meditations grouped
+   * sections so dense category lists feel lighter. Reduces vertical
+   * padding, tightens title/scripture spacing, slightly shrinks the
+   * artwork, title, scripture and primary play button, and replaces the
+   * always-visible "+" add-to-playlist control with a single "more"
+   * affordance (3-dot) that opens the same sheets via `onMore`. All
+   * other usages (playlist detail, mood detail, queue, reorder) keep
+   * the original size by leaving this off.
+   */
+  compact?: boolean;
 };
 
 // Subtle Feather symbol layered on top of each mood gradient tile.
@@ -158,6 +169,7 @@ export function MeditationRow({
   reorder,
   onRemove,
   onLocked,
+  compact = false,
 }: Props) {
   const colors = useColors();
   const { user } = useAuth();
@@ -266,9 +278,22 @@ export function MeditationRow({
       ]
     : undefined;
 
+  // In compact mode, long-pressing the row opens the "more" menu so the
+  // 3-dot affordance has a gestural twin (matches the spec's
+  // "3-dot menu and/or long-press" phrasing). No-op when compact is off
+  // so playlist/queue rows keep their existing behavior.
+  const handleRowLongPress =
+    compact && onMore
+      ? () => {
+          Haptics.selectionAsync();
+          onMore(meditation.id);
+        }
+      : undefined;
+
   return (
     <Pressable
       onPress={handlePlay}
+      onLongPress={handleRowLongPress}
       accessibilityLabel={accessibilityHint}
       accessibilityHint={
         isLocked
@@ -289,6 +314,7 @@ export function MeditationRow({
       }
       style={({ pressed }) => [
         styles.row,
+        compact && styles.rowCompact,
         {
           backgroundColor: isActive
             ? "rgba(212,175,55,0.09)"
@@ -307,6 +333,7 @@ export function MeditationRow({
       <View
         style={[
           styles.artworkWrap,
+          compact && styles.artworkWrapCompact,
           isLocked && { opacity: lockedDimOpacity },
         ]}
       >
@@ -318,7 +345,7 @@ export function MeditationRow({
         >
           <Feather
             name={MOOD_TILE_ICON[meditation.category]}
-            size={22}
+            size={compact ? 18 : 22}
             color="rgba(245,230,211,0.55)"
           />
         </LinearGradient>
@@ -330,6 +357,7 @@ export function MeditationRow({
         style={[
           styles.info,
           styles.infoNoPointer,
+          compact && styles.infoCompact,
           isLocked && { opacity: lockedDimOpacity },
         ]}
       >
@@ -338,6 +366,7 @@ export function MeditationRow({
             numberOfLines={1}
             style={[
               styles.title,
+              compact && styles.titleCompact,
               { color: colors.cream, fontFamily: "Inter_700Bold" },
             ]}
           >
@@ -356,6 +385,7 @@ export function MeditationRow({
           numberOfLines={1}
           style={[
             styles.scripture,
+            compact && styles.scriptureCompact,
             { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
           ]}
         >
@@ -368,7 +398,12 @@ export function MeditationRow({
           Add-to-Playlist button is hidden on locked rows since the
           meditation can't enter any queue or playlist anyway. */}
       <View style={styles.actions}>
-        {onAddToPlaylist && !isLocked && (
+        {/* Compact rows hide the always-visible "+" and reach
+            add-to-playlist via the "more" menu instead, so the row's
+            primary affordances stay tap-to-play and the play button.
+            Locked rows also hide the "+" since the meditation can't
+            enter any queue or playlist. */}
+        {!compact && onAddToPlaylist && !isLocked && (
           <Pressable
             onPress={handleAdd}
             hitSlop={8}
@@ -497,6 +532,7 @@ export function MeditationRow({
         <View
           style={[
             styles.playPrimary,
+            compact && styles.playPrimaryCompact,
             {
               backgroundColor: isLocked
                 ? "rgba(255,255,255,0.05)"
@@ -514,7 +550,7 @@ export function MeditationRow({
         >
           <Feather
             name={isLocked ? "lock" : playIconName}
-            size={isLocked ? 16 : 18}
+            size={isLocked || compact ? 16 : 18}
             color={
               isLocked
                 ? colors.creamMuted
@@ -540,6 +576,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     minHeight: 80,
   },
+  rowCompact: {
+    gap: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 14,
+    minHeight: 60,
+  },
   rowActiveGlow: Platform.select({
     ios: {
       shadowColor: "#D4AF37",
@@ -558,6 +601,11 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     overflow: "hidden",
   },
+  artworkWrapCompact: {
+    width: 46,
+    height: 46,
+    borderRadius: 10,
+  },
   artwork: {
     flex: 1,
     alignItems: "center",
@@ -567,6 +615,9 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 3,
     alignSelf: "center",
+  },
+  infoCompact: {
+    gap: 1,
   },
   infoNoPointer: {
     pointerEvents: "none",
@@ -582,10 +633,19 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
     flexShrink: 1,
   },
+  titleCompact: {
+    fontSize: 14,
+    lineHeight: 18,
+  },
   scripture: {
     fontSize: 12,
     lineHeight: 16,
     letterSpacing: 0.2,
+  },
+  scriptureCompact: {
+    fontSize: 11,
+    lineHeight: 14,
+    letterSpacing: 0.15,
   },
   nowPlayingBars: {
     flexDirection: "row",
@@ -628,6 +688,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     marginLeft: 4,
+  },
+  playPrimaryCompact: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    marginLeft: 2,
   },
   playPrimaryGlow: Platform.select({
     ios: {
