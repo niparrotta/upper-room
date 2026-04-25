@@ -363,14 +363,46 @@ export default function LibraryScreen() {
   const allMeditationsSection = (
     <React.Fragment key="all-meditations">
       <View style={styles.sectionHeader}>
-        <Text
-          style={[
-            styles.sectionTitle,
-            { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-          ]}
-        >
-          All Meditations
-        </Text>
+        <View style={styles.allMeditationsHeaderRow}>
+          <Text
+            style={[
+              styles.sectionTitle,
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            All Meditations
+          </Text>
+          {canExpandMeditations && allMeditationsExpanded && (
+            <Pressable
+              onPress={handleToggleMeditationsExpanded}
+              accessibilityRole="button"
+              accessibilityLabel="Show fewer meditations"
+              accessibilityState={{ expanded: true }}
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.headerCollapseToggle,
+                { opacity: pressed ? 0.6 : 1 },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.headerCollapseText,
+                  {
+                    color: colors.creamMuted,
+                    fontFamily: "Inter_600SemiBold",
+                  },
+                ]}
+              >
+                Show less
+              </Text>
+              <Feather
+                name="chevron-up"
+                size={14}
+                color={colors.creamMuted}
+              />
+            </Pressable>
+          )}
+        </View>
         <Text
           style={[
             styles.sectionSubtitle,
@@ -1144,6 +1176,28 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
   },
   sectionSubtitle: { fontSize: 12, lineHeight: 16 },
+  // Row that pairs the All Meditations title with an inline "Show
+  // less" control on the right when the list is expanded. Lets users
+  // collapse from the top of the section instead of scrolling all the
+  // way down to the bottom toggle (see task-192).
+  allMeditationsHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  headerCollapseToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingVertical: 4,
+    paddingHorizontal: 4,
+  },
+  headerCollapseText: {
+    fontSize: 11,
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
+  },
   moodGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
