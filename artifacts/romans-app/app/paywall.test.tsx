@@ -1,0 +1,232 @@
+/**
+ * Paywall screen smoke-tests.
+ *
+ * Covers the four behaviours premium revenue depends on:
+ *   - Price renders from the RC offering's monthly package.
+ *   - In test mode, Subscribe surfaces the in-app confirmation modal,
+ *     and confirming triggers `purchase` + refreshes auth/customerInfo.
+ *   - Restore tap calls into the RC restore flow.
+ *   - When no offering is available, the screen renders a graceful
+ *     "couldn't load" message instead of an empty CTA.
+ */
+
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import React from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const refreshMock = vi.fn();
+const refreshCustomerInfoMock = vi.fn();
+const purchaseMock = vi.fn();
+const restoreMock = vi.fn();
+
+let subscriptionState: ReturnType<typeof buildSubscriptionState>;
+
+function buildSubscriptionState(overrides: Partial<SubscriptionShape> = {}) {
+  const base: SubscriptionShape = {
+    customerInfo: { entitlements: { active: {} } },
+    offerings: { current: defaultOffering() },
+    currentOffering: defaultOffering(),
+    isSubscribed: false,
+    isLoading: false,
+    purchase: purchaseMock,
+    restore: restoreMock,
+    refreshCustomerInfo: refreshCustomerInfoMock,
+    isPurchasing: false,
+    isRestoring: false,
+    purchaseError: null,
+    restoreError: null,
+    customerInfoError: null,
+    offeringsError: null,
+  };
+  return { ...base, ...overrides };
+}
+
+interface SubscriptionShape {
+  customerInfo: { entitlements: { active: Record<string, unknown> } };
+  offerings: { current: ReturnType<typeof defaultOffering> | null } | null;
+  currentOffering: ReturnType<typeof defaultOffering> | null;
+  isSubscribed: boolean;
+  isLoading: boolean;
+  purchase: typeof purchaseMock;
+  restore: typeof restoreMock;
+  refreshCustomerInfo: typeof refreshCustomerInfoMock;
+  isPurchasing: boolean;
+  isRestoring: boolean;
+  purchaseError: Error | null;
+  restoreError: Error | null;
+  customerInfoError: Error | null;
+  offeringsError: Error | null;
+}
+
+function defaultOffering() {
+  const monthly = {
+    identifier: "$rc_monthly",
+    packageType: "MONTHLY",
+    product: {
+      identifier: "premium_monthly",
+      title: "Romans 12:2 Premium",
+      priceString: "$7.99",
+      price: 7.99,
+      currencyCode: "USD",
+    },
+  };
+  return {
+    identifier: "default",
+    serverDescription: "Romans 12:2 Premium",
+    monthly,
+    availablePackages: [monthly],
+  };
+}
+
+const isTestModeMock = vi.fn(() => true);
+
+vi.mock("@/lib/revenuecat", () => ({
+  useSubscription: () => subscriptionState,
+  isRevenueCatTestMode: () => isTestModeMock(),
+  REVENUECAT_ENTITLEMENT_IDENTIFIER: "premium",
+}));
+
+vi.mock("@/context/AuthContext", () => ({
+  useAuth: () => ({ refresh: refreshMock }),
+}));
+
+vi.mock("@/hooks/useColors", () => ({
+  useColors: () => ({
+    deepNavy: "#0A0E1A",
+    midNavy: "#11182A",
+    cream: "#F4EBD0",
+    creamMuted: "#A8A092",
+    gold: "#D4AF37",
+  }),
+}));
+
+vi.mock("expo-haptics", () => ({
+  notificationAsync: vi.fn(async () => {}),
+  impactAsync: vi.fn(async () => {}),
+  selectionAsync: vi.fn(async () => {}),
+  NotificationFeedbackType: { Success: "success" },
+  ImpactFeedbackStyle: { Medium: "medium" },
+}));
+
+const replaceMock = vi.fn();
+const backMock = vi.fn();
+const canGoBackMock = vi.fn(() => false);
+
+vi.mock("expo-router", () => ({
+  useRouter: () => ({
+    replace: replaceMock,
+    back: backMock,
+    canGoBack: canGoBackMock,
+  }),
+  useLocalSearchParams: () => ({}),
+}));
+
+vi.mock("expo-linear-gradient", () => ({
+  LinearGradient: ({ children }: { children?: React.ReactNode }) =>
+    React.createElement(React.Fragment, null, children ?? null),
+}));
+
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+
+vi.mock("@expo/vector-icons", () => ({
+  Feather: ({ name }: { name: string }) =>
+    React.createElement("span", { "data-testid": `icon-${name}` }),
+}));
+
+import PaywallScreen from "./paywall";
+
+beforeEach(() => {
+  refreshMock.mockReset();
+  refreshCustomerInfoMock.mockReset();
+  purchaseMock.mockReset();
+  restoreMock.mockReset();
+  replaceMock.mockReset();
+  backMock.mockReset();
+  canGoBackMock.mockReset();
+  canGoBackMock.mockReturnValue(false);
+  isTestModeMock.mockReset();
+  isTestModeMock.mockReturnValue(true);
+  subscriptionState = buildSubscriptionState();
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("PaywallScreen", () => {
+  it("renders the price from currentOffering.monthly", () => {
+    render(<PaywallScreen />);
+
+    // Price label appears in both the price block and CTA copy.
+    const matches = screen.getAllByText((_, node) =>
+      Boolean(node?.textContent?.includes("$7.99")),
+    );
+    expect(matches.length).toBeGreaterThan(0);
+  });
+
+  it("opens the test-mode confirmation modal when Subscribe is tapped, then runs the purchase flow", async () => {
+    purchaseMock.mockResolvedValueOnce({
+      entitlements: { active: { premium: {} } },
+    });
+    refreshCustomerInfoMock.mockResolvedValueOnce(undefined);
+    refreshMock.mockResolvedValueOnce(undefined);
+
+    render(<PaywallScreen />);
+
+    const subscribe = screen.getByLabelText("Subscribe to Premium");
+    await act(async () => {
+      fireEvent.click(subscribe);
+    });
+
+    expect(await screen.findByText(/Confirm test purchase/i)).toBeInTheDocument();
+
+    const confirm = screen.getByLabelText("Confirm purchase");
+    await act(async () => {
+      fireEvent.click(confirm);
+    });
+
+    expect(purchaseMock).toHaveBeenCalledTimes(1);
+    expect(purchaseMock.mock.calls[0]?.[0]).toMatchObject({
+      identifier: "$rc_monthly",
+    });
+    expect(refreshCustomerInfoMock).toHaveBeenCalledTimes(1);
+    expect(refreshMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("invokes the RC restore flow when Restore purchases is tapped", async () => {
+    restoreMock.mockResolvedValueOnce({
+      entitlements: { active: {} },
+    });
+    refreshCustomerInfoMock.mockResolvedValueOnce(undefined);
+    refreshMock.mockResolvedValueOnce(undefined);
+
+    render(<PaywallScreen />);
+
+    const restore = screen.getByLabelText("Restore purchases");
+    await act(async () => {
+      fireEvent.click(restore);
+    });
+
+    expect(restoreMock).toHaveBeenCalledTimes(1);
+    expect(refreshCustomerInfoMock).toHaveBeenCalledTimes(1);
+    expect(refreshMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders a graceful empty state when no offering is available", () => {
+    subscriptionState = buildSubscriptionState({
+      offerings: { current: null },
+      currentOffering: null,
+      offeringsError: new Error("offering missing"),
+    });
+
+    render(<PaywallScreen />);
+
+    expect(
+      screen.getByText(/couldn.t load Premium right now/i),
+    ).toBeInTheDocument();
+    // No CTA because there's no package to subscribe to.
+    expect(screen.queryByLabelText("Subscribe to Premium")).toBeNull();
+  });
+});
