@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import React, { useEffect } from "react";
+import { AppState, type AppStateStatus } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -23,6 +24,7 @@ import {
 import { PlaylistsProvider } from "@/context/PlaylistsContext";
 import { initializeRevenueCat, SubscriptionProvider } from "@/lib/revenuecat";
 import { initAnalytics } from "@/services/analyticsBoot";
+import { logActivateApp } from "@/services/metaAnalytics";
 import {
   addNotificationListeners,
   registerForPushNotifications,
@@ -67,6 +69,22 @@ function GatedNav() {
   useEffect(() => {
     const cleanup = addNotificationListeners();
     return cleanup;
+  }, []);
+
+  // Re-fire Meta's `activateApp` beacon every time the app returns to
+  // the foreground so each session shows up in Meta Ads Manager. The
+  // first call already happened inside `initMetaAnalytics()` at boot;
+  // here we only need to handle subsequent foregrounds. Safe no-op when
+  // Meta tracking is not configured.
+  useEffect(() => {
+    let lastState: AppStateStatus = AppState.currentState;
+    const sub = AppState.addEventListener("change", (next) => {
+      if (lastState !== "active" && next === "active") {
+        logActivateApp();
+      }
+      lastState = next;
+    });
+    return () => sub.remove();
   }, []);
 
   // Register / re-register the device's push token whenever the auth

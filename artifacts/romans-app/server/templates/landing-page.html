@@ -5,6 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg width='180' height='180' viewBox='0 0 180 180' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='180' height='180' rx='36' fill='%23FF3C00'/%3E%3C/svg%3E" />
+    FB_PIXEL_SNIPPET_PLACEHOLDER
     <style>
       * {
         box-sizing: border-box;
@@ -408,10 +409,41 @@
 
         const deepLink = "exps://EXPS_URL_PLACEHOLDER";
 
+        // Tiny helper: fire a Meta Pixel standard event when the Pixel
+        // snippet has been injected (i.e. EXPO_PUBLIC_FB_PIXEL_ID is set
+        // server-side). When the Pixel is disabled, `fbq` is undefined
+        // and this is a no-op so the page keeps working unchanged.
+        function fbqTrack(name, params) {
+          try {
+            if (typeof window.fbq === "function") {
+              window.fbq("track", name, params || {});
+            }
+          } catch (_) {
+            // analytics never breaks the UI
+          }
+        }
+
         // Adjust store buttons based on platform
         const appStoreBtn = document.getElementById("app-store-btn");
         const playStoreBtn = document.getElementById("play-store-btn");
         const storeButtonsContainer = document.getElementById("store-buttons");
+
+        // Treat any tap on a store button or the "Open in Expo Go" link
+        // as the landing page's primary CTA. Meta Pixel's `Lead` event
+        // is the closest standard event for "user signalled interest by
+        // tapping the install/open CTA".
+        [appStoreBtn, playStoreBtn].forEach(function (el) {
+          if (!el) return;
+          el.addEventListener("click", function () {
+            fbqTrack("Lead", { content_name: el.id || "store_button" });
+          });
+        });
+        const openBtn = document.querySelector(".open-button");
+        if (openBtn) {
+          openBtn.addEventListener("click", function () {
+            fbqTrack("Lead", { content_name: "open_in_expo_go" });
+          });
+        }
 
         if (isIOS) {
           playStoreBtn.className = "store-link";

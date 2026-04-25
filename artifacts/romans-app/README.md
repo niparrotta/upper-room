@@ -2,6 +2,26 @@
 
 Expo mobile app for Bible-based audio meditations.
 
+## Meta (Facebook) Tracking — Required Env Vars
+
+Meta tracking is wired through `services/metaAnalytics.ts` (mobile App
+Events) and `server/serve.js` (web Pixel on the landing page). All four
+values are read from the environment — none are hardcoded — and tracking
+is silently disabled when any of them are missing, so local dev and PR
+previews keep working unchanged.
+
+| Env var                          | Used by                  | Notes                                                          |
+| -------------------------------- | ------------------------ | -------------------------------------------------------------- |
+| `EXPO_PUBLIC_FB_APP_ID`          | Expo app (prebuild + RT) | Facebook App ID (numeric).                                     |
+| `EXPO_PUBLIC_FB_CLIENT_TOKEN`    | Expo app (prebuild + RT) | Facebook Client Token from the FB dashboard.                   |
+| `EXPO_PUBLIC_FB_DISPLAY_NAME`    | Expo app (prebuild + RT) | App display name registered in the FB dashboard.               |
+| `EXPO_PUBLIC_FB_PIXEL_ID`        | Landing page server      | Web Pixel ID injected into the landing-page `<head>`.          |
+
+After setting / changing the first three, re-run prebuild
+(`npx expo prebuild --clean`) so the values land in `Info.plist` and
+`AndroidManifest.xml`. The `app.config.js` wrapper registers the
+`react-native-fbsdk-next` plugin only when all three are present.
+
 ## Backend URL — How EAS Builds Find the API
 
 The app talks to the API server via the `EXPO_PUBLIC_DOMAIN` env var, which

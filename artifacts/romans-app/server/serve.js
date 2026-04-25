@@ -65,6 +65,49 @@ function serveManifest(platform, res) {
   res.end(manifest);
 }
 
+/**
+ * Build the Facebook Pixel `<head>` snippet. Returns an empty string
+ * when `EXPO_PUBLIC_FB_PIXEL_ID` (or the legacy `FB_PIXEL_ID` server-only
+ * fallback) is not configured, so missing env vars cleanly disable Pixel
+ * injection without breaking the page.
+ *
+ * The `noscript` `<img>` fallback is the standard Meta-recommended
+ * tracking pixel for browsers without JS, so we include it as well.
+ */
+function buildFacebookPixelSnippet() {
+  const pixelId =
+    process.env.EXPO_PUBLIC_FB_PIXEL_ID || process.env.FB_PIXEL_ID;
+  if (!pixelId) return "";
+  // Escape any closing-script sequences in the id (defence in depth — IDs
+  // are numeric in practice but treating env input as untrusted is cheap).
+  const safeId = String(pixelId).replace(/</g, "");
+  return `
+    <!-- Meta Pixel -->
+    <script>
+      !(function (f, b, e, v, n, t, s) {
+        if (f.fbq) return;
+        n = f.fbq = function () {
+          n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments);
+        };
+        if (!f._fbq) f._fbq = n;
+        n.push = n;
+        n.loaded = !0;
+        n.version = "2.0";
+        n.queue = [];
+        t = b.createElement(e);
+        t.async = !0;
+        t.src = v;
+        s = b.getElementsByTagName(e)[0];
+        s.parentNode.insertBefore(t, s);
+      })(window, document, "script", "https://connect.facebook.net/en_US/fbevents.js");
+      fbq("init", "${safeId}");
+      fbq("track", "PageView");
+      window.__FB_PIXEL_ID__ = "${safeId}";
+    </script>
+    <noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=${safeId}&ev=PageView&noscript=1" /></noscript>
+    <!-- /Meta Pixel -->`;
+}
+
 function serveLandingPage(req, res, landingPageTemplate, appName) {
   const forwardedProto = req.headers["x-forwarded-proto"];
   const protocol = forwardedProto || "https";
@@ -75,7 +118,8 @@ function serveLandingPage(req, res, landingPageTemplate, appName) {
   const html = landingPageTemplate
     .replace(/BASE_URL_PLACEHOLDER/g, baseUrl)
     .replace(/EXPS_URL_PLACEHOLDER/g, expsUrl)
-    .replace(/APP_NAME_PLACEHOLDER/g, appName);
+    .replace(/APP_NAME_PLACEHOLDER/g, appName)
+    .replace(/FB_PIXEL_SNIPPET_PLACEHOLDER/g, buildFacebookPixelSnippet());
 
   res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
   res.end(html);
