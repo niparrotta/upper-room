@@ -1433,8 +1433,8 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   // Drop meditations the current user can't actually play (locked
   // premium meditations for non-premium users). Free users now SEE the
   // full catalogue (locked rows are visible in lists), but the queue
-  // engine must never enqueue a locked meditation — Play Today, Loop
-  // All, mood Play/Loop, and user-playlist play all funnel through this
+  // engine must never enqueue a locked meditation — Loop All
+  // Meditations, mood Play/Loop, and user-playlist play all funnel through this
   // helper. The server's generate endpoint enforces the same rule, so
   // this is a defense-in-depth check that also keeps the playback
   // engine from spinning on a track it can never resolve audio for.

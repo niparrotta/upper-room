@@ -91,7 +91,7 @@ export default function LibraryScreen() {
     currentTrack,
     isPreparing,
     preparingTitle,
-    playAll,
+    loopAll,
     stopPlayback,
   } = useMeditation();
   const { playlists } = usePlaylists();
@@ -104,7 +104,7 @@ export default function LibraryScreen() {
   // row and the playable subset below.
   //
   // `playableMeditations` is the subset that this user can actually
-  // queue — it drives Play All / Play Today, mood card Play & Loop
+  // queue — it drives Loop All Meditations, mood card Play & Loop
   // payloads, and the active-state checks that compare the live queue
   // back to those lists. Building active-state lists against
   // `playableMeditations` (rather than the full `MEDITATIONS`) is
@@ -143,7 +143,7 @@ export default function LibraryScreen() {
   }, []);
 
   // Tier indicator drives the small "Premium" pill and the Free upsell
-  // card just below the Play Today button. Reads the server-stamped
+  // card just below the Loop All Meditations button. Reads the server-stamped
   // tier via `isPremiumUser` (with the email-allowlist mirror as a
   // defensive fallback for older payloads). Signed-out users see no
   // tier pill — the upsell only nudges authenticated free users since
@@ -195,23 +195,29 @@ export default function LibraryScreen() {
   const baseBotPad = Platform.OS === "web" ? 34 + 220 : insets.bottom + 220;
   const botPad = baseBotPad + (currentTrack ? MINI_PLAYER_HEIGHT + 16 : 0);
 
-  const isPlayAllActive =
+  // Active when the live queue is the full playable catalogue AND the
+  // queue-loop mode is engaged — i.e. this is the looping full-catalogue
+  // session started by the Loop All Meditations button. Mood/playlist
+  // loops set loopMode === "queue" too, but their queues won't match the
+  // full playable list so they don't trigger this state.
+  const isLoopAllActive =
     isPlaying &&
     queuesMatch(currentQueue, playableAllIndices) &&
-    loopMode !== "queue";
+    loopMode === "queue";
 
-  const handlePlayAll = () => {
+  const handleLoopAll = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    if (isPlayAllActive) {
+    if (isLoopAllActive) {
       stopPlayback();
       return;
     }
-    // `playAll` already drops meditations the current user can't play
+    // `loopAll` already drops meditations the current user can't play
     // (locked premium tracks for non-premium users — see
     // `filterPlayableIndices` in MeditationContext) and preserves the
     // chosen-meditation-first ordering for users with a custom voice,
-    // so this stays a single call.
-    playAll();
+    // so this stays a single call. Looping is enabled so playback
+    // wraps from the last meditation back to the first indefinitely.
+    loopAll();
   };
 
   const handleCreatePlaylist = () => {
@@ -577,10 +583,10 @@ export default function LibraryScreen() {
     </React.Fragment>
   );
 
-  // Section order is fixed for everyone. The Play Today button is
-  // rendered separately above this block, so the full Library order
-  // is:
-  //   Play Today → Playlists (curated + user-built + create) →
+  // Section order is fixed for everyone. The Loop All Meditations
+  // button is rendered separately above this block, so the full
+  // Library order is:
+  //   Loop All Meditations → Playlists (curated + user-built + create) →
   //   All Meditations.
   // The previous standalone "My Playlists" section was folded into
   // the Playlists grid (task-183) so user-created playlists now appear
@@ -672,12 +678,14 @@ export default function LibraryScreen() {
           </Text>
         </View>
 
-        {/* Play Today — primary entry point */}
+        {/* Loop All Meditations — primary entry point. Starts the full
+            playable catalogue with queue-loop enabled so playback wraps
+            indefinitely until the user taps again to stop. */}
         <Pressable
-          onPress={handlePlayAll}
+          onPress={handleLoopAll}
           accessibilityRole="button"
-          accessibilityLabel="Play Today"
-          accessibilityState={{ selected: isPlayAllActive }}
+          accessibilityLabel="Loop All Meditations"
+          accessibilityState={{ selected: isLoopAllActive }}
           style={({ pressed }) => [
             styles.startBtnPrimary,
             {
@@ -687,7 +695,7 @@ export default function LibraryScreen() {
           ]}
         >
           <Feather
-            name={isPlayAllActive ? "pause" : "play"}
+            name={isLoopAllActive ? "pause" : "play"}
             size={15}
             color={colors.deepNavy}
           />
@@ -697,11 +705,11 @@ export default function LibraryScreen() {
               { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
             ]}
           >
-            Play Today
+            Loop All Meditations
           </Text>
         </Pressable>
 
-        {/* Free upsell card — appears just below the Play Today button for
+        {/* Free upsell card — appears just below the Loop All Meditations button for
             authenticated free users. Single, low-key entry point to
             /upgrade so we don't litter the Library with multiple
             upsells. Premium users (and signed-out users) see nothing

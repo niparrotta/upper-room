@@ -1160,7 +1160,7 @@ const styles = StyleSheet.create({
     lineHeight: 19,
   },
 
-  // Buttons — matches Library Play Today / Browse Library
+  // Buttons — matches Library Loop All Meditations / Browse Library
   btnPrimary: {
     flexDirection: "row",
     alignItems: "center",
