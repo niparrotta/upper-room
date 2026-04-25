@@ -1152,14 +1152,12 @@ const styles = StyleSheet.create({
   moodCard: {
     flexBasis: "48%",
     flexGrow: 1,
-    height: 200,
     borderRadius: 16,
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 12,
     overflow: "hidden",
     gap: 6,
-    justifyContent: "space-between",
   },
   moodCardLabel: {
     fontSize: 16,
@@ -1169,7 +1167,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
     opacity: 0.92,
-    flexGrow: 1,
   },
   moodCardActions: {
     flexDirection: "row",
