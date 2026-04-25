@@ -1,0 +1,166 @@
+Add backend and UI state logic for SIGNED IN FREE users after they use their 1 free voice generation.
+
+CRITICAL:
+Do NOT build a new screen.
+Do NOT duplicate Library screens.
+Do NOT change premium user experience.
+Do NOT change non signed in user experience.
+Do NOT break audio playback, playlist playback, auth, payment, or existing meditation data.
+
+GOAL:
+A signed in free user gets only 1 free voice meditation generation.
+After they upload their voice and complete their free generation, the app should stop messaging them like they still have a free generation available.
+The UI should then push them clearly toward upgrading.
+
+BACKEND LOGIC REQUIRED:
+
+1. Add or use an existing user field to track free voice generation usage.
+
+Preferred field name:
+freeVoiceGenerationUsed
+
+Type:
+boolean
+
+Default:
+false
+
+2. When a signed in free user successfully completes their first voice generation, update:
+
+freeVoiceGenerationUsed = true
+
+Only mark it true after the generation succeeds.
+Do NOT mark it true just because they opened the upload screen.
+Do NOT mark it true if the generation fails.
+
+3. Before allowing a signed in free user to generate in their own voice, check:
+
+if user is premium:
+allow generation
+
+if user is signed in free and freeVoiceGenerationUsed is false:
+allow 1 generation
+
+if user is signed in free and freeVoiceGenerationUsed is true:
+block generation and route to upgrade screen
+
+4. This must be enforced on the backend, not only hidden in the UI.
+
+The frontend can change buttons, but the backend must prevent extra free generations.
+
+SIGNED IN FREE UI CHANGES ONLY:
+
+Condition:
+user && !isPremium
+
+If freeVoiceGenerationUsed is false:
+
+Show current free user message:
+
+Title:
+“Create your first voice meditation”
+
+Subtitle:
+“You have 1 free voice generation included”
+
+Primary button:
+“Create in My Voice”
+
+Button behavior:
+Go to existing voice upload / generation flow.
+
+Upgrade text:
+“Want more? Premium unlocks unlimited voice meditations and full access.”
+
+Button:
+“Upgrade to Premium”
+
+If freeVoiceGenerationUsed is true:
+
+Change the messaging to:
+
+Title:
+“Your free voice meditation is ready”
+
+Subtitle:
+“Upgrade to create more meditations in your own voice”
+
+Primary button:
+“Upgrade to Premium”
+
+Button behavior:
+Route to existing upgrade / subscription screen.
+
+Secondary button:
+“Listen to My Voice Meditation”
+
+Button behavior:
+Play or open the user’s already generated voice meditation if available.
+
+If the saved generated meditation cannot be found, show:
+“Your free voice generation has already been used”
+
+And keep the primary upgrade button visible.
+
+BUTTON TEXT CHANGES AFTER FREE GENERATION IS USED:
+
+Replace:
+“Create in My Voice”
+
+With:
+“Upgrade to Create More”
+
+Replace:
+“1 free generation included”
+
+With:
+“Premium unlocks more voice meditations”
+
+LOCKED ACTION LOGIC:
+
+If a free user who already used their free generation taps any button related to:
+“Generate in My Voice”
+“Create in My Voice”
+“Create Voice Meditation”
+or any premium voice generation action
+
+Do NOT send them to upload again.
+Route them to the existing upgrade screen.
+
+PREMIUM USERS:
+
+If user is premium:
+Do not show any free limit messaging.
+Do not show “free generation used.”
+Premium users should keep full voice generation access.
+
+NON SIGNED IN USERS:
+
+Do not change the current guest view.
+Guest users can still be told they have 1 free voice meditation, but if sign in is required, route them to sign in first.
+
+TESTING REQUIRED:
+
+1. Signed in free user with freeVoiceGenerationUsed = false sees:
+“Create your first voice meditation”
+and can generate once.
+
+2. After successful generation:
+freeVoiceGenerationUsed becomes true.
+
+3. Signed in free user with freeVoiceGenerationUsed = true sees:
+“Your free voice meditation is ready”
+and the main CTA becomes:
+“Upgrade to Premium”
+
+4. Signed in free user with freeVoiceGenerationUsed = true cannot generate another free voice meditation from any route.
+
+5. Premium user can still generate voice meditations.
+
+6. Logged out user view is unchanged.
+
+7. Audio playback still works.
+
+8. Upgrade button routes to the existing subscription screen.
+
+9. No existing user data is deleted or renamed.
