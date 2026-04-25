@@ -1,9 +1,12 @@
 import { Feather } from "@expo/vector-icons";
+import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
+import { useRouter } from "expo-router";
 import React from "react";
 import {
   Image,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -31,7 +34,7 @@ const HOW_TO_USE: {
   {
     icon: "mic",
     title: "Your Own Voice",
-    desc: "Research shows affirmations are more powerful in your own voice. Record a short sample to hear one meditation in your own voice — free.",
+    desc: "Hear truth in your own voice. Record a short sample and experience a meditation spoken by you. This is where transformation becomes personal.",
   },
   {
     icon: "repeat",
@@ -43,7 +46,13 @@ const HOW_TO_USE: {
 export default function AboutScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const { currentTrack } = useMeditation();
+
+  const handleTryYourVoice = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    router.push("/upgrade");
+  };
 
   const topPad = Platform.OS === "web" ? 67 + 16 : insets.top + 16;
   const baseBotPad = Platform.OS === "web" ? 34 + 220 : insets.bottom + 220;
@@ -147,6 +156,59 @@ export default function AboutScreen() {
           </Text>
         </View>
 
+        {/* Try your voice CTA — drives users into the voice flow */}
+        <View
+          style={[
+            styles.ctaCard,
+            {
+              backgroundColor: "rgba(255,255,255,0.025)",
+              borderColor: "rgba(212,175,55,0.28)",
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.cardTitle,
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            Hear it in your own voice
+          </Text>
+          <Text
+            style={[
+              styles.body,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            Record a short sample and experience a meditation spoken in your
+            own voice. What you repeatedly hear becomes what you believe.
+          </Text>
+          <Pressable
+            onPress={handleTryYourVoice}
+            accessibilityRole="button"
+            accessibilityLabel="Try your voice"
+            accessibilityHint="Opens the voice recording flow"
+            style={({ pressed }) => [
+              styles.ctaButton,
+              {
+                backgroundColor: colors.gold,
+                opacity: pressed ? 0.85 : 1,
+                transform: [{ scale: pressed ? 0.98 : 1 }],
+              },
+            ]}
+          >
+            <Feather name="mic" size={16} color={colors.deepNavy} />
+            <Text
+              style={[
+                styles.ctaButtonText,
+                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Try your voice
+            </Text>
+          </Pressable>
+        </View>
+
         {/* About This App section */}
         <SectionHeader
           title="About This App"
@@ -178,9 +240,10 @@ export default function AboutScreen() {
               { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
             ]}
           >
-            Science and scripture agree: what we repeatedly hear and believe
-            shapes who we become. These meditations are meant to be listened
-            to daily — in the morning, before sleep, or in moments of anxiety.
+            Science and scripture align: what you repeatedly hear shapes your
+            mind and identity. When you hear truth in your own voice, it goes
+            deeper. These meditations are designed to renew your thinking,
+            calm your mind, and strengthen your belief daily.
           </Text>
         </View>
 
@@ -243,8 +306,8 @@ export default function AboutScreen() {
 
         {/* Free Forever section */}
         <SectionHeader
-          title="Free Forever"
-          subtitle="Everything you need, no paywall"
+          title="Start Free"
+          subtitle="Try the core experience free"
           colors={colors}
         />
         <View
@@ -262,7 +325,7 @@ export default function AboutScreen() {
               { color: colors.cream, fontFamily: "Inter_600SemiBold" },
             ]}
           >
-            All four meditations, always free
+            Start free, upgrade when you're ready
           </Text>
           <Text
             style={[
@@ -270,9 +333,9 @@ export default function AboutScreen() {
               { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
             ]}
           >
-            Peace, Anxiety, Healing, and Identity are completely free in our
-            default voice. Record a short sample to hear one of them in your
-            own voice, also free, and loop them endlessly to renew your mind.
+            All four meditations are free in the default voice. You can also
+            try one meditation in your own voice. Upgrade anytime to unlock
+            more voice meditations.
           </Text>
         </View>
       </ScrollView>
@@ -393,6 +456,31 @@ const styles = StyleSheet.create({
   body: {
     fontSize: 13,
     lineHeight: 20,
+  },
+
+  // Compact CTA card — same surface treatment as the other cards on
+  // this screen, just a touch tighter.
+  ctaCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    paddingHorizontal: 18,
+    paddingVertical: 18,
+    marginTop: 14,
+    gap: 12,
+  },
+  ctaButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 18,
+    borderRadius: 12,
+    marginTop: 2,
+  },
+  ctaButtonText: {
+    fontSize: 14,
+    letterSpacing: 0.2,
   },
 
   // How to Use cards — match Library mood/playlist row treatment
