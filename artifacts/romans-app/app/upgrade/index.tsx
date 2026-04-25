@@ -69,6 +69,17 @@ export default function UpgradePickMeditationScreen() {
   // copy to someone on the paid plan.
   const isPremium = isPremiumUser(user);
 
+  // Signed-in free unlocked users land on a NEW intro screen first
+  // (title + "Create in My Voice" CTA + "Upgrade to Premium"). Tapping
+  // CIMV reveals the meditation picker inline so the rest of the
+  // existing flow (record → generate) continues to work without a new
+  // route. Signed-out users skip the intro and see the picker
+  // immediately so their experience is unchanged from today.
+  const isSignedInFreeUnlocked = !!user && !isPremium && !isLocked;
+  const [pickerOpen, setPickerOpen] = React.useState<boolean>(
+    !isSignedInFreeUnlocked,
+  );
+
   // Mirror the Library's visibility gate (see app/(tabs)/index.tsx) so the
   // upgrade picker only offers meditations the user is actually allowed to
   // generate. Otherwise a free user could pick a premium meditation here
@@ -79,17 +90,19 @@ export default function UpgradePickMeditationScreen() {
   );
 
   // Fire `upgrade_started` once per entry into the eligible-to-upgrade
-  // view (i.e. the meditation picker — not the "you have Premium" or
-  // "your free meditation is ready" dead-end branches). Also persist
-  // the originating prompt context into UpgradeContext so the
-  // generate screen can attach it to `upgrade_completed` later. The
-  // ref guards against double-fire when the screen re-renders or
-  // re-mounts after a back navigation from a deeper upgrade screen.
+  // view (intro screen for signed-in free unlocked, picker for
+  // signed-out). Skipped for premium users and for any locked branch —
+  // those are dead-ends that don't represent the start of an upgrade
+  // attempt. Also persist the originating prompt context into
+  // UpgradeContext so the generate screen can attach it to
+  // `upgrade_completed` later. The ref guards against double-fire when
+  // the screen re-renders or re-mounts after a back navigation from a
+  // deeper upgrade screen.
   const startedRef = React.useRef(false);
   React.useEffect(() => {
     if (startedRef.current) return;
     if (isPremium) return;
-    if (isLocked && lockedMeditation) return;
+    if (isLocked) return;
     startedRef.current = true;
 
     const sourceRaw = pickStringParam(promptParams.prompt_source);
@@ -107,7 +120,6 @@ export default function UpgradePickMeditationScreen() {
   }, [
     isPremium,
     isLocked,
-    lockedMeditation,
     promptParams.prompt_meditation_id,
     promptParams.prompt_mood,
     promptParams.prompt_source,
@@ -122,6 +134,16 @@ export default function UpgradePickMeditationScreen() {
     } else {
       router.push("/upgrade/auth");
     }
+  };
+
+  const handleOpenPaywall = () => {
+    router.push("/paywall");
+  };
+
+  const handleCreateInMyVoice = () => {
+    // Signed-in free unlocked users: reveal the existing meditation
+    // picker inline so they can continue into the record/generate flow.
+    setPickerOpen(true);
   };
 
   const handlePlayLocked = () => {
@@ -231,7 +253,16 @@ export default function UpgradePickMeditationScreen() {
     );
   }
 
-  if (isLocked && lockedMeditation) {
+  if (isLocked) {
+    // Signed-in free user has already used their free voice generation.
+    // The primary action is always "Upgrade to Premium" (routes to the
+    // paywall). When we can resolve the user's saved custom-voice
+    // meditation we surface a secondary "Listen to My Voice Meditation"
+    // affordance that hands off to the Library and starts playback;
+    // when we can't (deleted voice / cleared chosen meditation), we
+    // hide the secondary CTA and surface the clarifying line per spec
+    // while keeping the upgrade button as the primary action.
+    const canListen = !!lockedMeditation;
     return (
       <SafeAreaView style={styles.safe}>
         <ScrollView contentContainerStyle={styles.scroll}>
@@ -269,7 +300,7 @@ export default function UpgradePickMeditationScreen() {
               { color: colors.cream, fontFamily: "Inter_600SemiBold" },
             ]}
           >
-            Your free meditation is ready
+            Your free voice meditation is ready
           </Text>
           <Text
             style={[
@@ -277,61 +308,209 @@ export default function UpgradePickMeditationScreen() {
               { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
             ]}
           >
-            You&apos;ve already used your free upgrade. &ldquo;{lockedMeditation.title}&rdquo;
-            is saved in your own voice and plays whenever you tap it. The other
-            three meditations keep playing in your default voice.
+            Upgrade to create more meditations in your own voice.
           </Text>
 
-          <View
-            style={[
-              styles.savedCard,
-              {
-                backgroundColor: "rgba(255,255,255,0.025)",
-                borderColor: "rgba(212,175,55,0.40)",
-              },
-            ]}
-          >
-            <Text
+          {canListen ? (
+            <View
               style={[
-                styles.savedEyebrow,
-                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+                styles.savedCard,
+                {
+                  backgroundColor: "rgba(255,255,255,0.025)",
+                  borderColor: "rgba(212,175,55,0.40)",
+                },
               ]}
             >
-              SAVED IN YOUR VOICE
-            </Text>
+              <Text
+                style={[
+                  styles.savedEyebrow,
+                  { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                SAVED IN YOUR VOICE
+              </Text>
+              <Text
+                style={[
+                  styles.savedTitle,
+                  { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                {lockedMeditation!.title}
+              </Text>
+              <Text
+                style={[
+                  styles.savedMeta,
+                  { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+                ]}
+              >
+                {lockedMeditation!.scripture} · {lockedMeditation!.category}
+              </Text>
+            </View>
+          ) : (
             <Text
               style={[
-                styles.savedTitle,
-                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              {lockedMeditation.title}
-            </Text>
-            <Text
-              style={[
-                styles.savedMeta,
+                styles.lockedFallback,
                 { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
               ]}
             >
-              {lockedMeditation.scripture} · {lockedMeditation.category}
+              Your free voice generation has already been used.
             </Text>
-          </View>
+          )}
 
           <Pressable
-            onPress={handlePlayLocked}
+            onPress={handleOpenPaywall}
+            accessibilityRole="button"
+            accessibilityLabel="Upgrade to Premium"
             style={({ pressed }) => [
               styles.cta,
               { backgroundColor: colors.gold, opacity: pressed ? 0.85 : 1 },
             ]}
           >
-            <Feather name="play" size={18} color={colors.deepNavy} />
+            <Feather name="star" size={18} color={colors.deepNavy} />
             <Text
               style={[
                 styles.ctaText,
                 { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
               ]}
             >
-              Play in the library
+              Upgrade to Premium
+            </Text>
+          </Pressable>
+
+          {canListen ? (
+            <Pressable
+              onPress={handlePlayLocked}
+              accessibilityRole="button"
+              accessibilityLabel="Listen to My Voice Meditation"
+              style={({ pressed }) => [
+                styles.ctaSecondary,
+                {
+                  borderColor: "rgba(212,175,55,0.55)",
+                  opacity: pressed ? 0.7 : 1,
+                },
+              ]}
+            >
+              <Feather name="play" size={16} color={colors.gold} />
+              <Text
+                style={[
+                  styles.ctaSecondaryText,
+                  { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                Listen to My Voice Meditation
+              </Text>
+            </Pressable>
+          ) : null}
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  // Signed-in free unlocked users see a new intro screen until they
+  // tap "Create in My Voice", at which point the picker is revealed
+  // inline and the rest of the flow (record → generate) continues
+  // unchanged. Signed-out users open straight to the picker (their
+  // experience is unchanged per the spec).
+  if (isSignedInFreeUnlocked && !pickerOpen) {
+    return (
+      <SafeAreaView style={styles.safe}>
+        <ScrollView contentContainerStyle={styles.scroll}>
+          <Pressable
+            onPress={() => router.back()}
+            hitSlop={12}
+            style={styles.backRow}
+          >
+            <Feather name="x" size={22} color={colors.creamMuted} />
+            <Text
+              style={[
+                styles.backText,
+                { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
+              ]}
+            >
+              Close
+            </Text>
+          </Pressable>
+
+          <View
+            style={[
+              styles.readyBadge,
+              {
+                backgroundColor: "rgba(212,175,55,0.18)",
+                borderWidth: 1,
+                borderColor: "rgba(212,175,55,0.55)",
+              },
+            ]}
+          >
+            <Feather name="mic" size={22} color={colors.gold} />
+          </View>
+
+          <Text
+            style={[
+              styles.title,
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            Create your first voice meditation
+          </Text>
+          <Text
+            style={[
+              styles.subtitle,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            You have 1 free voice generation included.
+          </Text>
+
+          <Pressable
+            onPress={handleCreateInMyVoice}
+            accessibilityRole="button"
+            accessibilityLabel="Create in My Voice"
+            style={({ pressed }) => [
+              styles.cta,
+              { backgroundColor: colors.gold, opacity: pressed ? 0.85 : 1 },
+            ]}
+          >
+            <Feather name="mic" size={18} color={colors.deepNavy} />
+            <Text
+              style={[
+                styles.ctaText,
+                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Create in My Voice
+            </Text>
+          </Pressable>
+
+          <Text
+            style={[
+              styles.upgradePitch,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            Want more? Premium unlocks unlimited voice meditations and full
+            access.
+          </Text>
+
+          <Pressable
+            onPress={handleOpenPaywall}
+            accessibilityRole="button"
+            accessibilityLabel="Upgrade to Premium"
+            style={({ pressed }) => [
+              styles.ctaSecondary,
+              {
+                borderColor: "rgba(212,175,55,0.55)",
+                opacity: pressed ? 0.7 : 1,
+              },
+            ]}
+          >
+            <Feather name="star" size={16} color={colors.gold} />
+            <Text
+              style={[
+                styles.ctaSecondaryText,
+                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Upgrade to Premium
             </Text>
           </Pressable>
         </ScrollView>
@@ -343,7 +522,16 @@ export default function UpgradePickMeditationScreen() {
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => {
+            // Signed-in free unlocked users back out to the intro
+            // first (so the back button matches the visual "step"
+            // they see). Everyone else closes the upgrade flow.
+            if (isSignedInFreeUnlocked && pickerOpen) {
+              setPickerOpen(false);
+              return;
+            }
+            router.back();
+          }}
           hitSlop={12}
           style={styles.backRow}
         >
@@ -460,6 +648,11 @@ const styles = StyleSheet.create({
   savedEyebrow: { fontSize: 11, letterSpacing: 1.6 },
   savedTitle: { fontSize: 18, letterSpacing: -0.2 },
   savedMeta: { fontSize: 13 },
+  lockedFallback: {
+    fontSize: 14,
+    lineHeight: 20,
+    marginBottom: 24,
+  },
   cta: {
     paddingVertical: 16,
     borderRadius: 14,
@@ -469,6 +662,26 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   ctaText: { fontSize: 16, letterSpacing: 0.2 },
+  ctaSecondary: {
+    paddingVertical: 14,
+    borderRadius: 14,
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "center",
+    gap: 10,
+    borderWidth: 1,
+    marginTop: 12,
+    backgroundColor: "transparent",
+  },
+  ctaSecondaryText: { fontSize: 15, letterSpacing: 0.2 },
+  upgradePitch: {
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: "center",
+    marginTop: 18,
+    marginBottom: 4,
+    paddingHorizontal: 8,
+  },
   list: { gap: 12 },
   row: {
     flexDirection: "row",

@@ -857,13 +857,20 @@ export default function ProfileScreen() {
           />
         </View>
 
-        {/* Your voice section */}
+        {/* Your voice section. The subtitle reflects three states:
+              1. User has a custom voice → describe what's saved.
+              2. No custom voice but already locked (edge case where the
+                 user deleted their voice after generating) → push them
+                 toward Premium instead of dangling the free offer.
+              3. No custom voice and unlocked → existing free-offer copy. */}
         <SectionHeader
           title="Your Voice"
           subtitle={
             user?.customVoiceId
               ? "Your custom-voice meditation"
-              : "Hear one meditation in your own voice — free"
+              : isLocked
+                ? "Premium unlocks more voice meditations"
+                : "Hear one meditation in your own voice — free"
           }
           colors={colors}
         />
@@ -1009,6 +1016,60 @@ export default function ProfileScreen() {
                 </Text>
               </Pressable>
             </View>
+          </View>
+        ) : isLocked ? (
+          // Locked free user without a custom voice on file (edge case:
+          // they deleted their voice after generating). The free
+          // generation is already spent, so the only forward path is
+          // Premium — never re-open the upload flow per the spec.
+          <View
+            style={[
+              styles.card,
+              {
+                backgroundColor: "rgba(255,255,255,0.025)",
+                borderColor: "rgba(212,175,55,0.40)",
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.cardTitle,
+                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Your free voice generation has been used
+            </Text>
+            <Text
+              style={[
+                styles.cardBody,
+                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+              ]}
+            >
+              Premium unlocks more voice meditations and full access to the
+              library.
+            </Text>
+            <Pressable
+              onPress={openPaywall}
+              accessibilityRole="button"
+              accessibilityLabel="Upgrade to Create More"
+              style={({ pressed }) => [
+                styles.btnPrimary,
+                {
+                  backgroundColor: colors.gold,
+                  opacity: pressed ? 0.85 : 1,
+                },
+              ]}
+            >
+              <Feather name="star" size={15} color={colors.deepNavy} />
+              <Text
+                style={[
+                  styles.btnPrimaryText,
+                  { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                Upgrade to Create More
+              </Text>
+            </Pressable>
           </View>
         ) : (
           <View

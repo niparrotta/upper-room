@@ -54,10 +54,11 @@ export default function UpgradeGenerateScreen() {
       router.replace("/upgrade");
       return;
     }
-    // Locked users can never generate again — bounce them back to the
-    // upgrade index, which renders the "your free meditation is ready" view.
+    // Locked users can never generate again — route them straight to
+    // the paywall (the only forward path). Going through `/upgrade`
+    // would just bounce them through the locked screen first.
     if (hasUsedFreeGeneration(user)) {
-      router.replace("/upgrade");
+      router.replace("/paywall");
       return;
     }
     startedRef.current = true;

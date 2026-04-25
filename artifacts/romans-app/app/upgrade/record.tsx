@@ -126,10 +126,12 @@ export default function UpgradeRecordScreen() {
 
   // Locked users can never reach the recording step — the picker should
   // already short-circuit, but if a user lands here via deep link or back
-  // stack, redirect them to the locked "ready" view.
+  // stack, redirect them straight to the paywall (the only forward path
+  // for someone who has already used their free generation). Going to
+  // `/upgrade` would just bounce them through the locked screen first.
   useEffect(() => {
     if (hasUsedFreeGeneration(user)) {
-      router.replace("/upgrade");
+      router.replace("/paywall");
     }
   }, [user, router]);
 
