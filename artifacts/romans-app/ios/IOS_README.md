@@ -148,7 +148,7 @@ Store Connect web UI.
 ### Why this works on EAS Build (pnpm monorepo notes)
 
 EAS Build doesn't support pnpm's default symlinked `node_modules` layout
-out of the box. Two pieces of config let it build cleanly:
+out of the box. Three pieces of config let it build cleanly:
 
 - `artifacts/romans-app/.npmrc` sets `node-linker=hoisted` so EAS gets a
   flat `node_modules` that Xcode/CocoaPods/autolinking understand.
@@ -156,9 +156,17 @@ out of the box. Two pieces of config let it build cleanly:
   workspace root and adds the root `node_modules` to `nodeModulesPaths`
   so Metro resolves workspace packages (`@workspace/*`) and root-hoisted
   deps during the bundle step.
+- `babel-preset-expo` is declared as an explicit `devDependency` of this
+  app (not just inherited transitively from `expo`) so EAS/Xcode's
+  "Bundle React Native code and images" phase can resolve it from
+  `artifacts/romans-app/node_modules/babel-preset-expo`. Don't strip it
+  as "unused" — `babel.config.js` references it by name and Babel's
+  resolver can't always walk up to the hoisted copy from inside
+  `node_modules/.pnpm/@babel+core@*/...`.
 
-If a future build fails in the "Install dependencies" phase, those two
-files are the first place to look.
+If a future build fails in the "Install dependencies" or
+"Bundle React Native code and images" phase, those three files are
+the first place to look.
 
 ### Build profiles in `eas.json`
 
