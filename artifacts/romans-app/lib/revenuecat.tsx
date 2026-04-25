@@ -1,4 +1,125 @@
-of course i woarfuck yo/**
+of course i woarfuck yo`UIScene` lifecycle will soon be required. Failure to adopt will result in an assert in the future.
+_setUpFeatureFlags called with release level 2
+🟡 {"timestamp":1777150631000,"message":"The expo-updates system is explicitly disabled. To enable it, set the enabled setting to true.","code":"InitializationError","level":"warn"}
+🟢 Registering module 'ExpoModulesCoreJSLogger'
+🟢 Registering module 'ExpoFetchModule'
+🟢 Registering module 'ExpoApplication'
+🟢 Registering module 'ExpoAsset'
+🟢 Registering module 'ExpoVideoView'
+🟢 Registering module 'ExpoBlurView'
+🟢 Registering module 'ExponentConstants'
+🟢 Registering module 'ExpoDevice'
+🟢 Registering module 'ExpoDocumentPicker'
+🟢 Registering module 'EASClient'
+🟢 Registering module 'FileSystem'
+🟢 Registering module 'ExponentFileSystem'
+🟢 Registering module 'ExpoFontLoader'
+🟢 Registering module 'ExpoFontUtils'
+🟢 Registering module 'ExpoGlassEffect'
+🟢 Registering module 'ExpoHaptics'
+🟢 Registering module 'ExpoImage'
+🟢 Registering module 'ExponentImagePicker'
+🟢 Registering module 'ExpoKeepAwake'
+🟢 Registering module 'ExpoLinearGradient'
+🟢 Registering module 'ExpoLinking'
+🟢 Registering module 'ExpoLocation'
+🟢 Registering module 'ExpoBackgroundNotificationTasksModule'
+🟢 Registering module 'ExpoBadgeModule'
+🟢 Registering module 'ExpoNotificationCategoriesModule'
+🟢 Registering module 'ExpoNotificationsEmitter'
+🟢 Registering module 'ExpoNotificationsHandlerModule'
+🟢 Registering module 'ExpoNotificationPermissionsModule'
+🟢 Registering module 'ExpoNotificationPresenter'
+🟢 Registering module 'ExpoPushTokenManager'
+🟢 Registering module 'ExpoNotificationScheduler'
+🟢 Registering module 'NotificationsServerRegistrationModule'
+🟢 Registering module 'ExpoHead'
+🟢 Registering module 'ExpoRouterNativeLinkPreview'
+🟢 Registering module 'ExpoSecureStore'
+🟢 Registering module 'ExpoSplashScreen'
+🟢 Registering module 'SymbolModule'
+🟢 Registering module 'ExpoSystemUI'
+🟢 Registering module 'ExpoUpdates'
+🟢 Registering module 'ExpoWebBrowser'
+🟢 Creating JS object for module 'ExpoUpdates'
+🟢 Creating JS object for module 'ExponentConstants'
+🟢 Creating JS object for module 'ExpoRouterNativeLinkPreview'
+Unbalanced calls start/end for tag 20
+Unbalanced calls start/end for tag 19
+🟢 Creating JS object for module 'ExpoSplashScreen'
+Running "main"
+🟢 Creating JS object for module 'ExpoBlurView'
+🟢 Creating JS object for module 'ExpoGlassEffect'
+🟢 Creating JS object for module 'SymbolModule'
+🟢 Creating JS object for module 'ExpoLinearGradient'
+🟢 Creating JS object for module 'ExpoDevice'
+🟢 Creating JS object for module 'ExpoApplication'
+🟢 Creating JS object for module 'NotificationsServerRegistrationModule'
+🟢 Creating JS object for module 'ExpoPushTokenManager'
+🟢 Creating JS object for module 'ExpoBadgeModule'
+🟢 Creating JS object for module 'ExpoNotificationsEmitter'
+🟢 Creating JS object for module 'ExpoNotificationsHandlerModule'
+🟢 Creating JS object for module 'ExponentFileSystem'
+🟢 Creating JS object for module 'FileSystem'
+🟢 Creating JS object for module 'ExpoLinking'
+🟢 Creating JS object for module 'ExpoFontLoader'
+🟢 Creating JS object for module 'ExpoAsset'
+[RevenueCat] configured
+CoreUI: CUIThemeStore: No theme registered with id=0
+CoreUI: CUIThemeStore: No theme registered with id=0
+🟢 Creating JS object for module 'ExpoVideoView'
+[expo-av]: Expo AV has been deprecated and will be removed in SDK 54. Use the `expo-audio` and `expo-video` packages to replace the required functionality.
+ProgressBarAndroid has been extracted from react-native core and will be removed in a future release. It can now be installed and imported from '@react-native-community/progress-bar-android' instead of 'react-native'. See https://github.com/react-native-progress-view/progress-bar-android
+SafeAreaView has been deprecated and will be removed in a future release. Please use 'react-native-safe-area-context' instead. See https://github.com/th3rdwave/react-native-safe-area-context
+Clipboard has been extracted from react-native core and will be removed in a future release. It can now be installed and imported from '@react-native-clipboard/clipboard' instead of 'react-native'. See https://github.com/react-native-clipboard/clipboard
+PushNotificationIOS has been extracted from react-native core and will be removed in a future release. It can now be installed and imported from '@react-native-community/push-notification-ios' instead of 'react-native'. See https://github.com/react-native-push-notification/ios
+{ [Invariant Violation: `new NativeEventEmitter()` requires a non-null argument.] name: 'Invariant Violation', framesToPop: 1 }
+Unhandled JS Exception: Invariant Violation: `new NativeEventEmitter()` requires a non-null argument.
+🟢 Creating JS object for module 'ExpoSecureStore'
+Manifest does not exist - creating a new one.
+
+(null)
+libc++abi: terminating due to uncaught exception of type facebook::jsi::JSError: ExceptionsManager.reportException raised an exception: Unhandled JS Exception: Invariant Violation: `new NativeEventEmitter()` requires a non-null argument., stack:
+invariant@5598:25
+NativeEventEmitter@33243:30
+anonymous@63900:62
+loadModuleImplementation@157:43
+guardedLoadModule@94:46
+metroRequire@42:91
+get PushNotificationIOS@43472:20
+metroImportAll@68:38
+importAll@140733:43
+asyncRequireImpl@140737:20
+?anon_0_@140745:29
+asyncGeneratorStep@42939:18
+_next@42953:28
+anonymous@42958:13
+anonymous@42950:24
+asyncRequire@140740:30
+?anon_0_@128644:62
+asyncGeneratorStep@42939:18
+_next@42953:28
+anonymous@42958:13
+anonymous@42950:24
+anonymous@128663:8
+commitHookEffectListMount@18901:35
+commitPassiveMountOnFiber@19434:49
+recursivelyTraversePassiveMountEffects@19425:128
+commitPassiveMountOnFiber@19473:46
+recursivelyTraversePassiveMountEffects@19425:128
+commitPassiveMountOnFiber@19433:46
+recursivelyTraversePassiveMountEffects@19425:128
+commitPassiveMountOnFiber@19473:46
+recursivelyTraversePassiveMountEffects@19425:128
+commitPassiveMountOnFiber@19433:46
+recursivelyTraversePassiveMountEffects@19425:128
+commitPassiveMountOnFiber@19473:46
+recursivelyTraversePassiveMountEffects@19425:128
+commitPassiveMountOnFiber@19433:46
+recursivelyTraversePassiveMountEffects@19425:128
+commitPassiveMountOnFiber@19433:46
+recursivelyTraversePassiveMountEffects@19425:128
+commitPassiveMountOnFiber@19473:46/**
  * RevenueCat client wiring for the Expo app.
  *
  * Single source of truth for:

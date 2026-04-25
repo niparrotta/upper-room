@@ -1,3 +1,51 @@
+// ============================================================
+// PushNotificationIOS deprecation crash polyfill — KEEP AT TOP.
+// In React Native 0.79+ the legacy PushNotificationIOS module was
+// removed but `react-native`'s exports still expose a deprecation
+// getter. When any library does `import * as RN from "react-native"`
+// (notably expo-av on cold start), Metro's wildcard importer fires
+// every getter, including this one. The getter then tries to construct
+// `new NativeEventEmitter(NativeModules.PushNotificationManager)` —
+// but PushNotificationManager is null, so the constructor throws
+// `Invariant Violation: new NativeEventEmitter() requires a non-null
+// argument` and crashes the JS thread before React even mounts.
+// We replace the getter with a no-op stub so the wildcard import
+// succeeds. Anything that actually USES PushNotificationIOS (we don't,
+// and shouldn't — push goes through expo-notifications) gets a no-op
+// shim. Must run before ANY import that touches react-native via *.
+// ============================================================
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const _RN_FOR_PUSH_STUB = require("react-native");
+try {
+  Object.defineProperty(_RN_FOR_PUSH_STUB, "PushNotificationIOS", {
+    configurable: true,
+    get: () => ({
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      requestPermissions: () =>
+        Promise.resolve({ alert: false, badge: false, sound: false }),
+      abandonPermissions: () => {},
+      checkPermissions: (cb: (p: unknown) => void) =>
+        cb({ alert: false, badge: false, sound: false }),
+      getInitialNotification: () => Promise.resolve(null),
+      getDeliveredNotifications: (cb: (n: unknown[]) => void) => cb([]),
+      removeAllDeliveredNotifications: () => {},
+      removeDeliveredNotifications: () => {},
+      setApplicationIconBadgeNumber: () => {},
+      getApplicationIconBadgeNumber: (cb: (n: number) => void) => cb(0),
+      cancelLocalNotifications: () => {},
+      cancelAllLocalNotifications: () => {},
+      getScheduledLocalNotifications: (cb: (n: unknown[]) => void) => cb([]),
+      presentLocalNotification: () => {},
+      scheduleLocalNotification: () => {},
+      getAuthorizationStatus: (cb: (s: number) => void) => cb(0),
+    }),
+  });
+} catch {
+  // Property may already be non-configurable on some RN versions;
+  // safe to ignore — we only need this polyfill on RN >=0.79.
+}
+
 import {
   Inter_400Regular,
   Inter_500Medium,
