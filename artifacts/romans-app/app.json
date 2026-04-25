@@ -19,6 +19,7 @@
       "bundleIdentifier": "com.romans122.app",
       "infoPlist": {
         "UIBackgroundModes": [
+          "audio",
           "audio"
         ]
       },
@@ -29,6 +30,9 @@
     "android": {
       "package": "com.romans122.app",
       "permissions": [
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.WAKE_LOCK",
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
         "android.permission.WAKE_LOCK"
@@ -62,6 +66,10 @@
       "eas": {
         "projectId": "158f0590-f6f9-4de8-affd-aa9b4b11a71c"
       }
+    },
+    "runtimeVersion": "1.0.0",
+    "updates": {
+      "url": "https://u.expo.dev/158f0590-f6f9-4de8-affd-aa9b4b11a71c"
     }
   }
 }
