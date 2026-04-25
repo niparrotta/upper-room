@@ -19,6 +19,7 @@ import { MeditationActionsMenu } from "@/components/MeditationActionsMenu";
 import { MeditationRow } from "@/components/MeditationRow";
 import { MINI_PLAYER_HEIGHT, MiniPlayer } from "@/components/MiniPlayer";
 import { MOOD_GRADIENTS } from "@/constants/moods";
+import { useAuth } from "@/context/AuthContext";
 import {
   CATEGORY_LABEL,
   CATEGORY_META,
@@ -28,6 +29,7 @@ import {
   useMeditation,
 } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
+import { isMeditationVisibleToUser } from "@/services/meditationAccess";
 
 const VALID_MOODS: MeditationCategory[] = [
   "Peace",
@@ -51,13 +53,24 @@ export default function MoodPlaylistScreen() {
 
   const { currentTrack, loopMode, currentQueue, playCategory, loopCategory } =
     useMeditation();
+  const { user } = useAuth();
 
   const [addingFor, setAddingFor] = useState<string | null>(null);
   const [moreFor, setMoreFor] = useState<string | null>(null);
 
+  // Filter to the meditations this user is entitled to see (mirrors
+  // server-side gating). Premium-only meditations are hidden for
+  // free / signed-out users so the mood detail view never lists,
+  // plays, or loops a locked track. Premium users see the full mood.
   const items = useMemo(
-    () => (mood ? MEDITATIONS.filter((m) => m.category === mood) : []),
-    [mood],
+    () =>
+      mood
+        ? MEDITATIONS.filter(
+            (m) =>
+              m.category === mood && isMeditationVisibleToUser(m, user),
+          )
+        : [],
+    [mood, user],
   );
 
   const moodIndices = useMemo(
@@ -114,13 +127,18 @@ export default function MoodPlaylistScreen() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     // Always (re-)start the playlist. The label never flips to "Pause" on
     // this screen — pausing is done from the mini-player at the bottom.
+    // `playCategory` already drops meditations the current user isn't
+    // entitled to play (see `filterVisibleIndices` in MeditationContext)
+    // and preserves the chosen-meditation-first ordering for users with
+    // a custom voice.
     playCategory(mood);
   };
 
   const handleLoop = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     // Toggle loop on/off for this playlist. The label stays "Loop Playlist";
-    // only the visual active state changes.
+    // only the visual active state changes. `loopCategory` self-filters
+    // by entitlement and applies chosen-first ordering.
     loopCategory(mood);
   };
 

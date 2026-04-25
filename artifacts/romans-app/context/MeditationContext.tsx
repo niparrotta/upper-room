@@ -34,6 +34,7 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { isUnlimitedEmail } from "@/services/access";
+import { isMeditationVisibleToUser } from "@/services/meditationAccess";
 import {
   audioCacheKey,
   generateAndSaveCustomAudio,
@@ -1185,34 +1186,52 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     return [chosenIdx, ...indices.filter((i) => i !== chosenIdx)];
   }, []);
 
+  // Drop meditations the current user isn't entitled to see/play. This
+  // mirrors `isMeditationVisibleToUser` (and the server's same gate) so
+  // a free / signed-out user can never queue a premium meditation
+  // through Play Today / Loop All / mood-category playback. For premium
+  // users this is a no-op since every active meditation is visible.
+  const filterVisibleIndices = useCallback(
+    (indices: number[]): number[] =>
+      indices.filter((i) => {
+        const m = MEDITATIONS[i];
+        return m ? isMeditationVisibleToUser(m, user) : false;
+      }),
+    [user],
+  );
+
   const playAll = useCallback(() => {
-    const indices = MEDITATIONS.map((_, i) => i);
+    const indices = filterVisibleIndices(MEDITATIONS.map((_, i) => i));
     startQueue(orderForFullQueue(indices), false);
-  }, [startQueue, orderForFullQueue]);
+  }, [startQueue, orderForFullQueue, filterVisibleIndices]);
 
   const loopAll = useCallback(() => {
-    const indices = MEDITATIONS.map((_, i) => i);
+    const indices = filterVisibleIndices(MEDITATIONS.map((_, i) => i));
     startQueue(orderForFullQueue(indices), true);
-  }, [startQueue, orderForFullQueue]);
+  }, [startQueue, orderForFullQueue, filterVisibleIndices]);
 
   const playCategory = useCallback(
     (category: MeditationCategory) => {
-      const indices = MEDITATIONS.map((m, i) => (m.category === category ? i : -1)).filter(
-        (i) => i !== -1,
+      const indices = filterVisibleIndices(
+        MEDITATIONS.map((m, i) => (m.category === category ? i : -1)).filter(
+          (i) => i !== -1,
+        ),
       );
       startQueue(orderForFullQueue(indices), false);
     },
-    [startQueue, orderForFullQueue],
+    [startQueue, orderForFullQueue, filterVisibleIndices],
   );
 
   const loopCategory = useCallback(
     (category: MeditationCategory) => {
-      const indices = MEDITATIONS.map((m, i) => (m.category === category ? i : -1)).filter(
-        (i) => i !== -1,
+      const indices = filterVisibleIndices(
+        MEDITATIONS.map((m, i) => (m.category === category ? i : -1)).filter(
+          (i) => i !== -1,
+        ),
       );
       startQueue(orderForFullQueue(indices), true);
     },
-    [startQueue, orderForFullQueue],
+    [startQueue, orderForFullQueue, filterVisibleIndices],
   );
 
   // Generic playback for an arbitrary list of meditation ids (used by

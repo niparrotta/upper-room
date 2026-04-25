@@ -31,17 +31,12 @@ import { useAuth } from "@/context/AuthContext";
 import { usePlaylists } from "@/context/PlaylistsContext";
 import { useColors } from "@/hooks/useColors";
 import { isPremiumUser, isUnlimitedEmail } from "@/services/access";
+import { isMeditationVisibleToUser } from "@/services/meditationAccess";
 
 const CATEGORIES: MeditationCategory[] = ["Peace", "Anxiety", "Grief", "Confidence"];
 
 function queuesMatch(a: number[], b: number[]) {
   return a.length === b.length && a.every((v, i) => v === b[i]);
-}
-
-function categoryMeditationIndices(category: MeditationCategory): number[] {
-  return MEDITATIONS.map((m, i) => (m.category === category ? i : -1)).filter(
-    (i) => i >= 0,
-  );
 }
 
 export default function LibraryScreen() {
@@ -62,6 +57,35 @@ export default function LibraryScreen() {
   } = useMeditation();
   const { playlists } = usePlaylists();
   const { user } = useAuth();
+
+  // Single source of truth for which meditations this user can see.
+  // Mirrors the server-side gate via `isMeditationVisibleToUser`: free
+  // (and signed-out) users see only the bundled `isFree` four; premium
+  // users see every active meditation. Every Library list — All
+  // Meditations rows, "Play Today", mood card play/loop ids, and the
+  // active-state checks that compare the live queue back to those lists
+  // — flows through this filtered array so premium items never leak
+  // into a non-premium experience and the active highlights stay
+  // consistent. Add-to-playlist surfaces are filtered transitively
+  // because their entry point (the "+" on a row) only renders for rows
+  // that are themselves in this list.
+  const visibleMeditations = React.useMemo(
+    () => MEDITATIONS.filter((m) => isMeditationVisibleToUser(m, user)),
+    [user],
+  );
+
+  const visibleCategoryIndices = React.useCallback(
+    (category: MeditationCategory) =>
+      visibleMeditations
+        .filter((m) => m.category === category)
+        .map((m) => MEDITATIONS.indexOf(m)),
+    [visibleMeditations],
+  );
+
+  const visibleAllIndices = React.useMemo(
+    () => visibleMeditations.map((m) => MEDITATIONS.indexOf(m)),
+    [visibleMeditations],
+  );
 
   // "Engaged" users are signed in AND show at least one signal that they
   // already know the app — a recorded custom voice, at least one custom
@@ -106,9 +130,10 @@ export default function LibraryScreen() {
   const baseBotPad = Platform.OS === "web" ? 34 + 220 : insets.bottom + 220;
   const botPad = baseBotPad + (currentTrack ? MINI_PLAYER_HEIGHT + 16 : 0);
 
-  const allIndices = MEDITATIONS.map((_, i) => i);
   const isPlayAllActive =
-    isPlaying && queuesMatch(currentQueue, allIndices) && loopMode !== "queue";
+    isPlaying &&
+    queuesMatch(currentQueue, visibleAllIndices) &&
+    loopMode !== "queue";
 
   const handlePlayAll = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -116,6 +141,10 @@ export default function LibraryScreen() {
       stopPlayback();
       return;
     }
+    // `playAll` already drops meditations the current user isn't
+    // entitled to play (see `filterVisibleIndices` in MeditationContext)
+    // and preserves the chosen-meditation-first ordering for users with
+    // a custom voice, so this stays a single call.
     playAll();
   };
 
@@ -144,12 +173,12 @@ export default function LibraryScreen() {
 
   const isMoodPlayActive = (category: MeditationCategory) =>
     isPlaying &&
-    queuesMatch(currentQueue, categoryMeditationIndices(category)) &&
+    queuesMatch(currentQueue, visibleCategoryIndices(category)) &&
     loopMode !== "queue";
 
   const isMoodLoopActive = (category: MeditationCategory) =>
     isPlaying &&
-    queuesMatch(currentQueue, categoryMeditationIndices(category)) &&
+    queuesMatch(currentQueue, visibleCategoryIndices(category)) &&
     loopMode === "queue";
 
   const handlePlayMood = (category: MeditationCategory) => {
@@ -158,9 +187,9 @@ export default function LibraryScreen() {
       stopPlayback();
       return;
     }
-    const ids = MEDITATIONS.filter((m) => m.category === category).map(
-      (m) => m.id,
-    );
+    const ids = visibleMeditations
+      .filter((m) => m.category === category)
+      .map((m) => m.id);
     playMeditationsByIds(ids);
   };
 
@@ -170,9 +199,9 @@ export default function LibraryScreen() {
       stopPlayback();
       return;
     }
-    const ids = MEDITATIONS.filter((m) => m.category === category).map(
-      (m) => m.id,
-    );
+    const ids = visibleMeditations
+      .filter((m) => m.category === category)
+      .map((m) => m.id);
     loopMeditationsByIds(ids);
   };
 
@@ -263,7 +292,7 @@ export default function LibraryScreen() {
       </View>
 
       <View style={styles.list}>
-        {MEDITATIONS.map((meditation) => (
+        {visibleMeditations.map((meditation) => (
           <MeditationRow
             key={meditation.id}
             meditation={meditation}
