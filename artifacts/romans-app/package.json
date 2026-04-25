@@ -75,7 +75,6 @@
     "expo-updates": "~29.0.16",
     "posthog-react-native": "^4.43.1",
     "react-native-draggable-flatlist": "^4.0.3",
-    "react-native-fbsdk-next": "^13.4.3",
     "react-native-purchases": "9.7.2"
   }
 }
