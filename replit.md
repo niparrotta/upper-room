@@ -95,6 +95,8 @@ Expo mobile app for Bible-based audio meditations.
 
 **Backend routes (`artifacts/api-server/src/routes/`):**
 - `auth.ts` — `POST /api/auth/{signup,signin,signout}`, `GET /api/auth/me`
+  - **`publicUser` is `async` and MUST be awaited at every call site.** It calls `getUserTier`, which awaits a RevenueCat lookup. Forgetting `await` makes Express serialize the unresolved Promise to `{}`, which strips `email`, `tier`, and every other field from the response — and then the mobile client's `isPremiumUser()` has no `tier` and no email to match against the unlimited allowlist, so the owner account silently shows as Free on real device builds (root cause of task-272). Guarded by `routes/auth.test.ts` which fails if any unawaited `publicUser(...)` reappears.
+  - **Verify on a future build:** `curl -X POST $EXPO_PUBLIC_DOMAIN/api/auth/signup -H 'Content-Type: application/json' -d '{"email":"check-'$RANDOM'@example.com","password":"testpass1"}'` — the response's `user` should include `email`, `tier: "free"`, and friends. If you see `"user":{}`, the deployment is stale (or the await regression came back) and Premium gating will be broken for everyone.
 - `meditations.ts`:
   - `GET /api/meditations` — list
   - `GET /api/meditations/:id/audio/:voice` — public default-voice MP3 (used to seed bundled assets)
