@@ -1,0 +1,88 @@
+/**
+ * Lightweight analytics stub.
+ * ───────────────────────────
+ * The app doesn't have a real analytics SDK wired in yet, so this module
+ * provides a single `track(event, properties)` seam that callers can use
+ * without caring whether a sink is plugged in. By default events are
+ * logged to the console in dev builds and swallowed in production —
+ * once we adopt PostHog / Amplitude / Segment / etc., the only thing
+ * that needs to change is `setAnalyticsSink(...)` at app boot.
+ *
+ * Goals:
+ *  - Never throw from a tracking call (analytics must not crash the app).
+ *  - No-op by default so call sites can ship before a sink exists.
+ *  - Stable event-name constants so there's a single source of truth
+ *    when the dashboards are built.
+ */
+export type AnalyticsProperties = Record<
+  string,
+  string | number | boolean | null | undefined
+>;
+
+export type AnalyticsSink = (
+  event: string,
+  properties: AnalyticsProperties,
+) => void;
+
+let activeSink: AnalyticsSink | null = null;
+
+/**
+ * Install (or remove) the active analytics sink. Pass `null` to detach.
+ * Intended to be called once during app startup with whatever transport
+ * we end up choosing.
+ */
+export function setAnalyticsSink(sink: AnalyticsSink | null): void {
+  activeSink = sink;
+}
+
+/**
+ * Emit a single analytics event. Safe to call from any render path:
+ * a missing sink is a no-op, and any sink errors are swallowed so a
+ * busted analytics pipeline never breaks the UI.
+ */
+export function track(
+  event: string,
+  properties: AnalyticsProperties = {},
+): void {
+  try {
+    activeSink?.(event, properties);
+  } catch {
+    // Intentionally silent — analytics must never throw into UI code.
+  }
+  if (__DEV__) {
+    // Mirrors the console-tagged style used elsewhere (see
+    // services/notifications.ts) so events are easy to scan in Metro.
+    // eslint-disable-next-line no-console
+    console.log(`[analytics] ${event}`, properties);
+  }
+}
+
+/**
+ * Source screen for the upgrade prompt. Tracked alongside the
+ * meditation id + mood so we can see which surface drives the most
+ * upgrade interest and reorder / re-copy accordingly.
+ */
+export type UpgradePromptSource =
+  | "library"
+  | "mood_playlist"
+  | "user_playlist";
+
+/**
+ * How the upgrade prompt was dismissed. "maybe_later" is the explicit
+ * secondary CTA; "backdrop" is a tap outside the sheet (also a dismiss,
+ * but a softer signal of intent than tapping the labeled button).
+ */
+export type UpgradePromptDismissMethod = "maybe_later" | "backdrop";
+
+/**
+ * Stable event names. Centralised so dashboards / funnels reference
+ * the same strings the app emits.
+ */
+export const AnalyticsEvents = {
+  /** Free user tapped a locked premium meditation row anywhere in the app. */
+  UPGRADE_PROMPT_SHOWN: "upgrade_prompt_shown",
+  /** User tapped the "Upgrade" CTA on the prompt sheet. */
+  UPGRADE_PROMPT_UPGRADE_TAPPED: "upgrade_prompt_upgrade_tapped",
+  /** User dismissed the prompt without upgrading. */
+  UPGRADE_PROMPT_DISMISSED: "upgrade_prompt_dismissed",
+} as const;

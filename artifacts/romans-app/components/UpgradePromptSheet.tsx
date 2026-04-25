@@ -13,6 +13,11 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useColors } from "@/hooks/useColors";
+import {
+  AnalyticsEvents,
+  track,
+  type UpgradePromptSource,
+} from "@/services/analytics";
 
 type Props = {
   visible: boolean;
@@ -22,6 +27,21 @@ type Props = {
    * absent.
    */
   meditationTitle?: string | null;
+  /**
+   * Identifying info about the meditation that triggered the prompt.
+   * Forwarded with every Upgrade / Maybe-later analytics event so we
+   * can correlate which premium tracks drive the most upgrade intent
+   * with what users actually do once the sheet is open. All optional —
+   * absent values are simply omitted from the event payload.
+   */
+  meditationId?: string | null;
+  meditationCategory?: string | null;
+  /**
+   * Where the prompt was opened from. Forwarded with the upgrade /
+   * dismiss events so funnels can be sliced by surface (Library vs
+   * mood playlist vs user playlist).
+   */
+  source?: UpgradePromptSource | null;
   onClose: () => void;
 };
 
@@ -41,20 +61,49 @@ type Props = {
 export function UpgradePromptSheet({
   visible,
   meditationTitle,
+  meditationId,
+  meditationCategory,
+  source,
   onClose,
 }: Props) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
 
+  // Build the analytics payload once per render so every event from this
+  // sheet carries the same identifying fields. `track()` ignores
+  // undefined values implicitly via the sink, but we keep this strict
+  // so dashboards see a consistent shape.
+  const eventProps = {
+    meditation_id: meditationId ?? null,
+    mood: meditationCategory ?? null,
+    source: source ?? null,
+  };
+
   const handleUpgrade = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    track(AnalyticsEvents.UPGRADE_PROMPT_UPGRADE_TAPPED, eventProps);
     onClose();
     router.push("/upgrade");
   };
 
   const handleClose = () => {
     Haptics.selectionAsync();
+    track(AnalyticsEvents.UPGRADE_PROMPT_DISMISSED, {
+      ...eventProps,
+      dismiss_method: "maybe_later",
+    });
+    onClose();
+  };
+
+  // Backdrop / hardware-back dismissal is also a "no thanks" signal, but
+  // a softer one than tapping the labeled CTA. Tag it separately so we
+  // can see how many users opt out by tapping outside the sheet.
+  const handleBackdropDismiss = () => {
+    track(AnalyticsEvents.UPGRADE_PROMPT_DISMISSED, {
+      ...eventProps,
+      dismiss_method: "backdrop",
+    });
     onClose();
   };
 
@@ -63,12 +112,12 @@ export function UpgradePromptSheet({
       visible={visible}
       transparent
       animationType="slide"
-      onRequestClose={onClose}
+      onRequestClose={handleBackdropDismiss}
     >
       {/* Backdrop tap dismisses — same affordance as the other sheets.
           The sheet itself stops the press from propagating so taps on
           buttons inside don't accidentally close it. */}
-      <Pressable style={styles.backdrop} onPress={onClose}>
+      <Pressable style={styles.backdrop} onPress={handleBackdropDismiss}>
         <Pressable
           onPress={() => {}}
           style={[

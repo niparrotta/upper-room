@@ -34,6 +34,7 @@ import { useAuth } from "@/context/AuthContext";
 import { usePlaylists } from "@/context/PlaylistsContext";
 import { useColors } from "@/hooks/useColors";
 import { isPremiumUser, isUnlimitedEmail } from "@/services/access";
+import { AnalyticsEvents, track } from "@/services/analytics";
 import { isMeditationLockedForUser } from "@/services/meditationAccess";
 
 const CATEGORIES: MeditationCategory[] = ["Peace", "Anxiety", "Grief", "Confidence"];
@@ -141,12 +142,18 @@ export default function LibraryScreen() {
   >(null);
 
   const handleLockedTap = React.useCallback((meditationId: string) => {
+    const med = MEDITATIONS.find((m) => m.id === meditationId);
+    track(AnalyticsEvents.UPGRADE_PROMPT_SHOWN, {
+      meditation_id: meditationId,
+      mood: med?.category ?? null,
+      source: "library",
+    });
     setUpgradePromptFor(meditationId);
   }, []);
 
-  const upgradePromptTitle = React.useMemo(() => {
+  const upgradePromptMeditation = React.useMemo(() => {
     if (!upgradePromptFor) return null;
-    return MEDITATIONS.find((m) => m.id === upgradePromptFor)?.title ?? null;
+    return MEDITATIONS.find((m) => m.id === upgradePromptFor) ?? null;
   }, [upgradePromptFor]);
 
   // Collapse state for each grouped category in the redesigned All
@@ -1321,7 +1328,10 @@ export default function LibraryScreen() {
           routes into /upgrade. */}
       <UpgradePromptSheet
         visible={upgradePromptFor !== null}
-        meditationTitle={upgradePromptTitle}
+        meditationTitle={upgradePromptMeditation?.title ?? null}
+        meditationId={upgradePromptMeditation?.id ?? null}
+        meditationCategory={upgradePromptMeditation?.category ?? null}
+        source="library"
         onClose={() => setUpgradePromptFor(null)}
       />
     </View>

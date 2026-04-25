@@ -30,6 +30,7 @@ import {
   useMeditation,
 } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
+import { AnalyticsEvents, track } from "@/services/analytics";
 import { isMeditationLockedForUser } from "@/services/meditationAccess";
 
 const VALID_MOODS: MeditationCategory[] = [
@@ -85,9 +86,9 @@ export default function MoodPlaylistScreen() {
     [items, user],
   );
 
-  const upgradePromptTitle = useMemo(() => {
+  const upgradePromptMeditation = useMemo(() => {
     if (!upgradePromptFor) return null;
-    return MEDITATIONS.find((m) => m.id === upgradePromptFor)?.title ?? null;
+    return MEDITATIONS.find((m) => m.id === upgradePromptFor) ?? null;
   }, [upgradePromptFor]);
 
   const queuesMatch = (a: number[], b: number[]) =>
@@ -157,6 +158,12 @@ export default function MoodPlaylistScreen() {
   };
 
   const handleLockedTap = (meditationId: string) => {
+    const med = MEDITATIONS.find((m) => m.id === meditationId);
+    track(AnalyticsEvents.UPGRADE_PROMPT_SHOWN, {
+      meditation_id: meditationId,
+      mood: med?.category ?? null,
+      source: "mood_playlist",
+    });
     setUpgradePromptFor(meditationId);
   };
 
@@ -342,7 +349,10 @@ export default function MoodPlaylistScreen() {
 
       <UpgradePromptSheet
         visible={upgradePromptFor !== null}
-        meditationTitle={upgradePromptTitle}
+        meditationTitle={upgradePromptMeditation?.title ?? null}
+        meditationId={upgradePromptMeditation?.id ?? null}
+        meditationCategory={upgradePromptMeditation?.category ?? null}
+        source="mood_playlist"
         onClose={() => setUpgradePromptFor(null)}
       />
     </View>
