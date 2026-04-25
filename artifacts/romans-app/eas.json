@@ -21,6 +21,9 @@
       },
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_DOMAIN": "mind-renewal-meditations.replit.app"
       }
     },
     "production": {
@@ -28,6 +31,9 @@
       "autoIncrement": true,
       "android": {
         "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_DOMAIN": "mind-renewal-meditations.replit.app"
       }
     }
   },

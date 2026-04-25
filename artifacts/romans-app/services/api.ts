@@ -1,8 +1,62 @@
 /**
  * Shared API client constants for the Romans 12:2 mobile app.
+ *
+ * `EXPO_PUBLIC_DOMAIN` is baked into the JS bundle at build time:
+ *   - Local dev (`pnpm dev`): set from `$REPLIT_DEV_DOMAIN` in package.json.
+ *   - EAS preview/production builds: set in `eas.json` → `build.<profile>.env`,
+ *     pointing at the always-on Replit deployment hostname.
+ *
+ * If it's missing we throw on first use rather than silently building
+ * `https://undefined/api/...` and surfacing as "Network request failed"
+ * deep in fetch. This makes the misconfiguration obvious in the sign-in
+ * UI and in logs (Task #218).
  */
 
-export const BASE_URL = `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
+const RAW_DOMAIN = process.env.EXPO_PUBLIC_DOMAIN;
+
+/**
+ * Sentinel used as the exported `BASE_URL` when `EXPO_PUBLIC_DOMAIN`
+ * was not baked into the bundle. We keep `BASE_URL` exported as a
+ * plain string (lots of call sites template-string into it) and rely
+ * on `apiFetch` below to refuse to make any HTTP call when the
+ * sentinel is in play. The throw happens at fetch time so it surfaces
+ * inside the sign-in / sign-up UI's error handler instead of crashing
+ * the JS bundle on app start.
+ */
+const MISSING_DOMAIN_SENTINEL = "https://__expo_public_domain_missing__";
+
+function buildBaseUrl(): string {
+  if (!RAW_DOMAIN || RAW_DOMAIN === "undefined") {
+    if (__DEV__) {
+      console.error(
+        "[api] EXPO_PUBLIC_DOMAIN is missing. In dev this comes from REPLIT_DEV_DOMAIN " +
+          "(see artifacts/romans-app/package.json `dev` script). In EAS builds it comes " +
+          "from eas.json's build.<profile>.env. Sign-in / sign-up will fail until this is set.",
+      );
+    }
+    return MISSING_DOMAIN_SENTINEL;
+  }
+  // Strip any accidental scheme so the constant is always a clean origin.
+  const host = RAW_DOMAIN.replace(/^https?:\/\//, "").replace(/\/+$/, "");
+  return `https://${host}`;
+}
+
+export const BASE_URL = buildBaseUrl();
+
+/**
+ * Wrap `fetch` so a misconfigured build surfaces as a clear, user-visible
+ * error in the sign-in UI instead of `TypeError: Network request failed`
+ * on `https://undefined/api/...`. All API helpers below go through this.
+ */
+async function apiFetch(input: string, init?: RequestInit): Promise<Response> {
+  if (BASE_URL === MISSING_DOMAIN_SENTINEL) {
+    throw new Error(
+      "App is misconfigured: server URL was not set in this build. " +
+        "Please reinstall the latest build — if the problem persists, contact support.",
+    );
+  }
+  return fetch(input, init);
+}
 
 export type UserTier = "free" | "premium";
 
@@ -80,7 +134,7 @@ export async function apiSignUp(
   email: string,
   password: string,
 ): Promise<AuthResponse> {
-  const res = await fetch(`${BASE_URL}/api/auth/signup`, {
+  const res = await apiFetch(`${BASE_URL}/api/auth/signup`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, password }),
@@ -96,7 +150,7 @@ export async function apiSignIn(
   email: string,
   password: string,
 ): Promise<AuthResponse> {
-  const res = await fetch(`${BASE_URL}/api/auth/signin`, {
+  const res = await apiFetch(`${BASE_URL}/api/auth/signin`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, password }),
@@ -109,7 +163,7 @@ export async function apiSignIn(
 }
 
 export async function apiMe(token: string): Promise<PublicUser> {
-  const res = await fetch(`${BASE_URL}/api/auth/me`, {
+  const res = await apiFetch(`${BASE_URL}/api/auth/me`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   const body = await readJson<{ user: PublicUser } & ApiError>(res);
@@ -120,7 +174,7 @@ export async function apiMe(token: string): Promise<PublicUser> {
 }
 
 export async function apiSignOut(token: string): Promise<void> {
-  const res = await fetch(`${BASE_URL}/api/auth/signout`, {
+  const res = await apiFetch(`${BASE_URL}/api/auth/signout`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}` },
   });
@@ -150,7 +204,7 @@ export async function apiCloneVoice(
    */
   audioMimeType?: string,
 ): Promise<CloneVoiceResponse> {
-  const res = await fetch(`${BASE_URL}/api/meditations/clone-voice`, {
+  const res = await apiFetch(`${BASE_URL}/api/meditations/clone-voice`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -175,7 +229,7 @@ export async function apiGenerateAudio(
   token: string,
   meditationId: string,
 ): Promise<ArrayBuffer> {
-  const res = await fetch(`${BASE_URL}/api/meditations/generate`, {
+  const res = await apiFetch(`${BASE_URL}/api/meditations/generate`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -191,7 +245,7 @@ export async function apiGenerateAudio(
 }
 
 export async function apiDeleteVoice(token: string): Promise<void> {
-  const res = await fetch(`${BASE_URL}/api/meditations/voice`, {
+  const res = await apiFetch(`${BASE_URL}/api/meditations/voice`, {
     method: "DELETE",
     headers: { Authorization: `Bearer ${token}` },
   });
@@ -220,7 +274,7 @@ export interface UserAudioAssetSummary {
 export async function apiListUserAudio(
   token: string,
 ): Promise<UserAudioAssetSummary[]> {
-  const res = await fetch(`${BASE_URL}/api/meditations/audio`, {
+  const res = await apiFetch(`${BASE_URL}/api/meditations/audio`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) {
@@ -241,7 +295,7 @@ export async function apiFetchUserAudio(
   token: string,
   meditationId: string,
 ): Promise<ArrayBuffer> {
-  const res = await fetch(
+  const res = await apiFetch(
     `${BASE_URL}/api/meditations/audio/${encodeURIComponent(meditationId)}`,
     { headers: { Authorization: `Bearer ${token}` } },
   );

@@ -2,6 +2,38 @@
 
 Expo mobile app for Bible-based audio meditations.
 
+## Backend URL — How EAS Builds Find the API
+
+The app talks to the API server via the `EXPO_PUBLIC_DOMAIN` env var, which
+Expo bakes into the JS bundle **at build time** (it's not read at runtime on
+device). `services/api.ts` composes every request as
+`https://${EXPO_PUBLIC_DOMAIN}/api/...`, so this value must point at a
+stable, always-on backend for installed apps to work.
+
+Where it comes from in each environment:
+
+- **Local dev (`pnpm dev`)** — set inline in `package.json` from
+  `$REPLIT_DEV_DOMAIN`, so Metro talks to whichever Repl workflow is running.
+- **EAS preview / production builds** — set in `eas.json` under
+  `build.<profile>.env.EXPO_PUBLIC_DOMAIN`, pointing at the published Replit
+  deployment URL: `mind-renewal-meditations.replit.app`.
+- **Static Expo Go bundle (`pnpm build`)** — `scripts/build.js` derives the
+  domain from `REPLIT_INTERNAL_APP_DOMAIN` (the deployed app's own hostname).
+
+If you ever change the production deployment hostname (e.g. add a custom
+domain), update `eas.json`'s `preview` and `production` `env` blocks and
+re-run `eas build --profile <profile>` so the new binary points at the new
+URL. Without this, installed builds will fall back to the in-app
+"App is misconfigured" error (defined in `services/api.ts`) instead of the
+old generic "Network request failed".
+
+After updating, trigger a fresh build:
+
+```bash
+cd artifacts/romans-app
+npx eas build --profile preview --platform ios     # or android
+```
+
 ## iOS Push Notifications — One-Time Manual Setup
 
 The app's notification plumbing (permissions, token registration, server send,
