@@ -1,0 +1,110 @@
+Update the existing Library screen for SIGNED IN FREE users only.
+
+CRITICAL:
+We are NOT building a new screen.
+Do NOT create separate Library screens.
+Keep ONE Library screen with conditional views based on auth state.
+
+THIS TASK ONLY APPLIES TO:
+Signed in users who are NOT premium.
+
+Condition:
+user && !isPremium
+
+DO NOT CHANGE:
+1. Non signed in guest view
+2. Premium user view
+3. Auth logic
+4. Subscription logic
+5. Voice generation limits
+6. Payment logic
+7. Database fields
+8. Audio playback
+9. Playlist playback
+10. Navigation tabs
+11. Existing meditation data
+
+GOAL:
+Signed in free users should clearly understand:
+1. They can listen to the free meditations
+2. They can generate only one meditation in their own voice
+3. Premium unlocks more voice meditations and full access
+
+SIGNED IN FREE LIBRARY CHANGES ONLY:
+
+1. Keep the current Library screen component.
+Do not duplicate the page.
+
+2. At the top of the Library screen, show a free user hero section:
+
+Title:
+“Create your first voice meditation”
+
+Subtitle:
+“You have 1 free voice generation included”
+
+Primary button:
+“Create in My Voice”
+
+Button behavior:
+Route to the existing voice upload or voice generation flow.
+
+3. Add a small upgrade message below the voice CTA:
+
+Text:
+“Want more? Premium unlocks unlimited voice meditations and full access.”
+
+Button:
+“Upgrade to Premium”
+
+Behavior:
+Route to the existing upgrade or subscription screen.
+
+4. Keep the 4 free meditations visible and playable.
+
+Add a small label near them:
+“Free meditations”
+
+5. Premium locked meditations should remain visible if they already are, but clearly locked.
+
+Locked label:
+“Premium”
+
+Locked action:
+When tapped, route to the existing upgrade screen.
+
+6. Keep playlists working.
+Do not change playlist playback.
+
+7. Keep “Create your own playlist” working only if it already works for free users.
+If free users are not allowed to create playlists, show the existing locked or upgrade behavior.
+Do not invent new permission logic.
+
+8. Do not change the premium user experience.
+Premium users should still see their current full access Library exactly as before.
+
+9. Do not change the non signed in user experience.
+The guest view from the previous prompt should remain exactly as implemented.
+
+IMPLEMENTATION RULE:
+Inside the existing Library screen, use conditional rendering like:
+
+if (!user) {
+  show guest view
+} else if (user && !isPremium) {
+  show signed in free view
+} else {
+  show premium view
+}
+
+Do not duplicate the whole screen.
+
+TESTING REQUIRED:
+1. Logged out user still sees guest voice focused view.
+2. Signed in free user sees the free user voice CTA and upgrade message.
+3. Signed in free user can still play the 4 free meditations.
+4. Signed in free user can only generate 1 voice meditation.
+5. Premium locked content routes to upgrade.
+6. Premium user view is unchanged.
+7. Audio playback still works.
+8. Bottom navigation still works.

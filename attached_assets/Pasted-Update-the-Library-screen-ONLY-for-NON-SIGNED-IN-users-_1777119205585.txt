@@ -1,0 +1,137 @@
+Update the Library screen ONLY for NON SIGNED IN users to emphasize the core product: generating a meditation in the user’s own voice.
+
+CRITICAL RULES:
+1. Do NOT change signed in free user experience
+2. Do NOT change signed in premium user experience
+3. Do NOT change subscription logic or limits (4 free meditations, 1 voice generation)
+4. Do NOT remove any existing features
+5. Do NOT break playback, playlists, or navigation
+6. This is ONLY a conditional UI change for users who are NOT signed in
+
+GOAL:
+Guide new users toward uploading their voice and generating their first meditation, while still allowing basic browsing.
+
+CHANGES FOR NON SIGNED IN USERS ONLY:
+
+-------------------------------------
+1. HERO SECTION (TOP PRIORITY)
+-------------------------------------
+
+Replace the current subtitle and focus.
+
+Keep title:
+“What do you need right now?”
+
+Replace subtitle with:
+“Hear a meditation in your own voice”
+
+Add a small supporting line:
+“Try it free in seconds”
+
+-------------------------------------
+2. PRIMARY CTA (NEW MAIN ACTION)
+-------------------------------------
+
+Add a new primary button ABOVE everything else:
+
+Button text:
+“Create in My Voice”
+
+Subtext below button:
+“1 free generation included”
+
+Behavior:
+- Route to existing voice upload / generation flow
+- If auth is required, route to sign in first, then continue flow
+
+IMPORTANT:
+Do NOT remove existing loop functionality, just move it below this
+
+-------------------------------------
+3. SECONDARY CTA (EXISTING LOOP BUTTON)
+-------------------------------------
+
+Keep existing button but reposition it BELOW the new primary CTA
+
+Rename for clarity:
+“Start Listening Instead”
+
+Keep same loop behavior
+
+-------------------------------------
+4. PLAYLISTS SECTION
+-------------------------------------
+
+Keep exactly the same
+
+This becomes secondary exploration after voice CTA
+
+-------------------------------------
+5. CREATE PLAYLIST CARD → CONVERT TO SIGN-IN TRIGGER
+-------------------------------------
+
+For NON SIGNED IN users only:
+
+Replace:
+“Create your own playlist”
+
+With:
+
+Title:
+“Save your voice and progress”
+
+Subtitle:
+“Unlock playlists and unlimited access”
+
+Button:
+“Sign in to continue”
+
+Route to sign in screen
+
+-------------------------------------
+6. ALL MEDITATIONS
+-------------------------------------
+
+Keep functionality
+
+Default to collapsed OR reduce visibility
+
+This should NOT compete with the voice CTA
+
+-------------------------------------
+7. OPTIONAL MICRO BADGE (HIGH IMPACT)
+-------------------------------------
+
+Add small label near top or button:
+
+“Try your voice free”
+
+or
+
+“1 free voice meditation”
+
+-------------------------------------
+8. DO NOT TOUCH:
+-------------------------------------
+
+- Signed in user UI
+- Premium features
+- Audio engine
+- Playlist logic
+- Existing meditations
+- Navigation tabs
+
+-------------------------------------
+TESTING:
+-------------------------------------
+
+1. Logged out user:
+- Sees voice-focused CTA immediately
+- Can still access meditations
+- Is encouraged to sign in
+
+2. Signed in free user:
+- NO CHANGES from current version
+
+3. Premium user:
+- NO CHANGES from current version
