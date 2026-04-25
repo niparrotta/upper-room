@@ -15,6 +15,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { MINI_PLAYER_HEIGHT } from "@/components/MiniPlayer";
+import { useAuth } from "@/context/AuthContext";
 import { useMeditation } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
 
@@ -48,10 +49,19 @@ export default function AboutScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { currentTrack } = useMeditation();
+  const { user } = useAuth();
 
   const handleTryYourVoice = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-    router.push("/upgrade");
+    // Mirrors the Profile tab's "Try Your Voice" routing: signed-in
+    // users go straight into the voice flow (upgrade picker), signed-out
+    // users go to auth with entry=tryVoice so post-sign-in routing
+    // continues into the voice flow instead of dropping them on Profile.
+    if (user) {
+      router.push("/upgrade");
+    } else {
+      router.push("/upgrade/auth?entry=tryVoice");
+    }
   };
 
   const topPad = Platform.OS === "web" ? 67 + 16 : insets.top + 16;

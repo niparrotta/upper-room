@@ -164,17 +164,36 @@ export default function UpgradeAuthScreen() {
             { color: colors.cream, fontFamily: "Inter_600SemiBold" },
           ]}
         >
-          {mode === "signup" ? "Create your account" : "Welcome back"}
+          {fromTryVoice
+            ? "You're one step away"
+            : mode === "signup"
+              ? "Create your account"
+              : "Welcome back"}
         </Text>
         <Text
           style={[
             styles.subtitle,
             { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            // When arriving from "Try My Voice" we render an extra small
+            // hint line right below this subtitle, so drop the bottom
+            // margin here and let the hint own the spacing instead.
+            fromTryVoice ? { marginBottom: 8 } : null,
           ]}
         >
-          We use your email so your custom-voice meditation stays linked to
-          you across devices.
+          {fromTryVoice
+            ? "Sign in to hear this in your own voice"
+            : "We use your email so your custom-voice meditation stays linked to you across devices."}
         </Text>
+        {fromTryVoice ? (
+          <Text
+            style={[
+              styles.subtitleHint,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            Takes less than 10 seconds
+          </Text>
+        ) : null}
 
         <View style={styles.tabsRow}>
           <ModeTab
@@ -371,6 +390,7 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: 28, lineHeight: 34, letterSpacing: -0.3, marginBottom: 12 },
   subtitle: { fontSize: 15, lineHeight: 22, marginBottom: 24 },
+  subtitleHint: { fontSize: 12, lineHeight: 18, marginBottom: 24, opacity: 0.75 },
   tabsRow: { flexDirection: "row", gap: 12, marginBottom: 24 },
   tab: {
     flex: 1,
