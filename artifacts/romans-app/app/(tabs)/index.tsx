@@ -680,11 +680,19 @@ export default function LibraryScreen() {
 
         {/* Loop All Meditations — primary entry point. Starts the full
             playable catalogue with queue-loop enabled so playback wraps
-            indefinitely until the user taps again to stop. */}
+            indefinitely until the user taps again to stop. The trailing
+            repeat icon and the caption underneath signal the looping
+            behavior so new users aren't surprised when playback wraps
+            past the last meditation (see task-197). */}
         <Pressable
           onPress={handleLoopAll}
           accessibilityRole="button"
           accessibilityLabel="Loop All Meditations"
+          accessibilityHint={
+            isLoopAllActive
+              ? "Looping all meditations. Tap to stop."
+              : "Plays every meditation and loops continuously until you stop."
+          }
           accessibilityState={{ selected: isLoopAllActive }}
           style={({ pressed }) => [
             styles.startBtnPrimary,
@@ -707,7 +715,35 @@ export default function LibraryScreen() {
           >
             Loop All Meditations
           </Text>
+          {/* Trailing repeat glyph reinforces the looping behavior at a
+              glance — the word "Loop" alone reads as a one-shot action
+              to many users. */}
+          <Feather name="repeat" size={13} color={colors.deepNavy} />
         </Pressable>
+        <View
+          style={styles.loopAllCaption}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          <Feather
+            name={isLoopAllActive ? "refresh-cw" : "repeat"}
+            size={11}
+            color={colors.creamMuted}
+          />
+          <Text
+            style={[
+              styles.loopAllCaptionText,
+              {
+                color: colors.creamMuted,
+                fontFamily: "Inter_400Regular",
+              },
+            ]}
+          >
+            {isLoopAllActive
+              ? "Looping continuously — tap to stop"
+              : "Loops continuously until you stop"}
+          </Text>
+        </View>
 
         {/* Free upsell card — appears just below the Loop All Meditations button for
             authenticated free users. Single, low-key entry point to
@@ -912,6 +948,22 @@ const styles = StyleSheet.create({
     marginTop: 16,
   },
   startBtnPrimaryText: { fontSize: 14, letterSpacing: 0.2 },
+  // Caption sitting just under the Loop All Meditations button. Pairs a
+  // small repeat/refresh glyph with a short line of helper copy so users
+  // know the queue keeps looping past the last meditation until they
+  // stop it (see task-197).
+  loopAllCaption: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    marginTop: 8,
+  },
+  loopAllCaptionText: {
+    fontSize: 12,
+    lineHeight: 16,
+    letterSpacing: 0.1,
+  },
   statusBar: {
     flexDirection: "row",
     alignItems: "center",
