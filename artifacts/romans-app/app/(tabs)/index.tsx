@@ -144,20 +144,6 @@ export default function LibraryScreen() {
     return MEDITATIONS.find((m) => m.id === upgradePromptFor) ?? null;
   }, [upgradePromptFor]);
 
-  // Collapse state for each grouped category in the redesigned All
-  // Meditations section. Default collapsed (false = collapsed, true =
-  // expanded) so the section opens compact and the user reveals only
-  // the categories they care about. Per-category state lets each group
-  // toggle independently without blowing away the others.
-  const [expandedCategories, setExpandedCategories] = React.useState<
-    Record<MeditationCategory, boolean>
-  >({
-    Peace: false,
-    Anxiety: false,
-    Grief: false,
-    Confidence: false,
-  });
-
   // Scroll target for the "Browse Library" affordance — jumps to the
   // All Meditations section.
   const scrollRef = React.useRef<ScrollView>(null);
@@ -321,14 +307,6 @@ export default function LibraryScreen() {
     setMoreFor(meditationId);
   };
 
-  const handleToggleCategory = (category: MeditationCategory) => {
-    Haptics.selectionAsync();
-    setExpandedCategories((prev) => ({
-      ...prev,
-      [category]: !prev[category],
-    }));
-  };
-
   const handleOpenUpgrade = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     router.push("/upgrade");
@@ -341,28 +319,12 @@ export default function LibraryScreen() {
   // Meditations header keeps its `onLayout` so the "Browse Library"
   // affordance still scrolls to it regardless of where it sits.
 
-  // Number of meditations to show per category before the user taps
-  // "View all" to expand the rest. Three keeps the section visually
-  // light (about a screenful even with all four categories collapsed)
-  // while still revealing more than one row so people can read the
-  // category at a glance.
-  const COLLAPSED_PREVIEW_COUNT = 3;
-
-  // Group the full meditation catalogue by category once. We iterate
-  // MEDITATIONS (not just `playableMeditations`) so locked premium
-  // rows still appear inside their category for free users — the
-  // freemium model surfaces them with a lock icon rather than hiding
-  // them. Empty groups are filtered out for safety so an empty
-  // category never renders an orphan header. Order follows CATEGORIES
-  // so Peace → Anxiety → Grief → Confidence stays stable across
-  // renders.
-  const groupedAllMeditations = React.useMemo(() => {
-    return CATEGORIES.map((category) => ({
-      category,
-      meditations: MEDITATIONS.filter((m) => m.category === category),
-    })).filter((group) => group.meditations.length > 0);
-  }, []);
-
+  // Flat Spotify-style track list. We iterate the full MEDITATIONS
+  // catalogue (not just `playableMeditations`) so locked premium rows
+  // still appear with a lock icon for free users. No category
+  // grouping here — the Emotional Playlists section above already
+  // covers the "browse by mood" intent, and re-grouping the same
+  // meditations again read as repetitive (see task-181).
   const allMeditationsSection = (
     <React.Fragment key="all-meditations">
       <View
@@ -383,197 +345,31 @@ export default function LibraryScreen() {
             { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
           ]}
         >
-          Browse by mood — tap a category to see more
+          Tap any track to play
         </Text>
       </View>
 
-      <View style={styles.categoryGroupList}>
-        {groupedAllMeditations.map(({ category, meditations }) => {
-          const label = CATEGORY_LABEL[category];
-          const subtitle = CATEGORY_META[category].subtitle;
-          const isExpanded = expandedCategories[category];
-          const playActive = isMoodPlayActive(category);
-          const overflowCount = Math.max(
-            0,
-            meditations.length - COLLAPSED_PREVIEW_COUNT,
-          );
-          const visibleRows = isExpanded
-            ? meditations
-            : meditations.slice(0, COLLAPSED_PREVIEW_COUNT);
-
-          return (
-            <View key={category} style={styles.categoryGroup}>
-              <View style={styles.categoryHeaderRow}>
-                <Pressable
-                  onPress={() => handleToggleCategory(category)}
-                  hitSlop={6}
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded: isExpanded }}
-                  accessibilityLabel={`${label} meditations, ${
-                    isExpanded ? "expanded" : "collapsed"
-                  }`}
-                  accessibilityHint={
-                    overflowCount > 0
-                      ? `Tap to ${
-                          isExpanded ? "collapse" : "show all"
-                        } ${meditations.length} meditations`
-                      : "Tap to expand or collapse"
-                  }
-                  style={({ pressed }) => [
-                    styles.categoryHeaderTitleRow,
-                    { opacity: pressed ? 0.75 : 1 },
-                  ]}
-                >
-                  <View style={styles.categoryHeaderText}>
-                    <View style={styles.categoryHeaderTitleLine}>
-                      <Text
-                        style={[
-                          styles.categoryHeaderTitle,
-                          {
-                            color: colors.cream,
-                            fontFamily: "Inter_600SemiBold",
-                          },
-                        ]}
-                      >
-                        {label}
-                      </Text>
-                      <View
-                        style={[
-                          styles.categoryCountPill,
-                          {
-                            backgroundColor: "rgba(255,255,255,0.05)",
-                            borderColor: "rgba(255,255,255,0.10)",
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.categoryCountText,
-                            {
-                              color: colors.creamMuted,
-                              fontFamily: "Inter_600SemiBold",
-                            },
-                          ]}
-                        >
-                          {meditations.length}
-                        </Text>
-                      </View>
-                      <Feather
-                        name={isExpanded ? "chevron-up" : "chevron-down"}
-                        size={16}
-                        color={colors.creamMuted}
-                        style={styles.categoryHeaderChevron}
-                      />
-                    </View>
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.categoryHeaderSubtitle,
-                        {
-                          color: colors.creamMuted,
-                          fontFamily: "Inter_400Regular",
-                        },
-                      ]}
-                    >
-                      {subtitle}
-                    </Text>
-                  </View>
-                </Pressable>
-                <Pressable
-                  onPress={() => handlePlayMood(category)}
-                  hitSlop={6}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${
-                    playActive ? "Stop" : "Play"
-                  } ${label} category`}
-                  accessibilityState={{ selected: playActive }}
-                  style={({ pressed }) => [
-                    styles.categoryPlayBtn,
-                    {
-                      backgroundColor: playActive
-                        ? colors.gold
-                        : "rgba(212,175,55,0.14)",
-                      borderColor: playActive
-                        ? colors.gold
-                        : "rgba(212,175,55,0.45)",
-                      opacity: pressed ? 0.85 : 1,
-                    },
-                  ]}
-                >
-                  <Feather
-                    name={playActive ? "pause" : "play"}
-                    size={14}
-                    color={playActive ? colors.deepNavy : colors.gold}
-                  />
-                </Pressable>
-              </View>
-
-              <View style={styles.categoryRows}>
-                {visibleRows.map((meditation, idx) => (
-                  <React.Fragment key={meditation.id}>
-                    {idx > 0 && (
-                      <View
-                        style={[
-                          styles.rowSeparator,
-                          { backgroundColor: "rgba(255,255,255,0.06)" },
-                        ]}
-                      />
-                    )}
-                    <MeditationRow
-                      meditation={meditation}
-                      showMoodBadge
-                      compact
-                      onAddToPlaylist={handleAddToPlaylist}
-                      onMore={handleOpenMore}
-                      onLocked={handleLockedTap}
-                    />
-                  </React.Fragment>
-                ))}
-              </View>
-
-              {overflowCount > 0 && (
-                <Pressable
-                  onPress={() => handleToggleCategory(category)}
-                  hitSlop={6}
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    isExpanded
-                      ? `Show fewer ${label} meditations`
-                      : `View ${overflowCount} more ${label} meditation${
-                          overflowCount === 1 ? "" : "s"
-                        }`
-                  }
-                  style={({ pressed }) => [
-                    styles.categoryViewAllBtn,
-                    {
-                      borderColor: "rgba(212,175,55,0.30)",
-                      opacity: pressed ? 0.7 : 1,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.categoryViewAllText,
-                      {
-                        color: colors.gold,
-                        fontFamily: "Inter_600SemiBold",
-                      },
-                    ]}
-                  >
-                    {isExpanded
-                      ? "Show less"
-                      : `View ${overflowCount} more`}
-                  </Text>
-                  <Feather
-                    name={isExpanded ? "chevron-up" : "chevron-down"}
-                    size={14}
-                    color={colors.gold}
-                  />
-                </Pressable>
-              )}
-            </View>
-          );
-        })}
+      <View style={styles.flatTrackList}>
+        {MEDITATIONS.map((meditation, idx) => (
+          <React.Fragment key={meditation.id}>
+            {idx > 0 && (
+              <View
+                style={[
+                  styles.rowSeparator,
+                  { backgroundColor: "rgba(255,255,255,0.06)" },
+                ]}
+              />
+            )}
+            <MeditationRow
+              meditation={meditation}
+              showMoodBadge
+              compact
+              onAddToPlaylist={handleAddToPlaylist}
+              onMore={handleOpenMore}
+              onLocked={handleLockedTap}
+            />
+          </React.Fragment>
+        ))}
       </View>
     </React.Fragment>
   );
@@ -1038,19 +834,20 @@ export default function LibraryScreen() {
     </React.Fragment>
   );
 
-  // Section order is fixed for everyone (see task-175). The Start
-  // Listening hero is rendered separately above this block, so the
-  // full Library order is:
-  //   Start Listening → Emotional Playlists → All Meditations →
-  //   My Playlists.
-  // The mandated "Start Listening → Emotional Playlists → Meditation
-  // list" sequence is preserved intact; My Playlists sits after the
-  // meditation list so it doesn't break that scan path. The earlier
-  // engaged-vs-new conditional reorder was removed.
+  // Section order is fixed for everyone. The Start Listening hero is
+  // rendered separately above this block, so the full Library order
+  // is:
+  //   Start Listening → Emotional Playlists → My Playlists →
+  //   All Meditations.
+  // Playlists (curated + user-built) come first because they're the
+  // primary browsing surface. Individual meditations sit at the
+  // bottom as a flat Spotify-style track list — like songs under
+  // playlists — so they don't repeat the mood grouping above
+  // (task-181 follow-up).
   const orderedSections = [
     emotionalPlaylistsSection,
-    allMeditationsSection,
     myPlaylistsSection,
+    allMeditationsSection,
   ];
 
   return (
@@ -1545,88 +1342,16 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
   },
   list: { gap: 16 },
-  categoryGroupList: {
-    gap: 18,
-  },
-  categoryGroup: {
-    gap: 8,
-  },
-  categoryHeaderRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingRight: 2,
-  },
-  categoryHeaderTitleRow: {
-    flex: 1,
-    minHeight: 36,
-    justifyContent: "center",
-  },
-  categoryHeaderText: {
-    gap: 2,
-  },
-  categoryHeaderTitleLine: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  categoryHeaderTitle: {
-    fontSize: 15,
-    lineHeight: 20,
-    letterSpacing: -0.1,
-  },
-  categoryCountPill: {
-    paddingHorizontal: 7,
-    paddingVertical: 1,
-    borderRadius: 999,
-    borderWidth: 1,
-    minWidth: 22,
-    alignItems: "center",
-  },
-  categoryCountText: {
-    fontSize: 10,
-    letterSpacing: 0.4,
-  },
-  categoryHeaderChevron: {
-    marginLeft: -2,
-  },
-  categoryHeaderSubtitle: {
-    fontSize: 11,
-    lineHeight: 14,
-  },
-  categoryPlayBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  categoryRows: {
-    // Spotify-style continuous list — no gap between rows; a hairline
-    // separator <View> is rendered between each one in the loop above.
+  flatTrackList: {
+    // Spotify-style continuous track list — no gap between rows; a
+    // hairline separator <View> is rendered between each one in the
+    // loop above. Sits directly under the section header.
     gap: 0,
     marginTop: 4,
   },
   rowSeparator: {
     height: StyleSheet.hairlineWidth,
     marginHorizontal: 4,
-  },
-  categoryViewAllBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    alignSelf: "flex-start",
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-    borderWidth: 1,
-    marginTop: 4,
-  },
-  categoryViewAllText: {
-    fontSize: 12,
-    letterSpacing: 0.2,
   },
   emptyPlaylistsCard: {
     borderRadius: 18,
