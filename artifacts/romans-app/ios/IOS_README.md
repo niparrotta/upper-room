@@ -78,8 +78,32 @@ reload.
 
 ### Build profiles in `eas.json`
 
-- `development` — internal-distribution dev client (iOS Simulator build) for
-  iterating on native modules.
-- `preview` — internal-distribution `.ipa` for ad-hoc install on registered
-  devices. **Use this one for installing on your phone without TestFlight.**
-- `production` — store-distribution build for future App Store submission.
+- `development` — internal-distribution dev client (iOS Simulator build / Android
+  `.apk`) for iterating on native modules.
+- `preview` — internal-distribution build for ad-hoc install on a real device:
+  `.ipa` on iOS, `.apk` on Android. **Use this one for installing on your phone
+  without TestFlight or the Play Store.**
+- `production` — store-distribution build for future App Store / Play Store
+  submission (Android emits an `.aab` app bundle).
+
+### Android cloud build
+
+Android works the same way through EAS — no Android Studio, Gradle, or local
+SDK install required. Steps 1–3 above (`cd`, `eas login`, `eas init`) are
+shared between platforms, so if you've already done them for iOS you can skip
+straight to the build command.
+
+Android does **not** need step 4 (`eas device:create`) — that's iOS-only.
+Apple requires per-device UDID registration for ad-hoc installs; Android just
+lets you sideload the `.apk` directly.
+
+From `artifacts/romans-app`, run:
+
+```sh
+pnpm exec eas build --profile preview --platform android
+```
+
+When the build finishes (~15 min), EAS prints a download link / QR code for
+the `.apk`. On your Android phone, open the link, tap the downloaded file, and
+allow "install from unknown sources" if prompted. No Google Play account
+needed.
