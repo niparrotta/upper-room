@@ -1,0 +1,125 @@
+Redesign the “All Meditations” section to feel premium, structured, and not overwhelming, similar to Spotify or Netflix browsing.
+
+IMPORTANT RULES  
+- Do NOT break playback, queue, or playlist logic  
+- Do NOT remove or rename any meditations  
+- Do NOT change free vs paid logic  
+- This is UI + layout only  
+- Keep everything fully functional  
+
+---
+
+GOAL  
+
+Make the meditation list:
+- More compact  
+- Collapsible  
+- Easier to scan  
+- Feel curated instead of long and repetitive  
+
+---
+
+CHANGES TO IMPLEMENT  
+
+1. SECTION GROUPING  
+
+Group meditations into categories (use existing grouping logic if present):
+
+- Peace  
+- Anxiety  
+- Love  
+- Identity  
+- Discipline  
+- Faith  
+
+Each category becomes a collapsible section.
+
+---
+
+2. COLLAPSIBLE SECTIONS  
+
+- Each section shows ONLY first 2–3 meditations  
+- Add a “View All” button at the bottom of each section  
+- Tapping “View All” expands the section inline  
+- Tapping again collapses it  
+
+---
+
+3. REDUCE CARD HEIGHT  
+
+Make meditation rows more compact:
+
+- Reduce vertical padding by ~30–40%  
+- Tighten spacing between title and scripture  
+- Limit description to 1 line max (truncate with ellipsis)  
+
+---
+
+4. CLEAN ACTIONS (IMPORTANT)  
+
+Right now there are too many buttons.
+
+Fix this:
+
+- Keep ONLY ONE primary action visible:  
+  → Play button (right side)
+
+- Move the "+" (add to playlist) into a:
+  → long press action OR  
+  → 3-dot menu (hidden by default)
+
+---
+
+5. VISUAL HIERARCHY  
+
+- Make meditation titles slightly smaller  
+- Scripture reference even smaller + softer color  
+- Icons slightly smaller  
+
+Goal: more items visible on screen at once
+
+---
+
+6. SECTION HEADER IMPROVEMENT  
+
+Each section header should include:
+
+- Title (Peace, Anxiety, etc.)  
+- Small subtitle (e.g. “Find stillness and rest”)  
+- Optional: small Play button for entire section  
+
+---
+
+7. SCROLL EXPERIENCE  
+
+- Reduce spacing between sections  
+- Make scrolling feel faster and lighter  
+- Ensure no large empty gaps  
+
+---
+
+8. DEFAULT STATE  
+
+- All sections start COLLAPSED  
+- Only top 2–3 items visible per section  
+
+---
+
+FINAL RESULT  
+
+The screen should feel:
+- Clean  
+- Curated  
+- Easy to browse  
+- Not overwhelming  
+- Similar to Spotify playlist browsing  
+
+---
+
+FINAL CHECK  
+
+- No functionality broken  
+- Playback works exactly the same  
+- Queue still works  
+- Add to playlist still works (just hidden cleaner)  
+- Free vs paid visibility unchanged
