@@ -18,6 +18,7 @@ import { useAuth } from "@/context/AuthContext";
 import { MEDITATIONS, useMeditation } from "@/context/MeditationContext";
 import { useUpgrade } from "@/context/UpgradeContext";
 import { useColors } from "@/hooks/useColors";
+import { AnalyticsEvents, track } from "@/services/analytics";
 import { apiCloneVoice, hasUsedFreeGeneration } from "@/services/api";
 
 type Stage = "idle" | "uploading" | "cloning" | "generating" | "done" | "error";
@@ -26,8 +27,13 @@ export default function UpgradeGenerateScreen() {
   const colors = useColors();
   const router = useRouter();
   const { token, refresh, user } = useAuth();
-  const { chosenMeditationId, recordingUri, recordingMimeType, reset } =
-    useUpgrade();
+  const {
+    chosenMeditationId,
+    recordingUri,
+    recordingMimeType,
+    originatingContext,
+    reset,
+  } = useUpgrade();
   const { generateCustomAudioForChosen, playAll } = useMeditation();
 
   const meditation = MEDITATIONS.find((m) => m.id === chosenMeditationId);
@@ -35,6 +41,12 @@ export default function UpgradeGenerateScreen() {
   const [stage, setStage] = useState<Stage>("idle");
   const [error, setError] = useState<string | null>(null);
   const startedRef = useRef(false);
+  // Snapshot the originating context at mount so the completion event
+  // fires with the same payload even if a later `reset()` clears the
+  // upgrade context (which would otherwise null out our slice fields
+  // before the user-facing "Done" tap actually happens).
+  const originatingContextRef = useRef(originatingContext);
+  const completedRef = useRef(false);
 
   useEffect(() => {
     if (startedRef.current) return;
@@ -52,6 +64,33 @@ export default function UpgradeGenerateScreen() {
     void run();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Fire `upgrade_completed` exactly once, the moment the generation
+  // pipeline reports success. Done as a stage-watching effect rather
+  // than inline in `run()` so the event is centralized and won't fire
+  // twice if React re-runs the success path under StrictMode-style
+  // re-invocation. The originating context is read from the ref so
+  // it's stable for the lifetime of this screen.
+  //
+  // We deliberately fire at pipeline success (stage === "done"), NOT
+  // at the user's "Play in the library" tap (handleDone). The upgrade
+  // work — voice cloned, first custom meditation generated — is what
+  // actually represents conversion; the CTA tap is post-conversion
+  // navigation. Tying the funnel's terminal step to the CTA would
+  // under-count users who close the success screen via the modal
+  // dismiss / hardware back instead of tapping the labeled button,
+  // even though their upgrade fully completed.
+  useEffect(() => {
+    if (stage !== "done") return;
+    if (completedRef.current) return;
+    completedRef.current = true;
+    const ctx = originatingContextRef.current;
+    track(AnalyticsEvents.UPGRADE_COMPLETED, {
+      meditation_id: ctx?.meditation_id ?? null,
+      mood: ctx?.mood ?? null,
+      source: ctx?.source ?? null,
+    });
+  }, [stage]);
 
   const run = async () => {
     setError(null);

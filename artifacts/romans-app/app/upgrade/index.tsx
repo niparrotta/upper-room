@@ -1,5 +1,5 @@
 import { Feather } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import React from "react";
 import {
   InteractionManager,
@@ -16,15 +16,46 @@ import { useUpgrade } from "@/context/UpgradeContext";
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
 import { isPremiumUser } from "@/services/access";
+import {
+  AnalyticsEvents,
+  track,
+  type UpgradePromptSource,
+} from "@/services/analytics";
 import { hasUsedFreeGeneration } from "@/services/api";
 import { isMeditationVisibleToUser } from "@/services/meditationAccess";
+
+/** Whitelist of `source` values forwarded by UpgradePromptSheet — anything
+ * else (e.g. tampered URL) is treated as no source. Kept narrow so the
+ * `mood` / `source` columns in analytics stay clean. */
+const VALID_PROMPT_SOURCES: readonly UpgradePromptSource[] = [
+  "library",
+  "mood_playlist",
+  "user_playlist",
+];
+
+function pickStringParam(
+  raw: string | string[] | undefined,
+): string | null {
+  if (typeof raw === "string" && raw.length > 0) return raw;
+  return null;
+}
 
 export default function UpgradePickMeditationScreen() {
   const colors = useColors();
   const router = useRouter();
-  const { setChosenMeditationId } = useUpgrade();
+  const { setChosenMeditationId, setOriginatingContext } = useUpgrade();
   const { user } = useAuth();
   const { playMeditation } = useMeditation();
+  // Forwarded by UpgradePromptSheet so `upgrade_started` /
+  // `upgrade_completed` carry the same originating context the
+  // prompt-shown event used. Absent for non-prompt entries (Library
+  // upsell card, Profile upgrade button) — those still fire
+  // `upgrade_started` but with all-null fields.
+  const promptParams = useLocalSearchParams<{
+    prompt_meditation_id?: string;
+    prompt_mood?: string;
+    prompt_source?: string;
+  }>();
 
   const isLocked = hasUsedFreeGeneration(user);
   const lockedMeditation = user?.chosenMeditationId
@@ -46,6 +77,42 @@ export default function UpgradePickMeditationScreen() {
     () => MEDITATIONS.filter((m) => isMeditationVisibleToUser(m, user)),
     [user],
   );
+
+  // Fire `upgrade_started` once per entry into the eligible-to-upgrade
+  // view (i.e. the meditation picker — not the "you have Premium" or
+  // "your free meditation is ready" dead-end branches). Also persist
+  // the originating prompt context into UpgradeContext so the
+  // generate screen can attach it to `upgrade_completed` later. The
+  // ref guards against double-fire when the screen re-renders or
+  // re-mounts after a back navigation from a deeper upgrade screen.
+  const startedRef = React.useRef(false);
+  React.useEffect(() => {
+    if (startedRef.current) return;
+    if (isPremium) return;
+    if (isLocked && lockedMeditation) return;
+    startedRef.current = true;
+
+    const sourceRaw = pickStringParam(promptParams.prompt_source);
+    const source =
+      sourceRaw && (VALID_PROMPT_SOURCES as readonly string[]).includes(sourceRaw)
+        ? (sourceRaw as UpgradePromptSource)
+        : null;
+    const originating = {
+      meditation_id: pickStringParam(promptParams.prompt_meditation_id),
+      mood: pickStringParam(promptParams.prompt_mood),
+      source,
+    };
+    setOriginatingContext(originating);
+    track(AnalyticsEvents.UPGRADE_STARTED, originating);
+  }, [
+    isPremium,
+    isLocked,
+    lockedMeditation,
+    promptParams.prompt_meditation_id,
+    promptParams.prompt_mood,
+    promptParams.prompt_source,
+    setOriginatingContext,
+  ]);
 
   const choose = (id: string) => {
     if (isLocked) return;

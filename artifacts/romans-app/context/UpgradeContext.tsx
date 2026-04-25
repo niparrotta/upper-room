@@ -14,6 +14,24 @@ import React, {
   useState,
 } from "react";
 
+import type { UpgradePromptSource } from "@/services/analytics";
+
+/**
+ * Identifying context about what triggered the upgrade flow. Populated
+ * from the upgrade-prompt sheet's router params on the index screen
+ * and forwarded with `upgrade_started` / `upgrade_completed` analytics
+ * events so the prompt → started → completed funnel can be sliced by
+ * the same `meditation_id` / `mood` / `source` dimensions as the
+ * prompt-shown event. All fields are nullable because the flow can
+ * also be entered from non-prompt surfaces (Library upsell card,
+ * Profile upgrade button) where there is no originating prompt.
+ */
+export interface UpgradeOriginatingContext {
+  meditation_id: string | null;
+  mood: string | null;
+  source: UpgradePromptSource | null;
+}
+
 interface UpgradeState {
   chosenMeditationId: string | null;
   recordingUri: string | null;
@@ -23,11 +41,20 @@ interface UpgradeState {
    * Filled in by the recording screen when the recording is finalised.
    */
   recordingMimeType: string | null;
+  /**
+   * What triggered the user to enter the upgrade flow. Set once on the
+   * upgrade index screen from forwarded router params and read by the
+   * generate screen when firing `upgrade_completed`. Null when the
+   * flow was entered without an originating prompt (or before the
+   * index screen has had a chance to populate it).
+   */
+  originatingContext: UpgradeOriginatingContext | null;
 }
 
 interface UpgradeContextValue extends UpgradeState {
   setChosenMeditationId: (id: string | null) => void;
   setRecordingUri: (uri: string | null, mimeType?: string | null) => void;
+  setOriginatingContext: (ctx: UpgradeOriginatingContext | null) => void;
   reset: () => void;
 }
 
@@ -38,6 +65,7 @@ export function UpgradeProvider({ children }: { children: React.ReactNode }) {
     chosenMeditationId: null,
     recordingUri: null,
     recordingMimeType: null,
+    originatingContext: null,
   });
 
   const setChosenMeditationId = useCallback((id: string | null) => {
@@ -57,11 +85,19 @@ export function UpgradeProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
+  const setOriginatingContext = useCallback(
+    (ctx: UpgradeOriginatingContext | null) => {
+      setState((prev) => ({ ...prev, originatingContext: ctx }));
+    },
+    [],
+  );
+
   const reset = useCallback(() => {
     setState({
       chosenMeditationId: null,
       recordingUri: null,
       recordingMimeType: null,
+      originatingContext: null,
     });
   }, []);
 
@@ -70,9 +106,10 @@ export function UpgradeProvider({ children }: { children: React.ReactNode }) {
       ...state,
       setChosenMeditationId,
       setRecordingUri,
+      setOriginatingContext,
       reset,
     }),
-    [state, setChosenMeditationId, setRecordingUri, reset],
+    [state, setChosenMeditationId, setRecordingUri, setOriginatingContext, reset],
   );
 
   return (

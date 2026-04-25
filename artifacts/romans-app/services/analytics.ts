@@ -85,4 +85,21 @@ export const AnalyticsEvents = {
   UPGRADE_PROMPT_UPGRADE_TAPPED: "upgrade_prompt_upgrade_tapped",
   /** User dismissed the prompt without upgrading. */
   UPGRADE_PROMPT_DISMISSED: "upgrade_prompt_dismissed",
+  /**
+   * User landed in the upgrade flow's meditation picker — i.e. is
+   * actually eligible to upgrade (not already locked / not already
+   * Premium). Fired once per entry into the flow. When the entry came
+   * from an upgrade prompt, the originating `meditation_id`, `mood`,
+   * and `source` are forwarded so funnels can be sliced the same way
+   * as the prompt-shown event.
+   */
+  UPGRADE_STARTED: "upgrade_started",
+  /**
+   * Voice clone + first custom meditation generation finished
+   * successfully — i.e. the upgrade flow reached its terminal success
+   * state. Carries the same originating `meditation_id` / `mood` /
+   * `source` as `upgrade_started` so end-to-end conversion can be
+   * attributed back to the prompt that triggered the flow.
+   */
+  UPGRADE_COMPLETED: "upgrade_completed",
 } as const;

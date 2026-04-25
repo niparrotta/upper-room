@@ -84,7 +84,18 @@ export function UpgradePromptSheet({
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     track(AnalyticsEvents.UPGRADE_PROMPT_UPGRADE_TAPPED, eventProps);
     onClose();
-    router.push("/upgrade");
+    // Forward the originating prompt context to the upgrade flow so it
+    // can fire `upgrade_started` / `upgrade_completed` with the same
+    // `meditation_id` / `mood` / `source` slice the prompt-shown event
+    // used. Router params are always strings, so we omit any field
+    // that's null/undefined and let the receiver default it back to
+    // null — that keeps the URL clean and avoids the literal string
+    // "null" leaking into analytics.
+    const params: Record<string, string> = {};
+    if (meditationId) params.prompt_meditation_id = meditationId;
+    if (meditationCategory) params.prompt_mood = meditationCategory;
+    if (source) params.prompt_source = source;
+    router.push({ pathname: "/upgrade", params });
   };
 
   const handleClose = () => {
