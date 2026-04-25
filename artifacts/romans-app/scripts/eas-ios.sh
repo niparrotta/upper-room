@@ -7,7 +7,7 @@ if [[ -z "${ASC_API_KEY_PATH:-}" ]]; then
   exit 1
 fi
 
-KEY_ID="HPUZJLFC82"
+KEY_ID="Y4D2MNZBDG"
 TMP_KEY_FILE="/tmp/AuthKey_${KEY_ID}.p8"
 
 python3 - <<'PY' > "$TMP_KEY_FILE"
