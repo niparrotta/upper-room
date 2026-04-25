@@ -1,0 +1,471 @@
+-------------------------------------
+Translated Report (Full Report Below)
+-------------------------------------
+
+Incident Identifier: E7D74224-4FC3-475A-A51B-59CDF146D742
+Beta Identifier:     BD8C99E0-740F-4B68-B260-F71D2B225DEB
+Hardware Model:      iPhone18,2
+Process:             Romans122 [31675]
+Path:                /private/var/containers/Bundle/Application/1CFB1F22-DA2F-4B79-9378-8626AB78B942/Romans122.app/Romans122
+Identifier:          com.niparrotta.romans122
+Version:             1.0.0 (9)
+AppStoreTools:       17E187
+AppVariant:          1:iPhone18,2:26
+Beta:                YES
+Code Type:           ARM-64 (Native)
+Role:                Foreground
+Parent Process:      launchd [1]
+Coalition:           com.niparrotta.romans122 [8125]
+
+Date/Time:           2026-04-25 14:17:23.2289 -0500
+Launch Time:         2026-04-25 14:17:22.8976 -0500
+OS Version:          iPhone OS 26.3.1 (23D771330a)
+Release Type:        User
+Baseband Version:    1.40.03
+Report Version:      104
+
+Exception Type:  EXC_BAD_ACCESS (SIGSEGV)
+Exception Subtype: KERN_INVALID_ADDRESS at 0xfffb8000000085ee
+Exception Codes: 0x0000000000000001, 0xfffb8000000085ee
+VM Region Info: 0xffff8000000085ee is not in any region.  
+      REGION TYPE                 START - END      [ VSIZE] PRT/MAX SHRMOD  REGION DETAIL
+      UNUSED SPACE AT START
+--->  
+      UNUSED SPACE AT END
+Termination Reason: SIGNAL 11 Segmentation fault: 11
+Terminating Process: exc handler [31675]
+
+Triggered by Thread:  13
+
+Thread 0 name:   Dispatch queue: com.apple.main-thread
+Thread 0:
+0   libsystem_kernel.dylib        	       0x23f7a6cd4 mach_msg2_trap + 8
+1   libsystem_kernel.dylib        	       0x23f7aa2f8 mach_msg2_internal + 76
+2   libsystem_kernel.dylib        	       0x23f7aa214 mach_msg_overwrite + 428
+3   libsystem_kernel.dylib        	       0x23f7aa05c mach_msg + 24
+4   CoreFoundation                	       0x191c55868 __CFRunLoopServiceMachPort + 160
+5   CoreFoundation                	       0x191c2c848 __CFRunLoopRun + 1188
+6   CoreFoundation                	       0x191c2ba6c _CFRunLoopRunSpecificWithOptions + 532
+7   GraphicsServices              	       0x2365c9498 GSEventRunModal + 120
+8   UIKitCore                     	       0x1976dbdf8 -[UIApplication _run] + 792
+9   UIKitCore                     	       0x197684e54 UIApplicationMain + 336
+10  Romans122                     	       0x102585620 0x102580000 + 22048
+11  dyld                          	       0x18ec06e28 start + 7116
+
+Thread 1 name:   Dispatch queue: com.meta.react.turbomodulemanager.queue
+Thread 1:
+0   libsystem_platform.dylib      	       0x2ad0e4010 _platform_strcmp$VARIANT$Base + 0
+1   libsystem_c.dylib             	       0x19d55ab04 backtrace_symbols + 172
+2   Foundation                    	       0x18fc0c710 -[_NSCallStackArray objectAtIndex:] + 120
+3   React                         	       0x10445d590 facebook::react::TurboModuleConvertUtils::convertNSArrayToJSIArray(facebook::jsi::Runtime&, NSArray*) + 112
+4   React                         	       0x10445eb30 facebook::react::TurboModuleConvertUtils::convertNSExceptionToJSError(facebook::jsi::Runtime&, NSException*, std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>> const&, std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>> const&) + 252
+5   React                         	       0x10445f5a4 invocation function for block in facebook::react::ObjCTurboModule::performVoidMethodInvocation(facebook::jsi::Runtime&, char const*, NSInvocation*, NSMutableArray*) + 328
+6   React                         	       0x1044644a8 std::__1::__function::__func<facebook::react::ObjCTurboModule::performVoidMethodInvocation(facebook::jsi::Runtime&, char const*, NSInvocation*, NSMutableArray*)::$_1, std::__1::allocator<facebook::react::ObjCTurboModule::performVoidMethodInvocation(facebook::jsi::Runtime&, char const*, NSInvocation*, NSMutableArray*)::$_1>, void ()>::operator()() + 88
+7   libdispatch.dylib             	       0x1ca938adc _dispatch_call_block_and_release + 32
+8   libdispatch.dylib             	       0x1ca9527fc _dispatch_client_callout + 16
+9   libdispatch.dylib             	       0x1ca941468 _dispatch_lane_serial_drain + 740
+10  libdispatch.dylib             	       0x1ca941f44 _dispatch_lane_invoke + 388
+11  libdispatch.dylib             	       0x1ca94c3ec _dispatch_root_queue_drain_deferred_wlh + 292
+12  libdispatch.dylib             	       0x1ca94bce4 _dispatch_workloop_worker_thread + 692
+13  libsystem_pthread.dylib       	       0x1ee7853b8 _pthread_wqthread + 292
+14  libsystem_pthread.dylib       	       0x1ee7848c0 start_wqthread + 8
+
+Thread 2:
+
+Thread 3:
+
+Thread 4:
+
+Thread 5:
+
+Thread 6 name:  com.apple.uikit.eventfetch-thread
+Thread 6:
+0   libsystem_kernel.dylib        	       0x23f7a6cd4 mach_msg2_trap + 8
+1   libsystem_kernel.dylib        	       0x23f7aa2f8 mach_msg2_internal + 76
+2   libsystem_kernel.dylib        	       0x23f7aa214 mach_msg_overwrite + 428
+3   libsystem_kernel.dylib        	       0x23f7aa05c mach_msg + 24
+4   CoreFoundation                	       0x191c55868 __CFRunLoopServiceMachPort + 160
+5   CoreFoundation                	       0x191c2c848 __CFRunLoopRun + 1188
+6   CoreFoundation                	       0x191c2ba6c _CFRunLoopRunSpecificWithOptions + 532
+7   Foundation                    	       0x18fbebf54 -[NSRunLoop(NSRunLoop) runMode:beforeDate:] + 212
+8   Foundation                    	       0x18fbec12c -[NSRunLoop(NSRunLoop) runUntilDate:] + 64
+9   UIKitCore                     	       0x1976b1094 -[UIEventFetcher threadMain] + 408
+10  Foundation                    	       0x18f2ab21c __NSThread__start__ + 732
+11  libsystem_pthread.dylib       	       0x1ee78844c _pthread_start + 136
+12  libsystem_pthread.dylib       	       0x1ee7848cc thread_start + 8
+
+Thread 7:
+
+Thread 8:
+
+Thread 9:
+
+Thread 10:
+
+Thread 11:
+
+Thread 12:
+
+Thread 13 name:  com.facebook.react.runtime.JavaScript
+Thread 13 Crashed:
+0   hermes                        	       0x104c91828 hermes::vm::GCScope::_newChunkAndPHV(hermes::vm::HermesValue) + 120
+1   hermes                        	       0x104c949e4 hermes::vm::IdentifierTable::getSymbolHandleFromPrimitive(hermes::vm::Runtime&, hermes::vm::PseudoHandle<hermes::vm::StringPrimitive>) + 276
+2   hermes                        	       0x104ca70f8 hermes::vm::JSObject::getComputedPrimitiveDescriptor(hermes::vm::Handle<hermes::vm::JSObject>, hermes::vm::Runtime&, hermes::vm::Handle<hermes::vm::HermesValue>, hermes::vm::MutableHandle<hermes::vm::JSObject>&, hermes::vm::MutableHandle<hermes::vm::SymbolID>&, hermes::vm::ComputedPropertyDescriptor&) + 148
+3   hermes                        	       0x104ca92f8 hermes::vm::JSObject::putComputedWithReceiver_RJS(hermes::vm::Handle<hermes::vm::JSObject>, hermes::vm::Runtime&, hermes::vm::Handle<hermes::vm::HermesValue>, hermes::vm::Handle<hermes::vm::HermesValue>, hermes::vm::Handle<hermes::vm::HermesValue>, hermes::vm::PropOpFlags) + 348
+4   hermes                        	       0x104c99960 hermes::vm::CallResult<hermes::vm::HermesValue, (hermes::vm::detail::CallResultSpecialize)2> hermes::vm::Interpreter::interpretFunction<false, false>(hermes::vm::Runtime&, hermes::vm::InterpreterState&) + 8208
+5   hermes                        	       0x104c97928 hermes::vm::Runtime::interpretFunctionImpl(hermes::vm::CodeBlock*) + 52
+6   hermes                        	       0x104c8a288 hermes::vm::JSFunction::_callImpl(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&) + 40
+7   hermes                        	       0x104c88e40 hermes::vm::Callable::executeCall4(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&, hermes::vm::Handle<hermes::vm::HermesValue>, hermes::vm::HermesValue, hermes::vm::HermesValue, hermes::vm::HermesValue, hermes::vm::HermesValue, bool) + 192
+8   hermes                        	       0x104ce753c hermes::vm::reduceHelper(hermes::vm::Runtime&, hermes::vm::NativeArgs, bool) + 1052
+9   hermes                        	       0x104ce4d68 hermes::vm::arrayPrototypeReduce(void*, hermes::vm::Runtime&, hermes::vm::NativeArgs) + 36
+10  hermes                        	       0x104c8a1a0 hermes::vm::NativeFunction::_nativeCall(hermes::vm::NativeFunction*, hermes::vm::Runtime&) + 140
+11  hermes                        	       0x104c96928 hermes::vm::Interpreter::handleCallSlowPath(hermes::vm::Runtime&, hermes::vm::PinnedHermesValue*) + 60
+12  hermes                        	       0x104c98118 hermes::vm::CallResult<hermes::vm::HermesValue, (hermes::vm::detail::CallResultSpecialize)2> hermes::vm::Interpreter::interpretFunction<false, false>(hermes::vm::Runtime&, hermes::vm::InterpreterState&) + 1992
+13  hermes                        	       0x104c97928 hermes::vm::Runtime::interpretFunctionImpl(hermes::vm::CodeBlock*) + 52
+14  hermes                        	       0x104c8a288 hermes::vm::JSFunction::_callImpl(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&) + 40
+15  hermes                        	       0x104c6f804 facebook::hermes::(anonymous namespace)::HermesRuntimeImpl::call(facebook::jsi::Function const&, facebook::jsi::Value const&, facebook::jsi::Value const*, unsigned long) + 300
+16  React                         	       0x1043bc8ec facebook::react::Task::execute(facebook::jsi::Runtime&, bool) + 172
+17  React                         	       0x1043b98ac facebook::react::RuntimeScheduler_Modern::executeTask(facebook::jsi::Runtime&, facebook::react::Task&, bool) const + 116
+18  React                         	       0x1043b9f94 facebook::react::RuntimeScheduler_Modern::runEventLoopTick(facebook::jsi::Runtime&, facebook::react::Task&) + 160
+19  React                         	       0x1043b9d14 facebook::react::RuntimeScheduler_Modern::runEventLoop(facebook::jsi::Runtime&) + 96
+20  React                         	       0x1043df094 _ZNSt3__110__function6__funcIZZN8facebook5react13ReactInstanceC1ENS_10unique_ptrINS3_9JSRuntimeENS_14default_deleteIS6_EEEENS_10shared_ptrINS3_18MessageQueueThreadEEENSA_INS3_12TimerManagerEEENS_8functionIFvRNS2_3jsi7RuntimeERKNS3_14JsErrorHandler14ProcessedErrorEEEEPNS3_18jsinspector_modern10HostTargetEENK3$_0clINSF_IFvSI_EEEEEDaT_EUlvE_NS_9allocatorISY_EEFvvEEclEv + 116
+21  React                         	       0x1041f95d8 facebook::react::tryAndReturnError(std::__1::function<void ()> const&) + 32
+22  React                         	       0x1041f4560 facebook::react::RCTMessageThread::tryFunc(std::__1::function<void ()> const&) + 24
+23  React                         	       0x1041f4364 invocation function for block in facebook::react::RCTMessageThread::runAsync(std::__1::function<void ()>) + 44
+24  CoreFoundation                	       0x191c2b320 __CFRUNLOOP_IS_CALLING_OUT_TO_A_BLOCK__ + 28
+25  CoreFoundation                	       0x191c2afec __CFRunLoopDoBlocks + 396
+26  CoreFoundation                	       0x191c2ccd8 __CFRunLoopRun + 2356
+27  CoreFoundation                	       0x191c2ba6c _CFRunLoopRunSpecificWithOptions + 532
+28  React                         	       0x1043f4f14 +[RCTJSThreadManager runRunLoop] + 252
+29  Foundation                    	       0x18f2ab21c __NSThread__start__ + 732
+30  libsystem_pthread.dylib       	       0x1ee78844c _pthread_start + 136
+31  libsystem_pthread.dylib       	       0x1ee7848cc thread_start + 8
+
+Thread 14 name:  hades
+Thread 14:
+0   libsystem_kernel.dylib        	       0x23f7ac5d4 __psynch_cvwait + 8
+1   libsystem_pthread.dylib       	       0x1ee786b58 _pthread_cond_wait + 984
+2   libc++.1.dylib                	       0x1a0f93704 std::__1::condition_variable::wait(std::__1::unique_lock<std::__1::mutex>&) + 32
+3   hermes                        	       0x104d339c4 hermes::vm::HadesGC::Executor::worker() + 116
+4   hermes                        	       0x104d3392c void* std::__1::__thread_proxy[abi:nn180100]<std::__1::tuple<std::__1::unique_ptr<std::__1::__thread_struct, std::__1::default_delete<std::__1::__thread_struct>>, hermes::vm::HadesGC::Executor::Executor()::'lambda'()>>(void*) + 44
+5   libsystem_pthread.dylib       	       0x1ee78844c _pthread_start + 136
+6   libsystem_pthread.dylib       	       0x1ee7848cc thread_start + 8
+
+Thread 15 name:  AudioSession - RootQueue
+Thread 15:
+0   libsystem_kernel.dylib        	       0x23f7a6c68 semaphore_timedwait_trap + 8
+1   libdispatch.dylib             	       0x1ca96d6cc _dispatch_sema4_timedwait + 64
+2   libdispatch.dylib             	       0x1ca93ae88 _dispatch_semaphore_wait_slow + 76
+3   libdispatch.dylib             	       0x1ca94ad40 _dispatch_worker_thread + 324
+4   libsystem_pthread.dylib       	       0x1ee78844c _pthread_start + 136
+5   libsystem_pthread.dylib       	       0x1ee7848cc thread_start + 8
+
+Thread 16 name:  hades
+Thread 16:
+0   libsystem_kernel.dylib        	       0x23f7ac5d4 __psynch_cvwait + 8
+1   libsystem_pthread.dylib       	       0x1ee786b58 _pthread_cond_wait + 984
+2   libc++.1.dylib                	       0x1a0f93704 std::__1::condition_variable::wait(std::__1::unique_lock<std::__1::mutex>&) + 32
+3   hermes                        	       0x104d339c4 hermes::vm::HadesGC::Executor::worker() + 116
+4   hermes                        	       0x104d3392c void* std::__1::__thread_proxy[abi:nn180100]<std::__1::tuple<std::__1::unique_ptr<std::__1::__thread_struct, std::__1::default_delete<std::__1::__thread_struct>>, hermes::vm::HadesGC::Executor::Executor()::'lambda'()>>(void*) + 44
+5   libsystem_pthread.dylib       	       0x1ee78844c _pthread_start + 136
+6   libsystem_pthread.dylib       	       0x1ee7848cc thread_start + 8
+
+
+Thread 13 crashed with ARM Thread State (64-bit):
+    x0: 0xfffb8000000085ee   x1: 0xfffb800000000947   x2: 0xffffffffffffffff   x3: 0x0000000000000000
+    x4: 0x7473696c79616c70   x5: 0x7473696c79616c70   x6: 0x000000016df94d70   x7: 0x000000016df94fe0
+    x8: 0xfffb80000000866e   x9: 0xfffb8000000085ee  x10: 0x0000000109ea4000  x11: 0xffffffffffffffff
+   x12: 0x0000000000000000  x13: 0x000000000000000e  x14: 0x0000000000000028  x15: 0x000000010cda9b08
+   x16: 0x00000002ad0e3ed0  x17: 0x0000000000000500  x18: 0x0000000000000000  x19: 0x000000016df94e38
+   x20: 0xfffb800000000947  x21: 0x000000016df94ec8  x22: 0x0000000103d70bb0  x23: 0x0000000109ef4000
+   x24: 0x000000001fffffff  x25: 0x000000016df951a0  x26: 0x0000000000000000  x27: 0x0000000000000000
+   x28: 0x000000016df95188   fp: 0x000000016df94e70   lr: 0x0000000104c949e4
+    sp: 0x000000016df94e40   pc: 0x0000000104c91828 cpsr: 0x20000000
+   far: 0xfffb8000000085ee  esr: 0x92000044 (Data Abort) byte write Translation fault
+
+Binary Images:
+       0x102580000 -        0x102fd7fff Romans122 arm64  <ec52691c86553aee8698025a80cecb75> /var/containers/Bundle/Application/1CFB1F22-DA2F-4B79-9378-8626AB78B942/Romans122.app/Romans122
+       0x104154000 -        0x10458ffff React arm64  <76fbcee9351730b39dc662c4e914e908> /private/var/containers/Bundle/Application/1CFB1F22-DA2F-4B79-9378-8626AB78B942/Romans122.app/Frameworks/React.framework/React
+       0x103788000 -        0x10380ffff ReactNativeDependencies arm64  <b35f1182b82e33728a74a4fe502c0906> /private/var/containers/Bundle/Application/1CFB1F22-DA2F-4B79-9378-8626AB78B942/Romans122.app/Frameworks/ReactNativeDependencies.framework/ReactNativeDependencies
+       0x104c64000 -        0x104e67fff hermes arm64  <80d5528f2c783b90b90f747e89a9f880> /private/var/containers/Bundle/Application/1CFB1F22-DA2F-4B79-9378-8626AB78B942/Romans122.app/Frameworks/hermes.framework/hermes
+       0x1034d0000 -        0x1034dbfff libobjc-trampolines.dylib arm64e  <1954b963897d321f88be880ecef5b408> /private/preboot/Cryptexes/OS/usr/lib/libobjc-trampolines.dylib
+       0x23f7a6000 -        0x23f7e0d2b libsystem_kernel.dylib arm64e  <8d8301292cbe32a9b61ece493eecb399> /usr/lib/system/libsystem_kernel.dylib
+       0x191c0f000 -        0x19219573f CoreFoundation arm64e  <2f32d38446373018843e4fc875b865c4> /System/Library/Frameworks/CoreFoundation.framework/CoreFoundation
+       0x2365c8000 -        0x2365d07ff GraphicsServices arm64e  <12a401ff966436029f17f3047446e62b> /System/Library/PrivateFrameworks/GraphicsServices.framework/GraphicsServices
+       0x19763e000 -        0x199a9d9bf UIKitCore arm64e  <c768f963a0cc3f5ca1d32e06d53a2381> /System/Library/PrivateFrameworks/UIKitCore.framework/UIKitCore
+       0x18ec02000 -        0x18eca134b dyld arm64e  <8acdb5808ab738c0a586e667adb1c11c> /usr/lib/dyld
+               0x0 - 0xffffffffffffffff ??? unknown-arch  <00000000000000000000000000000000> ???
+       0x2ad0e3000 -        0x2ad0eaf3b libsystem_platform.dylib arm64e  <440513f7c74e35a6a34ad06a9df88547> /usr/lib/system/libsystem_platform.dylib
+       0x19d539000 -        0x19d5b95af libsystem_c.dylib arm64e  <61a33aa9d6683b35a859b6925c4047b9> /usr/lib/system/libsystem_c.dylib
+       0x18f249000 -        0x19008fc9f Foundation arm64e  <42c593bb89fb3ec48220c746811e7a43> /System/Library/Frameworks/Foundation.framework/Foundation
+       0x1ca937000 -        0x1ca97d21f libdispatch.dylib arm64e  <904d48a3d99e3962bfa9c3dfb66bba83> /usr/lib/system/libdispatch.dylib
+       0x1ee784000 -        0x1ee79045f libsystem_pthread.dylib arm64e  <4f94107b94d23e888542f5403c581b50> /usr/lib/system/libsystem_pthread.dylib
+       0x1a0f71000 -        0x1a1003e23 libc++.1.dylib arm64e  <1ba945bc7f65386a8a4cf74caab2a260> /usr/lib/libc++.1.dylib
+       0x1c0a30000 -        0x1c0cda3ff MediaExperience arm64e  <08b6dd46697139b3b096ea519fcc83e4> /System/Library/PrivateFrameworks/MediaExperience.framework/MediaExperience
+
+EOF
+
+-----------
+Full Report
+-----------
+
+{"roots_installed":0,"app_cohort":"2|date=1777143600000&sf=143441&tid=c9b34bddd118746e90f50d19d205580f3ce42ce43cb823841ed4a998968371f6&ttype=i","app_name":"Romans122","app_version":"1.0.0","timestamp":"2026-04-25 14:17:23.00 -0500","slice_uuid":"ec52691c-8655-3aee-8698-025a80cecb75","adam_id":"6763769654","build_version":"9","platform":2,"bundleID":"com.niparrotta.romans122","share_with_app_devs":0,"is_first_party":0,"bug_type":"309","os_version":"iPhone OS 26.3.1 (23D771330a)","incident_id":"E7D74224-4FC3-475A-A51B-59CDF146D742","name":"Romans122","is_beta":1}
+{
+  "uptime" : 1100000,
+  "procRole" : "Foreground",
+  "version" : 2,
+  "userID" : 501,
+  "deployVersion" : 210,
+  "modelCode" : "iPhone18,2",
+  "coalitionID" : 8125,
+  "osVersion" : {
+    "isEmbedded" : true,
+    "train" : "iPhone OS 26.3.1",
+    "releaseType" : "User",
+    "build" : "23D771330a"
+  },
+  "captureTime" : "2026-04-25 14:17:23.2289 -0500",
+  "codeSigningMonitor" : 2,
+  "incident" : "E7D74224-4FC3-475A-A51B-59CDF146D742",
+  "pid" : 31675,
+  "translated" : false,
+  "cpuType" : "ARM-64",
+  "procLaunch" : "2026-04-25 14:17:22.8976 -0500",
+  "procStartAbsTime" : 27002379839306,
+  "procExitAbsTime" : 27002387630788,
+  "procName" : "Romans122",
+  "procPath" : "\/private\/var\/containers\/Bundle\/Application\/1CFB1F22-DA2F-4B79-9378-8626AB78B942\/Romans122.app\/Romans122",
+  "bundleInfo" : {"CFBundleShortVersionString":"1.0.0","CFBundleVersion":"9","CFBundleIdentifier":"com.niparrotta.romans122","DTAppStoreToolsBuild":"17E187"},
+  "storeInfo" : {"itemID":"6763769654","storeCohortMetadata":"2|date=1777143600000&sf=143441&tid=c9b34bddd118746e90f50d19d205580f3ce42ce43cb823841ed4a998968371f6&ttype=i","entitledBeta":true,"deviceIdentifierForVendor":"BD8C99E0-740F-4B68-B260-F71D2B225DEB","distributorID":"com.apple.TestFlight","softwareVersionExternalIdentifier":"209235214","applicationVariant":"1:iPhone18,2:26","thirdParty":true},
+  "parentProc" : "launchd",
+  "parentPid" : 1,
+  "coalitionName" : "com.niparrotta.romans122",
+  "isBeta" : 1,
+  "appleIntelligenceStatus" : {"reasons":["selectedLanguageDoesNotMatchSelectedSiriLanguageInfo(system: en, siri: en-GB)","selectedLanguageDoesNotMatchSelectedSiriLanguage"],"state":"unavailable"},
+  "developerMode" : 1,
+  "bootProgressRegister" : "0x2000000c",
+  "wasUnlockedSinceBoot" : 1,
+  "isLocked" : 0,
+  "codeSigningID" : "com.niparrotta.romans122",
+  "codeSigningTeamID" : "MB68UV67FW",
+  "codeSigningFlags" : 570434305,
+  "codeSigningValidationCategory" : 2,
+  "codeSigningTrustLevel" : 4,
+  "codeSigningAuxiliaryInfo" : 9007199254740992,
+  "instructionByteStream" : {"beforePC":"aEpA+WmaQLkIDQmLCCEA0QMAABSpAkD5KE0oiwABQPkIAAKR6QMAqg==","atPC":"NIUA+GkiDKn9e0Op9E9CqfZXQan\/AwGRwANf1vRPvqn9ewGp\/UMAkQ=="},
+  "bootSessionUUID" : "6D2675B4-06A6-4CDD-A1AE-CB352F3BD3FE",
+  "basebandVersion" : "1.40.03",
+  "vmRegionInfo" : "0xffff8000000085ee is not in any region.  \n      REGION TYPE                 START - END      [ VSIZE] PRT\/MAX SHRMOD  REGION DETAIL\n      UNUSED SPACE AT START\n--->  \n      UNUSED SPACE AT END",
+  "exception" : {"codes":"0x0000000000000001, 0xfffb8000000085ee","rawCodes":[1,-1266637395163666],"type":"EXC_BAD_ACCESS","signal":"SIGSEGV","subtype":"KERN_INVALID_ADDRESS at 0xfffb8000000085ee"},
+  "termination" : {"flags":0,"code":11,"namespace":"SIGNAL","indicator":"Segmentation fault: 11","byProc":"exc handler","byPid":31675},
+  "vmregioninfo" : "0xffff8000000085ee is not in any region.  \n      REGION TYPE                 START - END      [ VSIZE] PRT\/MAX SHRMOD  REGION DETAIL\n      UNUSED SPACE AT START\n--->  \n      UNUSED SPACE AT END",
+  "faultingThread" : 13,
+  "threads" : [{"id":12575312,"threadState":{"x":[{"value":268451845},{"value":21592279046},{"value":8589934592,"symbolLocation":120,"symbol":"_OBJC_$_INSTANCE_VARIABLES_BWEspressoInferenceBoundingBoxPropagator"},{"value":41794326757376},{"value":0},{"value":41794326757376},{"value":2},{"value":4294967295},{"value":0},{"value":0},{"value":2},{"value":0},{"value":0},{"value":9731},{"value":0},{"value":0},{"value":18446744073709551569},{"value":2},{"value":0},{"value":4294967295},{"value":2},{"value":41794326757376},{"value":0},{"value":41794326757376},{"value":6132589448},{"value":8589934592,"symbolLocation":120,"symbol":"_OBJC_$_INSTANCE_VARIABLES_BWEspressoInferenceBoundingBoxPropagator"},{"value":21592279046},{"value":18446744073709550527},{"value":10978934784,"symbolLocation":0,"symbol":"_libkernel_string_functions"}],"flavor":"ARM_THREAD_STATE64","lr":{"value":9654936312},"cpsr":{"value":0},"fp":{"value":6132589296},"sp":{"value":6132589216},"esr":{"value":1442840704,"description":"(Syscall)"},"pc":{"value":9654922452},"far":{"value":0}},"queue":"com.apple.main-thread","frames":[{"imageOffset":3284,"symbol":"mach_msg2_trap","symbolLocation":8,"imageIndex":5},{"imageOffset":17144,"symbol":"mach_msg2_internal","symbolLocation":76,"imageIndex":5},{"imageOffset":16916,"symbol":"mach_msg_overwrite","symbolLocation":428,"imageIndex":5},{"imageOffset":16476,"symbol":"mach_msg","symbolLocation":24,"imageIndex":5},{"imageOffset":288872,"symbol":"__CFRunLoopServiceMachPort","symbolLocation":160,"imageIndex":6},{"imageOffset":120904,"symbol":"__CFRunLoopRun","symbolLocation":1188,"imageIndex":6},{"imageOffset":117356,"symbol":"_CFRunLoopRunSpecificWithOptions","symbolLocation":532,"imageIndex":6},{"imageOffset":5272,"symbol":"GSEventRunModal","symbolLocation":120,"imageIndex":7},{"imageOffset":646648,"symbol":"-[UIApplication _run]","symbolLocation":792,"imageIndex":8},{"imageOffset":290388,"symbol":"UIApplicationMain","symbolLocation":336,"imageIndex":8},{"imageOffset":22048,"imageIndex":0},{"imageOffset":20008,"symbol":"start","symbolLocation":7116,"imageIndex":9}]},{"id":12575332,"threadState":{"x":[{"value":8961956242},{"value":6934974820},{"value":1},{"value":0},{"value":60},{"value":60},{"value":6741117120,"symbolLocation":0,"symbol":"__exceptionPreprocess"},{"value":0},{"value":0},{"value":60},{"value":246333440},{"value":6133146512},{"value":6495787232},{"value":1},{"value":6495053776},{"value":6494783024},{"value":11493326864,"symbolLocation":0,"symbol":"_platform_strcmp$VARIANT$Base"},{"value":8555951448},{"value":0},{"value":4534038544},{"value":4534038544},{"value":144},{"value":281750985577461},{"value":144},{"value":6934974819},{"value":4561296256},{"value":8961956241},{"value":18},{"value":18}],"flavor":"ARM_THREAD_STATE64","lr":{"value":6934604548},"cpsr":{"value":536870912},"fp":{"value":6133147216},"sp":{"value":6133147120},"esr":{"value":2449473543,"description":"(Data Abort) byte read Translation fault"},"pc":{"value":11493326864},"far":{"value":0}},"queue":"com.meta.react.turbomodulemanager.queue","frames":[{"imageOffset":4112,"symbol":"_platform_strcmp$VARIANT$Base","symbolLocation":0,"imageIndex":11},{"imageOffset":137988,"symbol":"backtrace_symbols","symbolLocation":172,"imageIndex":12},{"imageOffset":10237712,"symbol":"-[_NSCallStackArray objectAtIndex:]","symbolLocation":120,"imageIndex":13},{"imageOffset":3184016,"symbol":"facebook::react::TurboModuleConvertUtils::convertNSArrayToJSIArray(facebook::jsi::Runtime&, NSArray*)","symbolLocation":112,"imageIndex":1},{"imageOffset":3189552,"symbol":"facebook::react::TurboModuleConvertUtils::convertNSExceptionToJSError(facebook::jsi::Runtime&, NSException*, std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>> const&, std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>> const&)","symbolLocation":252,"imageIndex":1},{"imageOffset":3192228,"symbol":"invocation function for block in facebook::react::ObjCTurboModule::performVoidMethodInvocation(facebook::jsi::Runtime&, char const*, NSInvocation*, NSMutableArray*)","symbolLocation":328,"imageIndex":1},{"imageOffset":3212456,"symbol":"std::__1::__function::__func<facebook::react::ObjCTurboModule::performVoidMethodInvocation(facebook::jsi::Runtime&, char const*, NSInvocation*, NSMutableArray*)::$_1, std::__1::allocator<facebook::react::ObjCTurboModule::performVoidMethodInvocation(facebook::jsi::Runtime&, char const*, NSInvocation*, NSMutableArray*)::$_1>, void ()>::operator()()","symbolLocation":88,"imageIndex":1},{"imageOffset":6876,"symbol":"_dispatch_call_block_and_release","symbolLocation":32,"imageIndex":14},{"imageOffset":112636,"symbol":"_dispatch_client_callout","symbolLocation":16,"imageIndex":14},{"imageOffset":42088,"symbol":"_dispatch_lane_serial_drain","symbolLocation":740,"imageIndex":14},{"imageOffset":44868,"symbol":"_dispatch_lane_invoke","symbolLocation":388,"imageIndex":14},{"imageOffset":87020,"symbol":"_dispatch_root_queue_drain_deferred_wlh","symbolLocation":292,"imageIndex":14},{"imageOffset":85220,"symbol":"_dispatch_workloop_worker_thread","symbolLocation":692,"imageIndex":14},{"imageOffset":5048,"symbol":"_pthread_wqthread","symbolLocation":292,"imageIndex":15},{"imageOffset":2240,"symbol":"start_wqthread","symbolLocation":8,"imageIndex":15}]},{"id":12575333,"frames":[],"threadState":{"x":[{"value":6133723136},{"value":5379},{"value":6133186560},{"value":0},{"value":409604},{"value":18446744073709551615},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0}],"flavor":"ARM_THREAD_STATE64","lr":{"value":0},"cpsr":{"value":0},"fp":{"value":0},"sp":{"value":6133723136},"esr":{"value":1442840704,"description":"(Syscall)"},"pc":{"value":8295827640},"far":{"value":0}}},{"id":12575334,"frames":[],"threadState":{"x":[{"value":6134296576},{"value":5891},{"value":6133760000},{"value":0},{"value":409604},{"value":18446744073709551615},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0}],"flavor":"ARM_THREAD_STATE64","lr":{"value":0},"cpsr":{"value":0},"fp":{"value":0},"sp":{"value":6134296576},"esr":{"value":1442840704,"description":"(Syscall)"},"pc":{"value":8295827640},"far":{"value":0}}},{"id":12575335,"frames":[],"threadState":{"x":[{"value":6134870016},{"value":8707},{"value":6134333440},{"value":0},{"value":409604},{"value":18446744073709551615},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0}],"flavor":"ARM_THREAD_STATE64","lr":{"value":0},"cpsr":{"value":0},"fp":{"value":0},"sp":{"value":6134870016},"esr":{"value":1442840704,"description":"(Syscall)"},"pc":{"value":8295827640},"far":{"value":0}}},{"id":12575336,"frames":[],"threadState":{"x":[{"value":6135443456},{"value":16131},{"value":6134906880},{"value":0},{"value":409604},{"value":18446744073709551615},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0}],"flavor":"ARM_THREAD_STATE64","lr":{"value":0},"cpsr":{"value":0},"fp":{"value":0},"sp":{"value":6135443456},"esr":{"value":1442840704,"description":"(Syscall)"},"pc":{"value":8295827640},"far":{"value":0}}},{"id":12575337,"name":"com.apple.uikit.eventfetch-thread","threadState":{"x":[{"value":268451845},{"value":21592279046},{"value":8589934592,"symbolLocation":120,"symbol":"_OBJC_$_INSTANCE_VARIABLES_BWEspressoInferenceBoundingBoxPropagator"},{"value":58287001174016},{"value":2162692},{"value":58287001174016},{"value":2},{"value":4294967295},{"value":0},{"value":0},{"value":2},{"value":0},{"value":0},{"value":13571},{"value":4355642616},{"value":4459659264},{"value":18446744073709551569},{"value":18446744072367376383},{"value":0},{"value":4294967295},{"value":2},{"value":58287001174016},{"value":2162692},{"value":58287001174016},{"value":6136012168},{"value":8589934592,"symbolLocation":120,"symbol":"_OBJC_$_INSTANCE_VARIABLES_BWEspressoInferenceBoundingBoxPropagator"},{"value":21592279046},{"value":18446744073709550527},{"value":10978934784,"symbolLocation":0,"symbol":"_libkernel_string_functions"}],"flavor":"ARM_THREAD_STATE64","lr":{"value":9654936312},"cpsr":{"value":0},"fp":{"value":6136012016},"sp":{"value":6136011936},"esr":{"value":1442840704,"description":"(Syscall)"},"pc":{"value":9654922452},"far":{"value":0}},"frames":[{"imageOffset":3284,"symbol":"mach_msg2_trap","symbolLocation":8,"imageIndex":5},{"imageOffset":17144,"symbol":"mach_msg2_internal","symbolLocation":76,"imageIndex":5},{"imageOffset":16916,"symbol":"mach_msg_overwrite","symbolLocation":428,"imageIndex":5},{"imageOffset":16476,"symbol":"mach_msg","symbolLocation":24,"imageIndex":5},{"imageOffset":288872,"symbol":"__CFRunLoopServiceMachPort","symbolLocation":160,"imageIndex":6},{"imageOffset":120904,"symbol":"__CFRunLoopRun","symbolLocation":1188,"imageIndex":6},{"imageOffset":117356,"symbol":"_CFRunLoopRunSpecificWithOptions","symbolLocation":532,"imageIndex":6},{"imageOffset":10104660,"symbol":"-[NSRunLoop(NSRunLoop) runMode:beforeDate:]","symbolLocation":212,"imageIndex":13},{"imageOffset":10105132,"symbol":"-[NSRunLoop(NSRunLoop) runUntilDate:]","symbolLocation":64,"imageIndex":13},{"imageOffset":471188,"symbol":"-[UIEventFetcher threadMain]","symbolLocation":408,"imageIndex":8},{"imageOffset":401948,"symbol":"__NSThread__start__","symbolLocation":732,"imageIndex":13},{"imageOffset":17484,"symbol":"_pthread_start","symbolLocation":136,"imageIndex":15},{"imageOffset":2252,"symbol":"thread_start","symbolLocation":8,"imageIndex":15}]},{"id":12575338,"frames":[],"threadState":{"x":[{"value":6136590336},{"value":20495},{"value":6136053760},{"value":0},{"value":409603},{"value":18446744073709551615},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0}],"flavor":"ARM_THREAD_STATE64","lr":{"value":0},"cpsr":{"value":0},"fp":{"value":0},"sp":{"value":6136590336},"esr":{"value":1442840704,"description":"(Syscall)"},"pc":{"value":8295827640},"far":{"value":0}}},{"id":12575339,"frames":[],"threadState":{"x":[{"value":6137163776},{"value":17155},{"value":6136627200},{"value":0},{"value":409604},{"value":18446744073709551615},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0}],"flavor":"ARM_THREAD_STATE64","lr":{"value":0},"cpsr":{"value":0},"fp":{"value":0},"sp":{"value":6137163776},"esr":{"value":1442840704,"description":"(Syscall)"},"pc":{"value":8295827640},"far":{"value":0}}},{"id":12575340,"frames":[],"threadState":{"x":[{"value":6137737216},{"value":19203},{"value":6137200640},{"value":0},{"value":409604},{"value":18446744073709551615},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0}],"flavor":"ARM_THREAD_STATE64","lr":{"value":0},"cpsr":{"value":0},"fp":{"value":0},"sp":{"value":6137737216},"esr":{"value":1442840704,"description":"(Syscall)"},"pc":{"value":8295827640},"far":{"value":0}}},{"id":12575341,"frames":[],"threadState":{"x":[{"value":6138310656},{"value":17923},{"value":6137774080},{"value":0},{"value":409604},{"value":18446744073709551615},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0}],"flavor":"ARM_THREAD_STATE64","lr":{"value":0},"cpsr":{"value":0},"fp":{"value":0},"sp":{"value":6138310656},"esr":{"value":1442840704,"description":"(Syscall)"},"pc":{"value":8295827640},"far":{"value":0}}},{"id":12575342,"frames":[],"threadState":{"x":[{"value":6138884096},{"value":18435},{"value":6138347520},{"value":0},{"value":409604},{"value":18446744073709551615},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0}],"flavor":"ARM_THREAD_STATE64","lr":{"value":0},"cpsr":{"value":0},"fp":{"value":0},"sp":{"value":6138884096},"esr":{"value":1442840704,"description":"(Syscall)"},"pc":{"value":8295827640},"far":{"value":0}}},{"id":12575343,"frames":[],"threadState":{"x":[{"value":6139457536},{"value":0},{"value":6138920960},{"value":0},{"value":278532},{"value":18446744073709551615},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0},{"value":0}],"flavor":"ARM_THREAD_STATE64","lr":{"value":0},"cpsr":{"value":0},"fp":{"value":0},"sp":{"value":6139457536},"esr":{"value":0},"pc":{"value":8295827640},"far":{"value":0}}},{"triggered":true,"id":12575344,"name":"com.facebook.react.runtime.JavaScript","threadState":{"x":[{"value":18445477436314387950},{"value":18445477436314356039},{"value":18446744073709551615},{"value":0},{"value":8391166445335178352},{"value":8391166445335178352},{"value":6140022128},{"value":6140022752},{"value":18445477436314388078},{"value":18445477436314387950},{"value":4461314048},{"value":18446744073709551615},{"value":0},{"value":14},{"value":40},{"value":4510620424},{"value":11493326544,"symbolLocation":0,"symbol":"_platform_memcmp"},{"value":1280},{"value":0},{"value":6140022328},{"value":18445477436314356039},{"value":6140022472},{"value":4359392176},{"value":4461641728},{"value":536870911},{"value":6140023200},{"value":0},{"value":0},{"value":6140023176}],"flavor":"ARM_THREAD_STATE64","lr":{"value":4375267812},"cpsr":{"value":536870912},"fp":{"value":6140022384},"sp":{"value":6140022336},"esr":{"value":2449473604,"description":"(Data Abort) byte write Translation fault"},"pc":{"value":4375255080,"matchesCrashFrame":1},"far":{"value":18445477436314387950}},"frames":[{"imageOffset":186408,"symbol":"hermes::vm::GCScope::_newChunkAndPHV(hermes::vm::HermesValue)","symbolLocation":120,"imageIndex":3},{"imageOffset":199140,"symbol":"hermes::vm::IdentifierTable::getSymbolHandleFromPrimitive(hermes::vm::Runtime&, hermes::vm::PseudoHandle<hermes::vm::StringPrimitive>)","symbolLocation":276,"imageIndex":3},{"imageOffset":274680,"symbol":"hermes::vm::JSObject::getComputedPrimitiveDescriptor(hermes::vm::Handle<hermes::vm::JSObject>, hermes::vm::Runtime&, hermes::vm::Handle<hermes::vm::HermesValue>, hermes::vm::MutableHandle<hermes::vm::JSObject>&, hermes::vm::MutableHandle<hermes::vm::SymbolID>&, hermes::vm::ComputedPropertyDescriptor&)","symbolLocation":148,"imageIndex":3},{"imageOffset":283384,"symbol":"hermes::vm::JSObject::putComputedWithReceiver_RJS(hermes::vm::Handle<hermes::vm::JSObject>, hermes::vm::Runtime&, hermes::vm::Handle<hermes::vm::HermesValue>, hermes::vm::Handle<hermes::vm::HermesValue>, hermes::vm::Handle<hermes::vm::HermesValue>, hermes::vm::PropOpFlags)","symbolLocation":348,"imageIndex":3},{"imageOffset":219488,"symbol":"hermes::vm::CallResult<hermes::vm::HermesValue, (hermes::vm::detail::CallResultSpecialize)2> hermes::vm::Interpreter::interpretFunction<false, false>(hermes::vm::Runtime&, hermes::vm::InterpreterState&)","symbolLocation":8208,"imageIndex":3},{"imageOffset":211240,"symbol":"hermes::vm::Runtime::interpretFunctionImpl(hermes::vm::CodeBlock*)","symbolLocation":52,"imageIndex":3},{"imageOffset":156296,"symbol":"hermes::vm::JSFunction::_callImpl(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&)","symbolLocation":40,"imageIndex":3},{"imageOffset":151104,"symbol":"hermes::vm::Callable::executeCall4(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&, hermes::vm::Handle<hermes::vm::HermesValue>, hermes::vm::HermesValue, hermes::vm::HermesValue, hermes::vm::HermesValue, hermes::vm::HermesValue, bool)","symbolLocation":192,"imageIndex":3},{"imageOffset":537916,"symbol":"hermes::vm::reduceHelper(hermes::vm::Runtime&, hermes::vm::NativeArgs, bool)","symbolLocation":1052,"imageIndex":3},{"imageOffset":527720,"symbol":"hermes::vm::arrayPrototypeReduce(void*, hermes::vm::Runtime&, hermes::vm::NativeArgs)","symbolLocation":36,"imageIndex":3},{"imageOffset":156064,"symbol":"hermes::vm::NativeFunction::_nativeCall(hermes::vm::NativeFunction*, hermes::vm::Runtime&)","symbolLocation":140,"imageIndex":3},{"imageOffset":207144,"symbol":"hermes::vm::Interpreter::handleCallSlowPath(hermes::vm::Runtime&, hermes::vm::PinnedHermesValue*)","symbolLocation":60,"imageIndex":3},{"imageOffset":213272,"symbol":"hermes::vm::CallResult<hermes::vm::HermesValue, (hermes::vm::detail::CallResultSpecialize)2> hermes::vm::Interpreter::interpretFunction<false, false>(hermes::vm::Runtime&, hermes::vm::InterpreterState&)","symbolLocation":1992,"imageIndex":3},{"imageOffset":211240,"symbol":"hermes::vm::Runtime::interpretFunctionImpl(hermes::vm::CodeBlock*)","symbolLocation":52,"imageIndex":3},{"imageOffset":156296,"symbol":"hermes::vm::JSFunction::_callImpl(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&)","symbolLocation":40,"imageIndex":3},{"imageOffset":47108,"symbol":"facebook::hermes::(anonymous namespace)::HermesRuntimeImpl::call(facebook::jsi::Function const&, facebook::jsi::Value const&, facebook::jsi::Value const*, unsigned long)","symbolLocation":300,"imageIndex":3},{"imageOffset":2525420,"symbol":"facebook::react::Task::execute(facebook::jsi::Runtime&, bool)","symbolLocation":172,"imageIndex":1},{"imageOffset":2513068,"symbol":"facebook::react::RuntimeScheduler_Modern::executeTask(facebook::jsi::Runtime&, facebook::react::Task&, bool) const","symbolLocation":116,"imageIndex":1},{"imageOffset":2514836,"symbol":"facebook::react::RuntimeScheduler_Modern::runEventLoopTick(facebook::jsi::Runtime&, facebook::react::Task&)","symbolLocation":160,"imageIndex":1},{"imageOffset":2514196,"symbol":"facebook::react::RuntimeScheduler_Modern::runEventLoop(facebook::jsi::Runtime&)","symbolLocation":96,"imageIndex":1},{"imageOffset":2666644,"symbol":"_ZNSt3__110__function6__funcIZZN8facebook5react13ReactInstanceC1ENS_10unique_ptrINS3_9JSRuntimeENS_14default_deleteIS6_EEEENS_10shared_ptrINS3_18MessageQueueThreadEEENSA_INS3_12TimerManagerEEENS_8functionIFvRNS2_3jsi7RuntimeERKNS3_14JsErrorHandler14ProcessedErrorEEEEPNS3_18jsinspector_modern10HostTargetEENK3$_0clINSF_IFvSI_EEEEEDaT_EUlvE_NS_9allocatorISY_EEFvvEEclEv","symbolLocation":116,"imageIndex":1},{"imageOffset":677336,"symbol":"facebook::react::tryAndReturnError(std::__1::function<void ()> const&)","symbolLocation":32,"imageIndex":1},{"imageOffset":656736,"symbol":"facebook::react::RCTMessageThread::tryFunc(std::__1::function<void ()> const&)","symbolLocation":24,"imageIndex":1},{"imageOffset":656228,"symbol":"invocation function for block in facebook::react::RCTMessageThread::runAsync(std::__1::function<void ()>)","symbolLocation":44,"imageIndex":1},{"imageOffset":115488,"symbol":"__CFRUNLOOP_IS_CALLING_OUT_TO_A_BLOCK__","symbolLocation":28,"imageIndex":6},{"imageOffset":114668,"symbol":"__CFRunLoopDoBlocks","symbolLocation":396,"imageIndex":6},{"imageOffset":122072,"symbol":"__CFRunLoopRun","symbolLocation":2356,"imageIndex":6},{"imageOffset":117356,"symbol":"_CFRunLoopRunSpecificWithOptions","symbolLocation":532,"imageIndex":6},{"imageOffset":2756372,"symbol":"+[RCTJSThreadManager runRunLoop]","symbolLocation":252,"imageIndex":1},{"imageOffset":401948,"symbol":"__NSThread__start__","symbolLocation":732,"imageIndex":13},{"imageOffset":17484,"symbol":"_pthread_start","symbolLocation":136,"imageIndex":15},{"imageOffset":2252,"symbol":"thread_start","symbolLocation":8,"imageIndex":15}]},{"id":12575345,"name":"hades","threadState":{"x":[{"value":260},{"value":0},{"value":0},{"value":0},{"value":0},{"value":160},{"value":0},{"value":0},{"value":6140604072},{"value":0},{"value":0},{"value":2},{"value":2},{"value":0},{"value":0},{"value":0},{"value":305},{"value":8535567168},{"value":0},{"value":4459402880},{"value":4459402944},{"value":6140604640},{"value":0},{"value":0},{"value":0},{"value":1},{"value":256},{"value":0},{"value":0}],"flavor":"ARM_THREAD_STATE64","lr":{"value":8295836504},"cpsr":{"value":1610612736},"fp":{"value":6140604192},"sp":{"value":6140604048},"esr":{"value":1442840704,"description":"(Syscall)"},"pc":{"value":9654945236},"far":{"value":0}},"frames":[{"imageOffset":26068,"symbol":"__psynch_cvwait","symbolLocation":8,"imageIndex":5},{"imageOffset":11096,"symbol":"_pthread_cond_wait","symbolLocation":984,"imageIndex":15},{"imageOffset":141060,"symbol":"std::__1::condition_variable::wait(std::__1::unique_lock<std::__1::mutex>&)","symbolLocation":32,"imageIndex":16},{"imageOffset":850372,"symbol":"hermes::vm::HadesGC::Executor::worker()","symbolLocation":116,"imageIndex":3},{"imageOffset":850220,"symbol":"void* std::__1::__thread_proxy[abi:nn180100]<std::__1::tuple<std::__1::unique_ptr<std::__1::__thread_struct, std::__1::default_delete<std::__1::__thread_struct>>, hermes::vm::HadesGC::Executor::Executor()::'lambda'()>>(void*)","symbolLocation":44,"imageIndex":3},{"imageOffset":17484,"symbol":"_pthread_start","symbolLocation":136,"imageIndex":15},{"imageOffset":2252,"symbol":"thread_start","symbolLocation":8,"imageIndex":15}]},{"id":12575346,"name":"AudioSession - RootQueue","threadState":{"x":[{"value":14},{"value":4294967115611373572},{"value":999999958},{"value":68719460488},{"value":4529920448},{"value":7529059095},{"value":0},{"value":0},{"value":999999958},{"value":3},{"value":13835058055282163714},{"value":80000000},{"value":175941192243605},{"value":158346858713498},{"value":251904},{"value":18},{"value":18446744073709551578},{"value":151011738},{"value":0},{"value":27002504490661},{"value":4462278976},{"value":1000000000},{"value":4462278840},{"value":6141178080},{"value":0},{"value":0},{"value":18446744071411073023},{"value":0},{"value":0}],"flavor":"ARM_THREAD_STATE64","lr":{"value":7693850316},"cpsr":{"value":2147483648},"fp":{"value":6141177664},"sp":{"value":6141177632},"esr":{"value":1442840704,"description":"(Syscall)"},"pc":{"value":9654922344},"far":{"value":0}},"frames":[{"imageOffset":3176,"symbol":"semaphore_timedwait_trap","symbolLocation":8,"imageIndex":5},{"imageOffset":222924,"symbol":"_dispatch_sema4_timedwait","symbolLocation":64,"imageIndex":14},{"imageOffset":16008,"symbol":"_dispatch_semaphore_wait_slow","symbolLocation":76,"imageIndex":14},{"imageOffset":81216,"symbol":"_dispatch_worker_thread","symbolLocation":324,"imageIndex":14},{"imageOffset":17484,"symbol":"_pthread_start","symbolLocation":136,"imageIndex":15},{"imageOffset":2252,"symbol":"thread_start","symbolLocation":8,"imageIndex":15}]},{"id":12575350,"name":"hades","threadState":{"x":[{"value":260},{"value":0},{"value":0},{"value":0},{"value":0},{"value":160},{"value":0},{"value":0},{"value":6141750952},{"value":0},{"value":0},{"value":2},{"value":2},{"value":0},{"value":0},{"value":0},{"value":305},{"value":8535567168},{"value":0},{"value":4532502912},{"value":4532502976},{"value":6141751520},{"value":0},{"value":0},{"value":0},{"value":1},{"value":256},{"value":0},{"value":0}],"flavor":"ARM_THREAD_STATE64","lr":{"value":8295836504},"cpsr":{"value":1610612736},"fp":{"value":6141751072},"sp":{"value":6141750928},"esr":{"value":1442840704,"description":"(Syscall)"},"pc":{"value":9654945236},"far":{"value":0}},"frames":[{"imageOffset":26068,"symbol":"__psynch_cvwait","symbolLocation":8,"imageIndex":5},{"imageOffset":11096,"symbol":"_pthread_cond_wait","symbolLocation":984,"imageIndex":15},{"imageOffset":141060,"symbol":"std::__1::condition_variable::wait(std::__1::unique_lock<std::__1::mutex>&)","symbolLocation":32,"imageIndex":16},{"imageOffset":850372,"symbol":"hermes::vm::HadesGC::Executor::worker()","symbolLocation":116,"imageIndex":3},{"imageOffset":850220,"symbol":"void* std::__1::__thread_proxy[abi:nn180100]<std::__1::tuple<std::__1::unique_ptr<std::__1::__thread_struct, std::__1::default_delete<std::__1::__thread_struct>>, hermes::vm::HadesGC::Executor::Executor()::'lambda'()>>(void*)","symbolLocation":44,"imageIndex":3},{"imageOffset":17484,"symbol":"_pthread_start","symbolLocation":136,"imageIndex":15},{"imageOffset":2252,"symbol":"thread_start","symbolLocation":8,"imageIndex":15}]}],
+  "usedImages" : [
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 4334288896,
+    "size" : 10846208,
+    "uuid" : "ec52691c-8655-3aee-8698-025a80cecb75",
+    "path" : "\/var\/containers\/Bundle\/Application\/1CFB1F22-DA2F-4B79-9378-8626AB78B942\/Romans122.app\/Romans122",
+    "name" : "Romans122"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 4363468800,
+    "size" : 4440064,
+    "uuid" : "76fbcee9-3517-30b3-9dc6-62c4e914e908",
+    "path" : "\/private\/var\/containers\/Bundle\/Application\/1CFB1F22-DA2F-4B79-9378-8626AB78B942\/Romans122.app\/Frameworks\/React.framework\/React",
+    "name" : "React"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 4353196032,
+    "size" : 557056,
+    "uuid" : "b35f1182-b82e-3372-8a74-a4fe502c0906",
+    "path" : "\/private\/var\/containers\/Bundle\/Application\/1CFB1F22-DA2F-4B79-9378-8626AB78B942\/Romans122.app\/Frameworks\/ReactNativeDependencies.framework\/ReactNativeDependencies",
+    "name" : "ReactNativeDependencies"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64",
+    "base" : 4375068672,
+    "size" : 2113536,
+    "uuid" : "80d5528f-2c78-3b90-b90f-747e89a9f880",
+    "path" : "\/private\/var\/containers\/Bundle\/Application\/1CFB1F22-DA2F-4B79-9378-8626AB78B942\/Romans122.app\/Frameworks\/hermes.framework\/hermes",
+    "name" : "hermes"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64e",
+    "base" : 4350345216,
+    "size" : 49152,
+    "uuid" : "1954b963-897d-321f-88be-880ecef5b408",
+    "path" : "\/private\/preboot\/Cryptexes\/OS\/usr\/lib\/libobjc-trampolines.dylib",
+    "name" : "libobjc-trampolines.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64e",
+    "base" : 9654919168,
+    "size" : 240940,
+    "uuid" : "8d830129-2cbe-32a9-b61e-ce493eecb399",
+    "path" : "\/usr\/lib\/system\/libsystem_kernel.dylib",
+    "name" : "libsystem_kernel.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64e",
+    "base" : 6740307968,
+    "size" : 5793600,
+    "uuid" : "2f32d384-4637-3018-843e-4fc875b865c4",
+    "path" : "\/System\/Library\/Frameworks\/CoreFoundation.framework\/CoreFoundation",
+    "name" : "CoreFoundation"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64e",
+    "base" : 9501966336,
+    "size" : 34816,
+    "uuid" : "12a401ff-9664-3602-9f17-f3047446e62b",
+    "path" : "\/System\/Library\/PrivateFrameworks\/GraphicsServices.framework\/GraphicsServices",
+    "name" : "GraphicsServices"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64e",
+    "base" : 6834872320,
+    "size" : 38140352,
+    "uuid" : "c768f963-a0cc-3f5c-a1d3-2e06d53a2381",
+    "path" : "\/System\/Library\/PrivateFrameworks\/UIKitCore.framework\/UIKitCore",
+    "name" : "UIKitCore"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64e",
+    "base" : 6689923072,
+    "size" : 652108,
+    "uuid" : "8acdb580-8ab7-38c0-a586-e667adb1c11c",
+    "path" : "\/usr\/lib\/dyld",
+    "name" : "dyld"
+  },
+  {
+    "size" : 0,
+    "source" : "A",
+    "base" : 0,
+    "uuid" : "00000000-0000-0000-0000-000000000000"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64e",
+    "base" : 11493322752,
+    "size" : 32572,
+    "uuid" : "440513f7-c74e-35a6-a34a-d06a9df88547",
+    "path" : "\/usr\/lib\/system\/libsystem_platform.dylib",
+    "name" : "libsystem_platform.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64e",
+    "base" : 6934466560,
+    "size" : 525744,
+    "uuid" : "61a33aa9-d668-3b35-a859-b6925c4047b9",
+    "path" : "\/usr\/lib\/system\/libsystem_c.dylib",
+    "name" : "libsystem_c.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64e",
+    "base" : 6696505344,
+    "size" : 14970016,
+    "uuid" : "42c593bb-89fb-3ec4-8220-c746811e7a43",
+    "path" : "\/System\/Library\/Frameworks\/Foundation.framework\/Foundation",
+    "name" : "Foundation"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64e",
+    "base" : 7693627392,
+    "size" : 287264,
+    "uuid" : "904d48a3-d99e-3962-bfa9-c3dfb66bba83",
+    "path" : "\/usr\/lib\/system\/libdispatch.dylib",
+    "name" : "libdispatch.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64e",
+    "base" : 8295825408,
+    "size" : 50272,
+    "uuid" : "4f94107b-94d2-3e88-8542-f5403c581b50",
+    "path" : "\/usr\/lib\/system\/libsystem_pthread.dylib",
+    "name" : "libsystem_pthread.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64e",
+    "base" : 6995513344,
+    "size" : 601636,
+    "uuid" : "1ba945bc-7f65-386a-8a4c-f74caab2a260",
+    "path" : "\/usr\/lib\/libc++.1.dylib",
+    "name" : "libc++.1.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "arm64e",
+    "base" : 7526875136,
+    "size" : 2794496,
+    "uuid" : "08b6dd46-6971-39b3-b096-ea519fcc83e4",
+    "path" : "\/System\/Library\/PrivateFrameworks\/MediaExperience.framework\/MediaExperience",
+    "name" : "MediaExperience"
+  }
+],
+  "sharedCache" : {
+  "base" : 6688784384,
+  "size" : 5209702400,
+  "uuid" : "14d3e525-bcd4-3f70-92f9-ccf5f9e7bcbc"
+},
+  "vmSummary" : "ReadOnly portion of Libraries: Total=1.7G resident=0K(0%) swapped_out_or_unallocated=1.7G(100%)\nWritable regions: Total=134.7M written=545K(0%) resident=545K(0%) swapped_out=0K(0%) unallocated=134.2M(100%)\n\n                                VIRTUAL   REGION \nREGION TYPE                        SIZE    COUNT (non-coalesced) \n===========                     =======  ======= \n.note.gnu.proper                    320        1 \nActivity Tracing                   256K        1 \nAttributeGraph Data               1024K        1 \nAudio                               64K        1 \nCG raster data                    22.8M       65 \nCoreAnimation                     1632K       47 \nFoundation                          16K        1 \nImage IO                          4240K        2 \nKernel Alloc Once                   32K        1 \nMALLOC                            94.9M       17 \nMALLOC guard page                 3680K        4 \nSTACK GUARD                        272K       17 \nStack                             9712K       17 \nVM_ALLOCATE                       22.1M       18 \n__AUTH                            7876K      700 \n__AUTH_CONST                     101.7M     1087 \n__CTF                               824        1 \n__DATA                            47.5M     1037 \n__DATA_CONST                      34.2M     1095 \n__DATA_DIRTY                      9640K      957 \n__FONT_DATA                        2352        1 \n__INFO_FILTER                         8        1 \n__LINKEDIT                       187.1M        6 \n__OBJC_RO                         84.3M        1 \n__OBJC_RW                         3179K        1 \n__TEXT                             1.5G     1114 \n__TPRO_CONST                       128K        2 \nmapped file                      203.2M       21 \npage table in kernel               545K        1 \nshared memory                       80K        4 \n===========                     =======  ======= \nTOTAL                              2.4G     6222 \n",
+  "legacyInfo" : {
+  "threadTriggered" : {
+    "name" : "com.facebook.react.runtime.JavaScript"
+  }
+},
+  "logWritingSignature" : "a8af76d28c6f261f6768df732a4847d4ce710de2",
+  "bug_type" : "309",
+  "roots_installed" : 0,
+  "trmStatus" : 1,
+  "trialInfo" : {
+  "rollouts" : [
+    {
+      "rolloutId" : "6090733d1c1e594b6765e603",
+      "factorPackIds" : [
+        "61969b2ab1c7c7620ce6e28e"
+      ],
+      "deploymentId" : 240000007
+    },
+    {
+      "rolloutId" : "61675b89201f677a9a4cbd65",
+      "factorPackIds" : [
+        "69a681d8aa05670e7f52d0e0"
+      ],
+      "deploymentId" : 240000267
+    }
+  ],
+  "experiments" : [
+    {
+      "treatmentId" : "2db2713a-2171-43fb-8e52-94b2254c68df",
+      "experimentId" : "68ba286f85381734e8535566",
+      "deploymentId" : 400000010
+    },
+    {
+      "treatmentId" : "ede3209a-74f5-4df6-8ab2-49adebef92a4",
+      "experimentId" : "69c58cc2a1c8055a26cc2a27",
+      "deploymentId" : 400000006
+    }
+  ]
+}
+}
+
