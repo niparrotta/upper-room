@@ -18,7 +18,6 @@ import { AddToPlaylistSheet } from "@/components/AddToPlaylistSheet";
 import { MeditationActionsMenu } from "@/components/MeditationActionsMenu";
 import { MeditationRow } from "@/components/MeditationRow";
 import { MINI_PLAYER_HEIGHT } from "@/components/MiniPlayer";
-import { PlaylistCardMenu } from "@/components/PlaylistCardMenu";
 import { UpgradePromptSheet } from "@/components/UpgradePromptSheet";
 import { MOOD_GRADIENTS } from "@/constants/moods";
 import {
@@ -38,6 +37,19 @@ import { AnalyticsEvents, track } from "@/services/analytics";
 import { isMeditationLockedForUser } from "@/services/meditationAccess";
 
 const CATEGORIES: MeditationCategory[] = ["Peace", "Anxiety", "Grief", "Confidence"];
+
+// Gradient palette for user playlist blocks in the playlist grid.
+// Distinct from the curated four (Peace/Anxiety/Grief/Confidence) but
+// in the same dusk-tinted family so the grid reads as one unified set.
+// Cycled by index so each user playlist gets a stable colour.
+const CUSTOM_PLAYLIST_GRADIENTS: [string, string][] = [
+  ["rgba(168, 102, 130, 0.55)", "rgba(78, 32, 56, 0.85)"], // rose
+  ["rgba(102, 168, 138, 0.55)", "rgba(32, 68, 52, 0.85)"], // emerald
+  ["rgba(140, 122, 198, 0.55)", "rgba(56, 42, 96, 0.85)"], // lavender
+  ["rgba(168, 138, 102, 0.55)", "rgba(78, 56, 32, 0.85)"], // bronze
+  ["rgba(102, 138, 168, 0.55)", "rgba(32, 52, 78, 0.85)"], // dusk blue
+  ["rgba(168, 122, 102, 0.55)", "rgba(78, 48, 32, 0.85)"], // terracotta
+];
 
 function queuesMatch(a: number[], b: number[]) {
   return a.length === b.length && a.every((v, i) => v === b[i]);
@@ -118,10 +130,6 @@ export default function LibraryScreen() {
   // long-press. Routes Add-to-Playlist back through the same sheet
   // above so the surface matches the rest of the Library.
   const [moreFor, setMoreFor] = React.useState<string | null>(null);
-  // Quick rename/delete sheet for a user playlist row on the Library
-  const [editPlaylistId, setEditPlaylistId] = React.useState<string | null>(
-    null,
-  );
   // Upgrade prompt sheet — shown when a free / signed-out user taps
   // a locked premium meditation row. Stores the meditation id so the
   // sheet can personalise its message; cleared on dismiss.
@@ -275,11 +283,6 @@ export default function LibraryScreen() {
       return;
     }
     loopMeditationsByIds(ids);
-  };
-
-  const handleEditPlaylist = (id: string) => {
-    Haptics.selectionAsync();
-    setEditPlaylistId(id);
   };
 
   const handleAddToPlaylist = (meditationId: string) => {
@@ -505,319 +508,235 @@ export default function LibraryScreen() {
             </Pressable>
           );
         })}
-      </View>
-    </React.Fragment>
-  );
 
-  const myPlaylistsSection = (
-    <React.Fragment key="my-playlists">
-      <View style={styles.sectionHeaderWithAction}>
-        <View style={styles.sectionHeaderTitleRow}>
-          <Text
-            style={[
-              styles.sectionTitle,
-              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            My Playlists
-          </Text>
-          <Pressable
-            onPress={handleCreatePlaylist}
-            hitSlop={8}
-            style={({ pressed }) => [
-              styles.sectionAddBtn,
-              {
-                backgroundColor: "rgba(212,175,55,0.14)",
-                borderColor: "rgba(212,175,55,0.40)",
-                opacity: pressed ? 0.7 : 1,
-              },
-            ]}
-          >
-            <Feather name="plus" size={14} color={colors.gold} />
-          </Pressable>
-        </View>
-        <Text
-          style={[
-            styles.sectionSubtitle,
-            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-          ]}
-        >
-          Your custom meditation sequences
-        </Text>
-      </View>
+        {/* User-created playlists rendered as colored grid blocks
+            after the curated four. Same card layout/sizing as the
+            curated cards; gradient palette cycled from
+            CUSTOM_PLAYLIST_GRADIENTS so each playlist has a stable
+            but distinct colour. Tapping the body opens the playlist
+            detail screen; Play / Loop buttons mirror the previous
+            user-playlist row behavior, including the disabled state
+            when the playlist is empty. */}
+        {playlists.map((playlist, idx) => {
+          const ids = playlist.meditationIds;
+          const playActive = isPlaylistPlayActive(ids);
+          const loopActive = isPlaylistLoopActive(ids);
+          const isEmpty = ids.length === 0;
+          const gradient =
+            CUSTOM_PLAYLIST_GRADIENTS[idx % CUSTOM_PLAYLIST_GRADIENTS.length];
+          const meta = isEmpty
+            ? "Empty playlist"
+            : `${ids.length} ${
+                ids.length === 1 ? "meditation" : "meditations"
+              }`;
 
-      {playlists.length === 0 ? (
+          return (
+            <Pressable
+              key={playlist.id}
+              onPress={() => handleOpenUserPlaylist(playlist.id)}
+              accessibilityRole="button"
+              accessibilityLabel={`Open ${playlist.name} playlist`}
+              style={({ pressed }) => [
+                styles.moodCard,
+                {
+                  borderColor: "rgba(212,175,55,0.30)",
+                  opacity: pressed ? 0.92 : 1,
+                },
+              ]}
+            >
+              <LinearGradient
+                colors={gradient}
+                style={StyleSheet.absoluteFillObject}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+              />
+              <Text
+                style={[
+                  styles.moodCardEyebrow,
+                  {
+                    color: "rgba(255,255,255,0.78)",
+                    fontFamily: "Inter_600SemiBold",
+                  },
+                ]}
+              >
+                PLAYLIST
+              </Text>
+              <Text
+                numberOfLines={2}
+                style={[
+                  styles.moodCardLabel,
+                  { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                {playlist.name}
+              </Text>
+              <Text
+                numberOfLines={3}
+                style={[
+                  styles.moodCardSubtitle,
+                  { color: colors.cream, fontFamily: "Inter_400Regular" },
+                ]}
+              >
+                {meta}
+              </Text>
+              <View style={styles.moodCardActions}>
+                <Pressable
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    handlePlayPlaylist(ids);
+                  }}
+                  disabled={isEmpty}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${
+                    playActive ? "Stop" : "Play"
+                  } ${playlist.name}`}
+                  style={({ pressed }) => [
+                    styles.moodActionBtn,
+                    {
+                      backgroundColor: playActive
+                        ? colors.gold
+                        : "rgba(255,255,255,0.16)",
+                      borderColor: playActive
+                        ? colors.gold
+                        : "rgba(255,255,255,0.22)",
+                      opacity: isEmpty ? 0.5 : pressed ? 0.85 : 1,
+                    },
+                  ]}
+                >
+                  <Feather
+                    name={playActive ? "pause" : "play"}
+                    size={12}
+                    color={playActive ? colors.deepNavy : colors.cream}
+                  />
+                  <Text
+                    style={[
+                      styles.moodActionText,
+                      {
+                        color: playActive ? colors.deepNavy : colors.cream,
+                        fontFamily: "Inter_600SemiBold",
+                      },
+                    ]}
+                  >
+                    Play
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    handleLoopPlaylist(ids);
+                  }}
+                  disabled={isEmpty}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${
+                    loopActive ? "Stop looping" : "Loop"
+                  } ${playlist.name}`}
+                  style={({ pressed }) => [
+                    styles.moodActionBtn,
+                    {
+                      backgroundColor: loopActive
+                        ? colors.gold
+                        : "rgba(255,255,255,0.10)",
+                      borderColor: loopActive
+                        ? colors.gold
+                        : "rgba(255,255,255,0.22)",
+                      opacity: isEmpty ? 0.5 : pressed ? 0.85 : 1,
+                    },
+                  ]}
+                >
+                  <Feather
+                    name="repeat"
+                    size={12}
+                    color={loopActive ? colors.deepNavy : colors.cream}
+                  />
+                  <Text
+                    style={[
+                      styles.moodActionText,
+                      {
+                        color: loopActive ? colors.deepNavy : colors.cream,
+                        fontFamily: "Inter_600SemiBold",
+                      },
+                    ]}
+                  >
+                    Loop
+                  </Text>
+                </Pressable>
+              </View>
+            </Pressable>
+          );
+        })}
+
+        {/* Final "Create your own playlist" block — always the last
+            tile in the grid. Shares the moodCard footprint so it
+            wraps cleanly with the others, but uses a muted gold-tinted
+            gradient + solid gold border + centred plus icon to read
+            as a distinct call-to-action rather than a playlist. Tapping
+            anywhere on the card triggers the existing create-playlist
+            flow. */}
         <Pressable
           onPress={handleCreatePlaylist}
+          accessibilityRole="button"
+          accessibilityLabel="Create your own playlist"
           style={({ pressed }) => [
-            styles.emptyPlaylistsCard,
+            styles.moodCard,
+            styles.createPlaylistCard,
             {
-              backgroundColor: "rgba(255,255,255,0.025)",
-              borderColor: "rgba(212,175,55,0.28)",
-              opacity: pressed ? 0.9 : 1,
+              borderColor: colors.gold,
+              opacity: pressed ? 0.85 : 1,
             },
           ]}
         >
+          <LinearGradient
+            colors={["rgba(212,175,55,0.16)", "rgba(212,175,55,0.04)"]}
+            style={StyleSheet.absoluteFillObject}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+          />
           <View
             style={[
-              styles.emptyPlaylistsIcon,
+              styles.createPlaylistIcon,
               {
-                backgroundColor: "rgba(212,175,55,0.14)",
-                borderColor: "rgba(212,175,55,0.30)",
+                backgroundColor: "rgba(212,175,55,0.18)",
+                borderColor: colors.gold,
               },
             ]}
           >
-            <Feather name="bookmark" size={20} color={colors.gold} />
+            <Feather name="plus" size={22} color={colors.gold} />
           </View>
           <Text
             style={[
-              styles.emptyPlaylistsTitle,
-              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+              styles.createPlaylistTitle,
+              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
             ]}
           >
-            Create your first playlist
+            Create your own playlist
           </Text>
           <Text
             style={[
-              styles.emptyPlaylistsHint,
+              styles.createPlaylistSubtitle,
               {
                 color: colors.creamMuted,
                 fontFamily: "Inter_400Regular",
               },
             ]}
           >
-            Build your own sequence for morning, night, or focus.
+            Build your own meditation sequence
           </Text>
-          <View
-            style={[
-              styles.emptyPlaylistsBtn,
-              { backgroundColor: colors.gold },
-            ]}
-          >
-            <Feather name="plus" size={13} color={colors.deepNavy} />
-            <Text
-              style={[
-                styles.emptyPlaylistsBtnText,
-                {
-                  color: colors.deepNavy,
-                  fontFamily: "Inter_600SemiBold",
-                },
-              ]}
-            >
-              Create your first playlist
-            </Text>
-          </View>
         </Pressable>
-      ) : (
-        <View style={styles.playlistList}>
-          {playlists.map((playlist) => {
-            const ids = playlist.meditationIds;
-            const playActive = isPlaylistPlayActive(ids);
-            const loopActive = isPlaylistLoopActive(ids);
-            const isEmpty = ids.length === 0;
-
-            return (
-              <Pressable
-                key={playlist.id}
-                onPress={() => handleOpenUserPlaylist(playlist.id)}
-                accessibilityRole="button"
-                accessibilityLabel={`Open ${playlist.name} playlist`}
-                style={({ pressed }) => [
-                  styles.playlistCard,
-                  {
-                    backgroundColor: colors.card,
-                    borderColor: "rgba(255,255,255,0.10)",
-                    opacity: pressed ? 0.92 : 1,
-                  },
-                ]}
-              >
-                <View style={styles.playlistCardHeader}>
-                  <View
-                    style={[
-                      styles.playlistThumb,
-                      {
-                        backgroundColor: "rgba(212,175,55,0.16)",
-                        borderColor: "rgba(212,175,55,0.40)",
-                      },
-                    ]}
-                  >
-                    <Feather name="music" size={18} color={colors.gold} />
-                  </View>
-                  <View style={styles.playlistInfo}>
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.playlistName,
-                        {
-                          color: colors.cream,
-                          fontFamily: "Inter_600SemiBold",
-                        },
-                      ]}
-                    >
-                      {playlist.name}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.playlistMeta,
-                        {
-                          color: colors.creamMuted,
-                          fontFamily: "Inter_400Regular",
-                        },
-                      ]}
-                    >
-                      {ids.length}{" "}
-                      {ids.length === 1 ? "meditation" : "meditations"}
-                    </Text>
-                  </View>
-                  <Feather
-                    name="chevron-right"
-                    size={18}
-                    color={colors.creamMuted}
-                  />
-                </View>
-
-                <View style={styles.playlistCardActions}>
-                  <Pressable
-                    onPress={(e) => {
-                      e.stopPropagation();
-                      handlePlayPlaylist(ids);
-                    }}
-                    disabled={isEmpty}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${
-                      playActive ? "Stop" : "Play"
-                    } ${playlist.name}`}
-                    style={({ pressed }) => [
-                      styles.playlistActionBtn,
-                      {
-                        backgroundColor: isEmpty
-                          ? "rgba(255,255,255,0.04)"
-                          : playActive
-                          ? colors.gold
-                          : "rgba(212,175,55,0.14)",
-                        borderColor: isEmpty
-                          ? "rgba(255,255,255,0.10)"
-                          : playActive
-                          ? colors.gold
-                          : "rgba(212,175,55,0.34)",
-                        opacity: isEmpty ? 0.5 : pressed ? 0.85 : 1,
-                      },
-                    ]}
-                  >
-                    <Feather
-                      name={playActive ? "pause" : "play"}
-                      size={12}
-                      color={playActive ? colors.deepNavy : colors.gold}
-                    />
-                    <Text
-                      style={[
-                        styles.playlistActionText,
-                        {
-                          color: playActive ? colors.deepNavy : colors.gold,
-                          fontFamily: "Inter_600SemiBold",
-                        },
-                      ]}
-                    >
-                      Play
-                    </Text>
-                  </Pressable>
-
-                  <Pressable
-                    onPress={(e) => {
-                      e.stopPropagation();
-                      handleLoopPlaylist(ids);
-                    }}
-                    disabled={isEmpty}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${
-                      loopActive ? "Stop looping" : "Loop"
-                    } ${playlist.name}`}
-                    style={({ pressed }) => [
-                      styles.playlistActionBtn,
-                      {
-                        backgroundColor: isEmpty
-                          ? "rgba(255,255,255,0.04)"
-                          : loopActive
-                          ? colors.gold
-                          : "rgba(255,255,255,0.05)",
-                        borderColor: isEmpty
-                          ? "rgba(255,255,255,0.10)"
-                          : loopActive
-                          ? colors.gold
-                          : "rgba(255,255,255,0.18)",
-                        opacity: isEmpty ? 0.5 : pressed ? 0.85 : 1,
-                      },
-                    ]}
-                  >
-                    <Feather
-                      name="repeat"
-                      size={12}
-                      color={loopActive ? colors.deepNavy : colors.cream}
-                    />
-                    <Text
-                      style={[
-                        styles.playlistActionText,
-                        {
-                          color: loopActive ? colors.deepNavy : colors.cream,
-                          fontFamily: "Inter_600SemiBold",
-                        },
-                      ]}
-                    >
-                      Loop
-                    </Text>
-                  </Pressable>
-
-                  <Pressable
-                    onPress={(e) => {
-                      e.stopPropagation();
-                      handleEditPlaylist(playlist.id);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Edit ${playlist.name}`}
-                    style={({ pressed }) => [
-                      styles.playlistActionBtn,
-                      {
-                        backgroundColor: "rgba(255,255,255,0.05)",
-                        borderColor: "rgba(255,255,255,0.18)",
-                        opacity: pressed ? 0.85 : 1,
-                      },
-                    ]}
-                  >
-                    <Feather name="edit-2" size={12} color={colors.cream} />
-                    <Text
-                      style={[
-                        styles.playlistActionText,
-                        {
-                          color: colors.cream,
-                          fontFamily: "Inter_600SemiBold",
-                        },
-                      ]}
-                    >
-                      Edit
-                    </Text>
-                  </Pressable>
-                </View>
-              </Pressable>
-            );
-          })}
-        </View>
-      )}
+      </View>
     </React.Fragment>
   );
 
   // Section order is fixed for everyone. The Play Today button is
   // rendered separately above this block, so the full Library order
   // is:
-  //   Play Today → Emotional Playlists → My Playlists →
+  //   Play Today → Playlists (curated + user-built + create) →
   //   All Meditations.
-  // Playlists (curated + user-built) come first because they're the
-  // primary browsing surface. Individual meditations sit at the
-  // bottom as a flat Spotify-style track list — like songs under
-  // playlists — so they don't repeat the mood grouping above
-  // (task-181 follow-up).
+  // The previous standalone "My Playlists" section was folded into
+  // the Playlists grid (task-183) so user-created playlists now appear
+  // as colored blocks alongside the curated four, with a final
+  // "Create your own playlist" tile as the entry point.
   const orderedSections = [
     emotionalPlaylistsSection,
-    myPlaylistsSection,
     allMeditationsSection,
   ];
 
@@ -1006,10 +925,11 @@ export default function LibraryScreen() {
           </View>
         )}
 
-        {/* ─── Library sections (fixed order — see task-175) ────────────
-            Always: Emotional Playlists → All Meditations → My Playlists.
-            The earlier engaged-vs-new conditional reorder was removed
-            in favor of a single predictable order. */}
+        {/* ─── Library sections (fixed order — see task-175 / task-183)
+            Playlists (curated + user-built + create tile) → All
+            Meditations. The standalone "My Playlists" section was
+            removed in task-183; user playlists now appear as colored
+            blocks in the Playlists grid. */}
         {orderedSections}
 
       </ScrollView>
@@ -1032,13 +952,6 @@ export default function LibraryScreen() {
         }
         onClose={() => setMoreFor(null)}
         onAddToPlaylist={(mid) => setAddToPlaylistFor(mid)}
-      />
-
-      {/* Quick rename / delete from a My Playlists card */}
-      <PlaylistCardMenu
-        visible={editPlaylistId !== null}
-        playlistId={editPlaylistId}
-        onClose={() => setEditPlaylistId(null)}
       />
 
       {/* Upgrade prompt — opens when a free / signed-out user taps a
@@ -1156,26 +1069,6 @@ const styles = StyleSheet.create({
     marginTop: 32,
     marginBottom: 16,
   },
-  sectionHeaderWithAction: {
-    gap: 4,
-    marginTop: 32,
-    marginBottom: 16,
-    paddingRight: 4,
-  },
-  sectionHeaderTitleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  sectionAddBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   sectionTitle: {
     fontSize: 18,
     lineHeight: 24,
@@ -1229,6 +1122,37 @@ const styles = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 0.2,
   },
+  // Distinct treatment for the "+ Create your own playlist" tile that
+  // sits as the last block in the playlist grid. Inherits the moodCard
+  // footprint so it wraps with the rest, but stacks the icon, title,
+  // and helper text vertically and centers them — clearly reading as
+  // a CTA rather than a playlist card.
+  createPlaylistCard: {
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+    borderStyle: "dashed",
+  },
+  createPlaylistIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  createPlaylistTitle: {
+    fontSize: 14,
+    lineHeight: 18,
+    letterSpacing: -0.1,
+    textAlign: "center",
+  },
+  createPlaylistSubtitle: {
+    fontSize: 11,
+    lineHeight: 15,
+    textAlign: "center",
+    paddingHorizontal: 8,
+  },
   list: { gap: 16 },
   flatTrackList: {
     // Spotify-style continuous track list — no gap between rows; a
@@ -1241,80 +1165,4 @@ const styles = StyleSheet.create({
     height: StyleSheet.hairlineWidth,
     marginHorizontal: 4,
   },
-  emptyPlaylistsCard: {
-    borderRadius: 18,
-    borderWidth: 1,
-    paddingVertical: 24,
-    paddingHorizontal: 20,
-    alignItems: "center",
-    gap: 10,
-  },
-  emptyPlaylistsIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  emptyPlaylistsTitle: { fontSize: 15, lineHeight: 20 },
-  emptyPlaylistsHint: {
-    fontSize: 12,
-    lineHeight: 17,
-    textAlign: "center",
-    paddingHorizontal: 12,
-  },
-  emptyPlaylistsBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    marginTop: 6,
-  },
-  emptyPlaylistsBtnText: { fontSize: 12, letterSpacing: 0.2 },
-  playlistList: { gap: 14 },
-  playlistCard: {
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    borderRadius: 14,
-    borderWidth: 1,
-    gap: 10,
-  },
-  playlistCardHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  playlistCardActions: {
-    flexDirection: "row",
-    gap: 6,
-  },
-  playlistActionBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 4,
-    flex: 1,
-    paddingVertical: 7,
-    paddingHorizontal: 8,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  playlistActionText: {
-    fontSize: 11,
-    letterSpacing: 0.2,
-  },
-  playlistThumb: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  playlistInfo: { flex: 1, gap: 3 },
-  playlistName: { fontSize: 14, lineHeight: 18 },
-  playlistMeta: { fontSize: 11, lineHeight: 14 },
 });
