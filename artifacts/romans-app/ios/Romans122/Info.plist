@@ -28,7 +28,7 @@
         <key>CFBundleURLSchemes</key>
         <array>
           <string>romans-app</string>
-          <string>com.romans122.app</string>
+          <string>com.niparrotta.romans122</string>
         </array>
       </dict>
     </array>
