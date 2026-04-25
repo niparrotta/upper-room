@@ -95,7 +95,7 @@ export function UpgradePromptSheet({
     if (meditationId) params.prompt_meditation_id = meditationId;
     if (meditationCategory) params.prompt_mood = meditationCategory;
     if (source) params.prompt_source = source;
-    router.push({ pathname: "/upgrade", params });
+    router.push({ pathname: "/paywall", params });
   };
 
   const handleClose = () => {

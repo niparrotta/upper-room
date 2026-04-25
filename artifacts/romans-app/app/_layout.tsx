@@ -21,6 +21,7 @@ import {
   useOnboarding,
 } from "@/context/OnboardingContext";
 import { PlaylistsProvider } from "@/context/PlaylistsContext";
+import { initializeRevenueCat, SubscriptionProvider } from "@/lib/revenuecat";
 import { initAnalytics } from "@/services/analyticsBoot";
 import {
   addNotificationListeners,
@@ -35,6 +36,21 @@ SplashScreen.preventAutoHideAsync();
 // never throws, and falls back to the in-app no-op sink when the
 // PostHog env vars aren't configured.
 initAnalytics();
+
+// Configure RevenueCat at module load so the SDK is ready by the time
+// any screen calls into the subscription context. Wrapped in a
+// try/catch because the call throws synchronously if the public API
+// keys are missing — we still want the app to render in that case so
+// the user can browse free meditations and we can surface the issue
+// to the developer through the console.
+try {
+  initializeRevenueCat();
+} catch (err) {
+  console.warn(
+    "[RevenueCat] initialization skipped — paywall and subscription features will be unavailable:",
+    err,
+  );
+}
 
 const queryClient = new QueryClient();
 
@@ -103,7 +119,28 @@ function GatedNav() {
         name="upgrade"
         options={{ headerShown: false, presentation: "modal" }}
       />
+      <Stack.Screen
+        name="paywall"
+        options={{ headerShown: false, presentation: "modal" }}
+      />
     </Stack>
+  );
+}
+
+/**
+ * Drives the RevenueCat customer identity from the AuthContext user.
+ * Lives inside `AuthProvider` so it can read `user.id`; lives above the
+ * rest of the providers so `useSubscription()` is available everywhere.
+ */
+function AuthAwareSubscriptionProvider({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const { user, ready } = useAuth();
+  const userId = ready && user ? user.id : null;
+  return (
+    <SubscriptionProvider userId={userId}>{children}</SubscriptionProvider>
   );
 }
 
@@ -130,13 +167,15 @@ export default function RootLayout() {
           <GestureHandlerRootView>
             <KeyboardProvider>
               <AuthProvider>
-                <OnboardingProvider>
-                  <PlaylistsProvider>
-                    <MeditationProvider>
-                      <GatedNav />
-                    </MeditationProvider>
-                  </PlaylistsProvider>
-                </OnboardingProvider>
+                <AuthAwareSubscriptionProvider>
+                  <OnboardingProvider>
+                    <PlaylistsProvider>
+                      <MeditationProvider>
+                        <GatedNav />
+                      </MeditationProvider>
+                    </PlaylistsProvider>
+                  </OnboardingProvider>
+                </AuthAwareSubscriptionProvider>
               </AuthProvider>
             </KeyboardProvider>
           </GestureHandlerRootView>

@@ -602,7 +602,7 @@ router.post("/generate", requireAuth, async (req, res) => {
   // specific "this is premium" error instead of the more general
   // "already_generated" lock message. Free meditations fall through to
   // the existing free-tier rules below unchanged.
-  if (isMeditationLockedForUser(meditation, user)) {
+  if (await isMeditationLockedForUser(meditation, user)) {
     res.status(403).json({
       error: "premium_required",
       message: "This meditation is part of Premium.",

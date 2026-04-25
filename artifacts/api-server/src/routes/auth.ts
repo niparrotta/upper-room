@@ -41,7 +41,7 @@ function freeGenerationUsed(user: User): boolean {
   return Boolean(user.meditationGeneratedAt);
 }
 
-function publicUser(user: User) {
+async function publicUser(user: User) {
   return {
     id: user.id,
     email: user.email,
@@ -51,13 +51,15 @@ function publicUser(user: User) {
     meditationGeneratedAt: user.meditationGeneratedAt,
     freeGenerationUsed: freeGenerationUsed(user),
     /**
-     * Tier label derived server-side from `isPremiumUser`. The client
-     * uses this to render "Free" vs "Premium" indicators across the
-     * app without having to know about the underlying email allowlist.
-     * Newer servers always include it; older clients can fall back to
-     * the existing client mirror in services/access.ts.
+     * Tier label derived server-side from `isPremiumUser` (which
+     * queries RevenueCat for the active `premium` entitlement, cached
+     * for 60s per user). The client uses this to render "Free" vs
+     * "Premium" indicators across the app without having to talk to
+     * RevenueCat itself for gating decisions. Newer servers always
+     * include it; older clients can fall back to the existing client
+     * mirror in services/access.ts.
      */
-    tier: getUserTier(user),
+    tier: await getUserTier(user),
     createdAt: user.createdAt,
   };
 }

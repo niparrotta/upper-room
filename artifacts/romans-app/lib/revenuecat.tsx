@@ -1,0 +1,233 @@
+/**
+ * RevenueCat client wiring for the Expo app.
+ *
+ * Single source of truth for:
+ *   - Picking the right public API key per platform / build mode.
+ *   - Configuring RC at app boot (idempotent).
+ *   - Caching `customerInfo` and `offerings` via React Query so screens
+ *     don't each hit the SDK independently.
+ *   - Identifying / de-identifying the RC customer when our auth user
+ *     changes (sign-in, sign-out, account swap).
+ *
+ * The "premium" entitlement gates access to premium meditations and
+ * unlimited voice generation. Server-side gating in
+ * `artifacts/api-server/src/lib/access.ts` is the actual enforcement
+ * point — this module just drives the paywall UI and offers an
+ * optimistic local mirror of the entitlement.
+ */
+
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
+import { Platform } from "react-native";
+import Constants from "expo-constants";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Purchases, {
+  type CustomerInfo,
+  type PurchasesOffering,
+  type PurchasesOfferings,
+  type PurchasesPackage,
+} from "react-native-purchases";
+
+const REVENUECAT_TEST_API_KEY = process.env.EXPO_PUBLIC_REVENUECAT_TEST_API_KEY;
+const REVENUECAT_IOS_API_KEY = process.env.EXPO_PUBLIC_REVENUECAT_IOS_API_KEY;
+const REVENUECAT_ANDROID_API_KEY =
+  process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY;
+
+export const REVENUECAT_ENTITLEMENT_IDENTIFIER = "premium";
+
+/**
+ * `__DEV__` is true in Expo Go / development builds, where the App Store
+ * and Play Store SDKs cannot fulfill purchases. `executionEnvironment ===
+ * "storeClient"` covers Expo Go specifically. Web is also routed to the
+ * test store so the same UI can be exercised from a browser preview.
+ */
+function getRevenueCatApiKey(): string {
+  if (
+    !REVENUECAT_TEST_API_KEY ||
+    !REVENUECAT_IOS_API_KEY ||
+    !REVENUECAT_ANDROID_API_KEY
+  ) {
+    throw new Error(
+      "RevenueCat public API keys not configured (EXPO_PUBLIC_REVENUECAT_*_API_KEY)",
+    );
+  }
+
+  if (
+    __DEV__ ||
+    Platform.OS === "web" ||
+    Constants.executionEnvironment === "storeClient"
+  ) {
+    return REVENUECAT_TEST_API_KEY;
+  }
+
+  if (Platform.OS === "ios") return REVENUECAT_IOS_API_KEY;
+  if (Platform.OS === "android") return REVENUECAT_ANDROID_API_KEY;
+  return REVENUECAT_TEST_API_KEY;
+}
+
+/** True when the active RC API key is the Test Store key. Drives the
+ *  in-app confirmation modal that stands in for the real Apple / Play
+ *  purchase sheet. */
+export function isRevenueCatTestMode(): boolean {
+  return (
+    __DEV__ ||
+    Platform.OS === "web" ||
+    Constants.executionEnvironment === "storeClient"
+  );
+}
+
+let initialised = false;
+
+/**
+ * Configure RevenueCat exactly once per app process. Safe to call
+ * multiple times — subsequent calls no-op. Throws synchronously if
+ * env keys are missing so the caller can surface a clear error.
+ */
+export function initializeRevenueCat(): void {
+  if (initialised) return;
+  const apiKey = getRevenueCatApiKey();
+  Purchases.setLogLevel(
+    __DEV__ ? Purchases.LOG_LEVEL.DEBUG : Purchases.LOG_LEVEL.WARN,
+  );
+  Purchases.configure({ apiKey });
+  initialised = true;
+  console.log("[RevenueCat] configured");
+}
+
+function useSubscriptionContext() {
+  const queryClient = useQueryClient();
+
+  const customerInfoQuery = useQuery<CustomerInfo>({
+    queryKey: ["revenuecat", "customer-info"],
+    queryFn: () => Purchases.getCustomerInfo(),
+    staleTime: 60 * 1000,
+  });
+
+  const offeringsQuery = useQuery<PurchasesOfferings>({
+    queryKey: ["revenuecat", "offerings"],
+    queryFn: () => Purchases.getOfferings(),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const purchaseMutation = useMutation({
+    mutationFn: async (packageToPurchase: PurchasesPackage) => {
+      const { customerInfo } =
+        await Purchases.purchasePackage(packageToPurchase);
+      return customerInfo;
+    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["revenuecat", "customer-info"],
+      }),
+  });
+
+  const restoreMutation = useMutation({
+    mutationFn: () => Purchases.restorePurchases(),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["revenuecat", "customer-info"],
+      }),
+  });
+
+  const customerInfo = customerInfoQuery.data ?? null;
+  const offerings: PurchasesOfferings | null = offeringsQuery.data ?? null;
+  const currentOffering: PurchasesOffering | null = offerings?.current ?? null;
+
+  const isSubscribed = useMemo(() => {
+    if (!customerInfo) return false;
+    return Boolean(
+      customerInfo.entitlements.active[REVENUECAT_ENTITLEMENT_IDENTIFIER],
+    );
+  }, [customerInfo]);
+
+  const refreshCustomerInfo = async () => {
+    await queryClient.invalidateQueries({
+      queryKey: ["revenuecat", "customer-info"],
+    });
+  };
+
+  return {
+    customerInfo,
+    offerings,
+    currentOffering,
+    isSubscribed,
+    isLoading: customerInfoQuery.isLoading || offeringsQuery.isLoading,
+    purchase: purchaseMutation.mutateAsync,
+    restore: restoreMutation.mutateAsync,
+    refreshCustomerInfo,
+    isPurchasing: purchaseMutation.isPending,
+    isRestoring: restoreMutation.isPending,
+    purchaseError: purchaseMutation.error as Error | null,
+    restoreError: restoreMutation.error as Error | null,
+    customerInfoError: customerInfoQuery.error as Error | null,
+    offeringsError: offeringsQuery.error as Error | null,
+  };
+}
+
+type SubscriptionContextValue = ReturnType<typeof useSubscriptionContext>;
+const Context = createContext<SubscriptionContextValue | null>(null);
+
+export function SubscriptionProvider({
+  children,
+  userId,
+}: {
+  children: React.ReactNode;
+  /** Stable identifier for the signed-in user (our DB id). When this
+   *  changes we call `Purchases.logIn` so RC can attribute purchases
+   *  to the correct customer. `null` triggers `Purchases.logOut`. */
+  userId: string | null;
+}) {
+  const value = useSubscriptionContext();
+  const queryClient = useQueryClient();
+  const lastUserIdRef = useRef<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    if (!initialised) return;
+    if (lastUserIdRef.current === userId) return;
+    lastUserIdRef.current = userId;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        if (userId) {
+          await Purchases.logIn(userId);
+        } else {
+          // logOut throws if the current user is already anonymous; swallow.
+          try {
+            await Purchases.logOut();
+          } catch (err) {
+            console.log("[RevenueCat] logOut no-op:", err);
+          }
+        }
+      } catch (err) {
+        console.warn("[RevenueCat] identity sync failed:", err);
+      } finally {
+        if (!cancelled) {
+          await queryClient.invalidateQueries({
+            queryKey: ["revenuecat", "customer-info"],
+          });
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, queryClient]);
+
+  return <Context.Provider value={value}>{children}</Context.Provider>;
+}
+
+export function useSubscription(): SubscriptionContextValue {
+  const ctx = useContext(Context);
+  if (!ctx) {
+    throw new Error(
+      "useSubscription must be used within a SubscriptionProvider",
+    );
+  }
+  return ctx;
+}

@@ -1,0 +1,763 @@
+/**
+ * Premium subscription paywall.
+ *
+ * Single screen the rest of the app routes to whenever a user needs to
+ * upgrade their plan — locked premium meditations, profile "Upgrade"
+ * button, free upsell card, etc. Pricing, product names, and package
+ * details are pulled live from the RevenueCat offering so we never
+ * hard-code dollar amounts.
+ *
+ * Test-mode purchase confirmation: when the active RC API key is the
+ * test-store key (Expo Go, web preview, dev builds), the App Store /
+ * Play Store sheet does not appear, so we render a custom in-app
+ * confirmation modal instead. Production builds rely on the platform
+ * sheet exclusively.
+ *
+ * On successful purchase the screen refetches `customerInfo` (which
+ * RevenueCat now reports the entitlement on), then refreshes the
+ * server-side `tier` field via `useAuth().refresh()` so the rest of
+ * the app re-renders without needing a manual reload.
+ */
+
+import { Feather } from "@expo/vector-icons";
+import * as Haptics from "expo-haptics";
+import { LinearGradient } from "expo-linear-gradient";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  ActivityIndicator,
+  Image,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import type { PurchasesPackage } from "react-native-purchases";
+
+import { useAuth } from "@/context/AuthContext";
+import { useColors } from "@/hooks/useColors";
+import { isRevenueCatTestMode, useSubscription } from "@/lib/revenuecat";
+
+const PREMIUM_FEATURES: { icon: keyof typeof Feather.glyphMap; text: string }[] =
+  [
+    { icon: "headphones", text: "Unlock all 25 meditations" },
+    { icon: "mic", text: "Generate every meditation in your own voice" },
+    { icon: "refresh-cw", text: "Re-record and re-generate as often as you like" },
+    { icon: "heart", text: "Support the Romans 12:2 mission" },
+  ];
+
+export default function PaywallScreen() {
+  const colors = useColors();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { refresh } = useAuth();
+  const {
+    currentOffering,
+    offerings,
+    offeringsError,
+    isSubscribed,
+    isLoading,
+    purchase,
+    restore,
+    isPurchasing,
+    isRestoring,
+    refreshCustomerInfo,
+  } = useSubscription();
+
+  const params = useLocalSearchParams<{
+    next?: string;
+  }>();
+  const nextRoute = typeof params.next === "string" ? params.next : null;
+
+  const [confirmingPackage, setConfirmingPackage] =
+    useState<PurchasesPackage | null>(null);
+  const [purchaseError, setPurchaseError] = useState<string | null>(null);
+  const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
+
+  const monthlyPackage: PurchasesPackage | null = useMemo(() => {
+    if (!currentOffering) return null;
+    return (
+      currentOffering.monthly ??
+      currentOffering.availablePackages?.[0] ??
+      null
+    );
+  }, [currentOffering]);
+
+  const priceString =
+    monthlyPackage?.product.priceString ?? null;
+  const productTitle =
+    monthlyPackage?.product.title ??
+    currentOffering?.serverDescription ??
+    "Premium";
+
+  const dismissToNext = () => {
+    if (nextRoute) {
+      router.replace(nextRoute as never);
+    } else if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/");
+    }
+  };
+
+  /**
+   * If the user is already subscribed when this screen mounts (e.g. they
+   * opened it via a deep link or the entitlement was already active),
+   * dismiss right back to wherever they came from. Re-runs on
+   * subscription changes so a successful purchase also auto-dismisses.
+   */
+  useEffect(() => {
+    if (!isLoading && isSubscribed) {
+      dismissToNext();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoading, isSubscribed]);
+
+  const completePurchase = async (pkg: PurchasesPackage) => {
+    setPurchaseError(null);
+    try {
+      await purchase(pkg);
+      try {
+        await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      } catch {}
+      // Server uses the same RC entitlement to compute `tier`; refetch
+      // the user so library / profile re-render with premium unlocked.
+      await refreshCustomerInfo();
+      await refresh();
+      dismissToNext();
+    } catch (err) {
+      const e = err as { userCancelled?: boolean; message?: string } | null;
+      if (e?.userCancelled) {
+        // User backed out of the platform sheet — silent.
+        return;
+      }
+      const msg =
+        (err instanceof Error ? err.message : null) ??
+        e?.message ??
+        "Purchase could not be completed";
+      setPurchaseError(msg);
+    }
+  };
+
+  const handleSubscribePress = async () => {
+    if (!monthlyPackage) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (isRevenueCatTestMode()) {
+      // Test-store purchases don't surface a system confirmation sheet;
+      // render a custom modal so testers see what they're agreeing to.
+      setConfirmingPackage(monthlyPackage);
+      return;
+    }
+    await completePurchase(monthlyPackage);
+  };
+
+  const handleConfirmTestPurchase = async () => {
+    const pkg = confirmingPackage;
+    setConfirmingPackage(null);
+    if (pkg) await completePurchase(pkg);
+  };
+
+  const handleCancelTestPurchase = () => {
+    setConfirmingPackage(null);
+  };
+
+  const handleRestore = async () => {
+    setRestoreNotice(null);
+    setPurchaseError(null);
+    try {
+      const info = await restore();
+      const hasPremium = Boolean(info.entitlements.active.premium);
+      await refreshCustomerInfo();
+      await refresh();
+      if (hasPremium) {
+        try {
+          await Haptics.notificationAsync(
+            Haptics.NotificationFeedbackType.Success,
+          );
+        } catch {}
+        dismissToNext();
+      } else {
+        setRestoreNotice(
+          "We couldn't find an active Premium subscription on this account.",
+        );
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Restore failed — please try again.";
+      setRestoreNotice(msg);
+    }
+  };
+
+  const handleClose = () => {
+    Haptics.selectionAsync();
+    dismissToNext();
+  };
+
+  const showLoading = isLoading && !currentOffering;
+  const showOfferingError =
+    !showLoading && (!monthlyPackage || offeringsError);
+
+  return (
+    <View style={[styles.container, { backgroundColor: colors.deepNavy }]}>
+      <Image
+        source={require("@/assets/images/meditation_bg.png")}
+        style={StyleSheet.absoluteFillObject}
+        resizeMode="cover"
+      />
+      <LinearGradient
+        colors={[
+          "rgba(10,14,26,0.78)",
+          "rgba(10,14,26,0.92)",
+          "rgba(10,14,26,0.98)",
+        ]}
+        style={StyleSheet.absoluteFillObject}
+      />
+
+      <ScrollView
+        contentContainerStyle={[
+          styles.scroll,
+          {
+            paddingTop: insets.top + 16,
+            paddingBottom: insets.bottom + 32,
+          },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        <Pressable
+          onPress={handleClose}
+          hitSlop={12}
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+          style={styles.closeRow}
+        >
+          <Feather name="x" size={22} color={colors.creamMuted} />
+          <Text
+            style={[
+              styles.closeText,
+              { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
+            ]}
+          >
+            Close
+          </Text>
+        </Pressable>
+
+        <View
+          style={[
+            styles.heroBadge,
+            {
+              backgroundColor: "rgba(212,175,55,0.18)",
+              borderColor: "rgba(212,175,55,0.55)",
+            },
+          ]}
+        >
+          <Feather name="star" size={22} color={colors.gold} />
+        </View>
+
+        <Text
+          style={[
+            styles.eyebrow,
+            { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+          ]}
+        >
+          ROMANS 12:2 PREMIUM
+        </Text>
+        <Text
+          style={[
+            styles.title,
+            { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+          ]}
+        >
+          Hear every meditation in your own voice
+        </Text>
+        <Text
+          style={[
+            styles.subtitle,
+            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+          ]}
+        >
+          Premium unlocks the full library and lets you generate every
+          meditation in your own voice — as many times as you like.
+        </Text>
+
+        <View
+          style={[
+            styles.featureCard,
+            {
+              backgroundColor: "rgba(255,255,255,0.025)",
+              borderColor: "rgba(212,175,55,0.40)",
+            },
+          ]}
+        >
+          {PREMIUM_FEATURES.map((feature) => (
+            <View key={feature.text} style={styles.featureRow}>
+              <View
+                style={[
+                  styles.featureIcon,
+                  {
+                    backgroundColor: "rgba(212,175,55,0.18)",
+                    borderColor: "rgba(212,175,55,0.45)",
+                  },
+                ]}
+              >
+                <Feather name={feature.icon} size={14} color={colors.gold} />
+              </View>
+              <Text
+                style={[
+                  styles.featureText,
+                  { color: colors.cream, fontFamily: "Inter_500Medium" },
+                ]}
+              >
+                {feature.text}
+              </Text>
+            </View>
+          ))}
+        </View>
+
+        {showLoading ? (
+          <View style={styles.statusRow}>
+            <ActivityIndicator color={colors.gold} />
+            <Text
+              style={[
+                styles.statusText,
+                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+              ]}
+            >
+              Loading subscription details…
+            </Text>
+          </View>
+        ) : showOfferingError ? (
+          <View
+            style={[
+              styles.errorCard,
+              {
+                backgroundColor: "rgba(220,80,80,0.10)",
+                borderColor: "rgba(220,80,80,0.45)",
+              },
+            ]}
+          >
+            <Feather name="alert-circle" size={16} color="#F2A6A6" />
+            <Text
+              style={[
+                styles.errorText,
+                { color: colors.cream, fontFamily: "Inter_400Regular" },
+              ]}
+            >
+              We couldn&apos;t load Premium right now. Please try again in a
+              moment.
+            </Text>
+          </View>
+        ) : (
+          <>
+            <View style={styles.priceBlock}>
+              <Text
+                style={[
+                  styles.priceLabel,
+                  {
+                    color: colors.creamMuted,
+                    fontFamily: "Inter_500Medium",
+                  },
+                ]}
+              >
+                Monthly subscription
+              </Text>
+              <Text
+                style={[
+                  styles.priceValue,
+                  { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                {priceString ?? "$9.99"}
+                <Text
+                  style={[
+                    styles.priceCadence,
+                    {
+                      color: colors.creamMuted,
+                      fontFamily: "Inter_400Regular",
+                    },
+                  ]}
+                >
+                  {" "}
+                  / month
+                </Text>
+              </Text>
+              <Text
+                style={[
+                  styles.priceCancel,
+                  {
+                    color: colors.creamMuted,
+                    fontFamily: "Inter_400Regular",
+                  },
+                ]}
+              >
+                Cancel anytime — billed monthly until you cancel.
+              </Text>
+            </View>
+
+            <Pressable
+              onPress={handleSubscribePress}
+              disabled={isPurchasing || !monthlyPackage}
+              accessibilityRole="button"
+              accessibilityLabel="Subscribe to Premium"
+              style={({ pressed }) => [
+                styles.cta,
+                {
+                  backgroundColor: colors.gold,
+                  opacity: pressed || isPurchasing ? 0.85 : 1,
+                },
+              ]}
+            >
+              {isPurchasing ? (
+                <ActivityIndicator color={colors.deepNavy} />
+              ) : (
+                <>
+                  <Feather name="star" size={16} color={colors.deepNavy} />
+                  <Text
+                    style={[
+                      styles.ctaText,
+                      {
+                        color: colors.deepNavy,
+                        fontFamily: "Inter_600SemiBold",
+                      },
+                    ]}
+                  >
+                    Subscribe — {priceString ?? "$9.99"} / month
+                  </Text>
+                </>
+              )}
+            </Pressable>
+
+            {purchaseError ? (
+              <Text
+                style={[
+                  styles.errorInline,
+                  { color: "#F2A6A6", fontFamily: "Inter_400Regular" },
+                ]}
+              >
+                {purchaseError}
+              </Text>
+            ) : null}
+          </>
+        )}
+
+        <Pressable
+          onPress={handleRestore}
+          disabled={isRestoring}
+          accessibilityRole="button"
+          accessibilityLabel="Restore purchases"
+          hitSlop={6}
+          style={({ pressed }) => [
+            styles.restore,
+            { opacity: pressed || isRestoring ? 0.6 : 1 },
+          ]}
+        >
+          {isRestoring ? (
+            <ActivityIndicator color={colors.creamMuted} />
+          ) : (
+            <Text
+              style={[
+                styles.restoreText,
+                { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
+              ]}
+            >
+              Restore purchases
+            </Text>
+          )}
+        </Pressable>
+
+        {restoreNotice ? (
+          <Text
+            style={[
+              styles.errorInline,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            {restoreNotice}
+          </Text>
+        ) : null}
+
+        <Text
+          style={[
+            styles.fineprint,
+            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+          ]}
+        >
+          Subscriptions auto-renew until cancelled. Manage or cancel anytime
+          in your device&apos;s subscription settings.
+        </Text>
+      </ScrollView>
+
+      <Modal
+        visible={confirmingPackage !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={handleCancelTestPurchase}
+      >
+        <Pressable
+          style={styles.confirmBackdrop}
+          onPress={handleCancelTestPurchase}
+        >
+          <Pressable
+            onPress={() => {}}
+            style={[
+              styles.confirmCard,
+              {
+                backgroundColor: colors.midNavy,
+                borderColor: "rgba(212,175,55,0.45)",
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.confirmTitle,
+                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Confirm test purchase
+            </Text>
+            <Text
+              style={[
+                styles.confirmBody,
+                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+              ]}
+            >
+              You&apos;re about to subscribe to{" "}
+              <Text
+                style={[
+                  styles.confirmEmphasis,
+                  { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                {productTitle}
+              </Text>{" "}
+              for{" "}
+              <Text
+                style={[
+                  styles.confirmEmphasis,
+                  { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                {priceString ?? "$9.99"} / month
+              </Text>
+              . This is the RevenueCat Test Store — no real money will be
+              charged.
+            </Text>
+            <View style={styles.confirmActions}>
+              <Pressable
+                onPress={handleCancelTestPurchase}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel"
+                style={({ pressed }) => [
+                  styles.confirmButtonSecondary,
+                  {
+                    borderColor: "rgba(212,175,55,0.40)",
+                    opacity: pressed ? 0.7 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.confirmButtonSecondaryText,
+                    {
+                      color: colors.creamMuted,
+                      fontFamily: "Inter_600SemiBold",
+                    },
+                  ]}
+                >
+                  Cancel
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={handleConfirmTestPurchase}
+                accessibilityRole="button"
+                accessibilityLabel="Confirm purchase"
+                style={({ pressed }) => [
+                  styles.confirmButtonPrimary,
+                  {
+                    backgroundColor: colors.gold,
+                    opacity: pressed ? 0.85 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.confirmButtonPrimaryText,
+                    {
+                      color: colors.deepNavy,
+                      fontFamily: "Inter_600SemiBold",
+                    },
+                  ]}
+                >
+                  Confirm
+                </Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  scroll: {
+    paddingHorizontal: 24,
+    gap: 12,
+  },
+  closeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginBottom: 12,
+    alignSelf: "flex-start",
+  },
+  closeText: { fontSize: 14 },
+  heroBadge: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 8,
+  },
+  eyebrow: {
+    fontSize: 11,
+    letterSpacing: 1.6,
+    textTransform: "uppercase",
+    marginBottom: 6,
+  },
+  title: {
+    fontSize: 28,
+    lineHeight: 34,
+    letterSpacing: -0.4,
+    marginBottom: 8,
+  },
+  subtitle: { fontSize: 15, lineHeight: 22, marginBottom: 16 },
+  featureCard: {
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 16,
+    gap: 12,
+    marginBottom: 16,
+  },
+  featureRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  featureIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  featureText: { fontSize: 14, flex: 1, lineHeight: 20 },
+  statusRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 24,
+  },
+  statusText: { fontSize: 14 },
+  errorCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginVertical: 12,
+  },
+  errorText: { fontSize: 13, flex: 1, lineHeight: 18 },
+  priceBlock: {
+    paddingVertical: 8,
+    marginBottom: 12,
+  },
+  priceLabel: { fontSize: 12, letterSpacing: 1.2, textTransform: "uppercase" },
+  priceValue: { fontSize: 32, lineHeight: 38, marginTop: 4 },
+  priceCadence: { fontSize: 16, lineHeight: 22 },
+  priceCancel: { fontSize: 13, marginTop: 6, lineHeight: 18 },
+  cta: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+    paddingVertical: 16,
+    borderRadius: 14,
+    minHeight: 52,
+  },
+  ctaText: { fontSize: 16, letterSpacing: 0.2 },
+  errorInline: {
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: 8,
+    textAlign: "center",
+  },
+  restore: {
+    alignSelf: "center",
+    paddingVertical: 14,
+    paddingHorizontal: 18,
+    marginTop: 4,
+  },
+  restoreText: { fontSize: 14, letterSpacing: 0.2 },
+  fineprint: {
+    fontSize: 12,
+    lineHeight: 18,
+    textAlign: "center",
+    marginTop: 12,
+    paddingHorizontal: 8,
+  },
+  confirmBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.6)",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 24,
+  },
+  confirmCard: {
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 22,
+    gap: 12,
+    width: "100%",
+    maxWidth: 380,
+  },
+  confirmTitle: { fontSize: 18, letterSpacing: -0.2 },
+  confirmBody: { fontSize: 14, lineHeight: 20 },
+  confirmEmphasis: { fontSize: 14 },
+  confirmActions: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 8,
+    ...Platform.select({
+      web: { justifyContent: "flex-end" },
+      default: {},
+    }),
+  },
+  confirmButtonSecondary: {
+    paddingVertical: 12,
+    paddingHorizontal: 18,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    flex: 1,
+  },
+  confirmButtonSecondaryText: { fontSize: 14 },
+  confirmButtonPrimary: {
+    paddingVertical: 12,
+    paddingHorizontal: 18,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    flex: 1,
+  },
+  confirmButtonPrimaryText: { fontSize: 14 },
+});

@@ -26,6 +26,7 @@
       }
     },
     "android": {
+      "package": "com.romans122.app",
       "permissions": [
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",

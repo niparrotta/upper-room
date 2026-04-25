@@ -249,7 +249,7 @@ export default function LibraryScreen() {
 
   const handleOpenUpgrade = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    router.push("/upgrade");
+    router.push("/paywall");
   };
 
   // Slice the catalogue down to the first 5 rows when collapsed. We

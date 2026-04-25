@@ -59,13 +59,25 @@ Expo mobile app for Bible-based audio meditations.
   - Owner allowlist (`niparrotta@gmail.com`) — bypasses the one-meditation-per-user lock everywhere it's enforced (clone-voice, generate, `wrong_meditation` check) and reads `freeGenerationUsed: false` in `/auth/me`
   - Test account (`tester@romans122.app`) — every successful sign-in resets the user back to a brand-new state: nulls `customVoiceId` / `customVoiceName` / `chosenMeditationId` / `meditationGeneratedAt`, deletes per-user cached audio under `.audio_cache/custom_<userId>_*.mp3`, best-effort deletes the cloned ElevenLabs voice, and clears prior session tokens. Auto-creates the account on first sign-in. Logged with `[test-account-reset]` lines.
 - **User tier (Free vs Premium):**
-  - Server stamps `tier: "free" | "premium"` on every `publicUser()` payload via `getUserTier()` in `artifacts/api-server/src/lib/access.ts`. Currently `premium` ⇔ `isPremiumUser` ⇔ on the email allowlist.
+  - Server stamps `tier: "free" | "premium"` on every `publicUser()` payload via `getUserTier()` in `artifacts/api-server/src/lib/access.ts`. `premium` ⇔ `isPremiumUser` ⇔ either the unlimited-email allowlist OR an active RevenueCat `premium` entitlement for `app_user_id = user.id`.
+  - Server access helpers (`isPremiumUser`, `getUserTier`, `isMeditationVisibleToUser`, `isMeditationLockedForUser`) are **async** — they query RevenueCat via `lib/revenuecatClient.ts` (`listCustomerActiveEntitlements`) with a 60-second in-memory cache keyed on `user.id`. 404 from RC = silently treated as not premium. Unlimited-email users skip the RC lookup entirely. `_clearTierCache()` is exported for tests.
   - Client mirror in `artifacts/romans-app/services/access.ts` (`isPremiumUser`) prefers the server-stamped `tier` field and falls back to `isUnlimitedEmail` for older payloads and for owner-only affordances (`MeditationContext.isOwnerRef` lets cached custom files play for any meditation when the signed-in email is allowlisted).
   - UI surfaces:
-    - **Profile (`app/(tabs)/profile.tsx`)** — "Plan" section under Account: FREE/PREMIUM badge, plan title, two feature rows, and an Upgrade button for free users. Hidden for signed-out users.
-    - **Library (`app/(tabs)/index.tsx`)** — small gold PREMIUM pill in the LIBRARY eyebrow row for premium users; "Upgrade to Premium" upsell card just below Start Listening for signed-in free users.
-    - **`/upgrade` (`app/upgrade/index.tsx`)** — Premium branch checked BEFORE the locked branch: shows "You have Premium" view with a Close CTA. Free users keep the existing meditation picker / locked-state flow.
-  - Server is single source of truth for premium gating (the generate endpoint enforces `premium_required` 403); these client surfaces are visibility only.
+    - **Paywall (`app/paywall.tsx`)** — full-screen modal route registered in `_layout.tsx`. Pulls `$rc_monthly` package from `currentOffering.monthly`, displays price, perks, Subscribe / Restore / Close. In test mode (`__DEV__` || web || Expo Go) shows an in-app confirm modal that simulates the purchase; in production runs `Purchases.purchasePackage`. On success refreshes both `customerInfo` and `auth`.
+    - **Profile (`app/(tabs)/profile.tsx`)** — "Plan" card under Account: FREE/PREMIUM badge, plan title, feature rows, then a row that conditionally renders **Manage Subscription** (premium, opens `customerInfo.managementURL` via `Linking.openURL`) or **Upgrade to Premium** (free, navigates to `/paywall`). A **Restore Purchases** row below always shown for signed-in users.
+    - **Library (`app/(tabs)/index.tsx`)** — small gold PREMIUM pill in the LIBRARY eyebrow row for premium users; "Upgrade to Premium" upsell card opens `/paywall`.
+    - **`UpgradePromptSheet`** and other premium-gating prompts route to `/paywall`.
+    - **`/upgrade` (`app/upgrade/index.tsx`)** — voice-clone flow only (free users get the 1-time clone, premium users get unlimited). Premium-vs-free monetization lives in `/paywall`, not here.
+  - Server is single source of truth for premium gating (the generate endpoint enforces `premium_required` 403); client surfaces are visibility/navigation only.
+
+- **RevenueCat integration (Task #201):**
+  - **Mobile** (`artifacts/romans-app/lib/revenuecat.tsx`):
+    - Platform-aware key picker: `EXPO_PUBLIC_REVENUECAT_TEST_API_KEY` in test mode (`__DEV__` || web || Expo Go), else `EXPO_PUBLIC_REVENUECAT_IOS_API_KEY` / `_ANDROID_API_KEY`.
+    - `initializeRevenueCat()` is called once at module load in `app/_layout.tsx` (try/catch — missing keys log a warning and disable subscription features without crashing).
+    - `SubscriptionProvider` (mounted as `AuthAwareSubscriptionProvider` inside `AuthProvider`) auto-runs `Purchases.logIn(userId)` on auth changes / `Purchases.logOut` on sign-out, and exposes `useSubscription()` with React Query–cached `customerInfo` (60s) and `offerings` (5 min).
+  - **Server** (`artifacts/api-server/src/lib/revenuecatClient.ts`): wraps the RevenueCat REST SDK using credentials from the Replit `revenuecat` connector. Exports a singleton `getRevenueCatClient()` and `REVENUECAT_PROJECT_ID`.
+  - **Bundle / product config:** iOS bundle `com.romans122.app`, Android package `com.romans122.app` (set in `app.json`); RC entitlement `premium`, product `premium_monthly` ($9.99 P1M), offering `default` with package `$rc_monthly`.
+  - Env vars (set in workspace secrets, **not** committed): `EXPO_PUBLIC_REVENUECAT_TEST_API_KEY`, `EXPO_PUBLIC_REVENUECAT_IOS_API_KEY`, `EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY`, `REVENUECAT_PROJECT_ID`.
 
 **Audio architecture (3 layers):**
 1. **Bundled defaults** — `services/bundledAudio.ts` resolves `Asset.fromModule(require(...))` for all 8 default-voice MP3s and pre-warms them on app launch

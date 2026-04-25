@@ -17,6 +17,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -35,6 +36,7 @@ import {
 } from "@/context/MeditationContext";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { useColors } from "@/hooks/useColors";
+import { useSubscription } from "@/lib/revenuecat";
 import { isPremiumUser } from "@/services/access";
 import { apiDeleteVoice, hasUsedFreeGeneration } from "@/services/api";
 import type { DefaultVoice } from "@/services/bundledAudio";
@@ -53,6 +55,142 @@ interface BulkGenerateBlockProps {
   onCancel: () => void;
   onRetry: () => void;
   onDismiss: () => void;
+}
+
+// ─── Subscription management rows ─────────────────────────────────────────
+// Sit inside the Plan card and call into RevenueCat for the underlying
+// actions. Restore is shown for everyone (a returning user with a prior
+// purchase needs it before they're recognised as Premium); Manage is
+// only meaningful when there's an active subscription with a
+// store-provided management URL.
+
+function RestorePurchasesRow({
+  colors,
+}: {
+  colors: ReturnType<typeof useColors>;
+}) {
+  const { restore, isRestoring, refreshCustomerInfo } = useSubscription();
+  const { refresh } = useAuth();
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const handleRestore = async () => {
+    setNotice(null);
+    try {
+      const info = await restore();
+      const hasPremium = Boolean(info.entitlements.active.premium);
+      await refreshCustomerInfo();
+      await refresh();
+      setNotice(
+        hasPremium
+          ? "Premium restored — enjoy!"
+          : "No active Premium subscription found on this account.",
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Restore failed — please try again.";
+      setNotice(msg);
+    }
+  };
+
+  return (
+    <View style={styles.subscriptionRowWrap}>
+      <Pressable
+        onPress={handleRestore}
+        disabled={isRestoring}
+        accessibilityRole="button"
+        accessibilityLabel="Restore purchases"
+        style={({ pressed }) => [
+          styles.subscriptionRow,
+          {
+            borderColor: "rgba(212,175,55,0.30)",
+            opacity: pressed || isRestoring ? 0.7 : 1,
+          },
+        ]}
+      >
+        {isRestoring ? (
+          <ActivityIndicator size="small" color={colors.gold} />
+        ) : (
+          <Feather name="refresh-ccw" size={14} color={colors.gold} />
+        )}
+        <Text
+          style={[
+            styles.subscriptionRowText,
+            { color: colors.cream, fontFamily: "Inter_500Medium" },
+          ]}
+        >
+          Restore purchases
+        </Text>
+      </Pressable>
+      {notice ? (
+        <Text
+          style={[
+            styles.subscriptionNotice,
+            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+          ]}
+        >
+          {notice}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function ManageSubscriptionRow({
+  colors,
+}: {
+  colors: ReturnType<typeof useColors>;
+}) {
+  const { customerInfo } = useSubscription();
+  const managementURL = customerInfo?.managementURL ?? null;
+
+  const handleManage = async () => {
+    if (!managementURL) {
+      Alert.alert(
+        "Manage subscription",
+        Platform.OS === "ios"
+          ? "Open the Settings app and tap your Apple ID → Subscriptions to manage your Romans 12:2 Premium subscription."
+          : "Open the Google Play Store, tap your profile and choose Payments & subscriptions → Subscriptions to manage Romans 12:2 Premium.",
+      );
+      return;
+    }
+    try {
+      await Linking.openURL(managementURL);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Could not open the subscription page.";
+      Alert.alert("Manage subscription", msg);
+    }
+  };
+
+  return (
+    <View style={styles.subscriptionRowWrap}>
+      <Pressable
+        onPress={handleManage}
+        accessibilityRole="button"
+        accessibilityLabel="Manage subscription"
+        style={({ pressed }) => [
+          styles.subscriptionRow,
+          styles.upgradeCta,
+          {
+            borderColor: "rgba(212,175,55,0.45)",
+            opacity: pressed ? 0.85 : 1,
+          },
+        ]}
+      >
+        <Feather name="external-link" size={14} color={colors.gold} />
+        <Text
+          style={[
+            styles.subscriptionRowText,
+            { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+          ]}
+        >
+          Manage subscription
+        </Text>
+      </Pressable>
+    </View>
+  );
 }
 
 function BulkGenerateBlock({
@@ -323,6 +461,11 @@ export default function ProfileScreen() {
   const startUpgrade = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     router.push("/upgrade");
+  };
+
+  const openPaywall = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    router.push("/paywall");
   };
 
   const goToSignIn = () => {
@@ -649,54 +792,41 @@ export default function ProfileScreen() {
                   />
                 ))}
               </View>
-              {isPremium ? null : (
-                /* Visual-only CTA. Not a Pressable, no accessibilityRole
-                   "button" — tapping does nothing because real Premium
-                   purchase isn't wired yet (tracked in Task #157). The
-                   accessibilityLabel announces it as informational text so
-                   assistive tech doesn't promise an action. */
-                <View
-                  accessible
-                  accessibilityRole="text"
-                  accessibilityLabel="Upgrade to Premium — coming soon"
-                  style={[
+              {isPremium ? (
+                <ManageSubscriptionRow colors={colors} />
+              ) : (
+                <Pressable
+                  onPress={openPaywall}
+                  accessibilityRole="button"
+                  accessibilityLabel="Upgrade to Premium"
+                  style={({ pressed }) => [
                     styles.btnPrimary,
                     styles.upgradeCta,
-                    { backgroundColor: colors.gold },
+                    {
+                      backgroundColor: colors.gold,
+                      opacity: pressed ? 0.85 : 1,
+                    },
                   ]}
                 >
-                  <Feather name="arrow-up-circle" size={15} color={colors.deepNavy} />
+                  <Feather
+                    name="arrow-up-circle"
+                    size={15}
+                    color={colors.deepNavy}
+                  />
                   <Text
                     style={[
                       styles.btnPrimaryText,
-                      { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+                      {
+                        color: colors.deepNavy,
+                        fontFamily: "Inter_600SemiBold",
+                      },
                     ]}
                   >
                     Upgrade to Premium
                   </Text>
-                  <View
-                    style={[
-                      styles.comingSoonPill,
-                      {
-                        backgroundColor: "rgba(10,14,26,0.18)",
-                        borderColor: "rgba(10,14,26,0.30)",
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.comingSoonText,
-                        {
-                          color: colors.deepNavy,
-                          fontFamily: "Inter_600SemiBold",
-                        },
-                      ]}
-                    >
-                      Coming soon
-                    </Text>
-                  </View>
-                </View>
+                </Pressable>
               )}
+              <RestorePurchasesRow colors={colors} />
             </View>
           </>
         ) : null}
@@ -1346,5 +1476,30 @@ const styles = StyleSheet.create({
     fontSize: 10,
     letterSpacing: 0.8,
     textTransform: "uppercase",
+  },
+  subscriptionRowWrap: {
+    marginTop: 10,
+    gap: 6,
+  },
+  subscriptionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    backgroundColor: "rgba(255,255,255,0.025)",
+  },
+  subscriptionRowText: {
+    fontSize: 14,
+    letterSpacing: 0.2,
+  },
+  subscriptionNotice: {
+    fontSize: 12,
+    lineHeight: 16,
+    textAlign: "center",
+    paddingHorizontal: 8,
   },
 });

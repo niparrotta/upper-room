@@ -14,7 +14,7 @@ runButton = "Project"
 [agent]
 stack = "PNPM_WORKSPACE"
 expertMode = true
-integrations = ["elevenlabs:1.0.0"]
+integrations = ["elevenlabs:1.0.0", "revenuecat:1.0.0"]
 
 [postMerge]
 path = "scripts/post-merge.sh"
@@ -27,6 +27,13 @@ channel = "stable-25_05"
 
 [userenv.shared]
 ELEVEN_API_KEY = "sk_3c0329da30591a5cfebf61b7a3c6c48156f142dc67db33f4"
+EXPO_PUBLIC_REVENUECAT_TEST_API_KEY = "test_GTzoUKfXYUioOncEbtgOMHUeEFO"
+EXPO_PUBLIC_REVENUECAT_IOS_API_KEY = "appl_UxoBNerUJLyEzyNKUGuJhXWXZcW"
+EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY = "goog_oDvgcyxaAPVBFHPduWwxEKGJymi"
+REVENUECAT_PROJECT_ID = "proj3806efd9"
+REVENUECAT_TEST_STORE_APP_ID = "app7a45fc2ab2"
+REVENUECAT_APPLE_APP_STORE_APP_ID = "appf8d565ea0c"
+REVENUECAT_GOOGLE_PLAY_STORE_APP_ID = "appd6a01b8073"
 
 [[ports]]
 localPort = 8080
