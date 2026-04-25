@@ -228,7 +228,7 @@ export default function MoodPlaylistScreen() {
               { color: colors.gold, fontFamily: "Inter_600SemiBold" },
             ]}
           >
-            EMOTIONAL PLAYLIST
+            PLAYLIST
           </Text>
           <Text
             style={[

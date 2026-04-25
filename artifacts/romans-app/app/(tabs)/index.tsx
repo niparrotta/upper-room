@@ -383,7 +383,7 @@ export default function LibraryScreen() {
             { color: colors.cream, fontFamily: "Inter_600SemiBold" },
           ]}
         >
-          Emotional Playlists
+          Playlists
         </Text>
         <Text
           style={[
