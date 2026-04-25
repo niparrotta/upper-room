@@ -473,6 +473,22 @@ export default function ProfileScreen() {
     router.push("/upgrade/auth?entry=profile");
   };
 
+  // Primary signed-out CTA on Profile. Signed-in users would normally
+  // reach the upgrade picker via `startUpgrade`; we mirror that behavior
+  // here so the button stays correct even if a future change surfaces it
+  // for signed-in users. For signed-out visitors we route to the auth
+  // screen with `entry=tryVoice`, which on success continues into the
+  // upgrade picker (instead of bouncing back to Profile, which is what
+  // `entry=profile` does for the secondary "Sign in" card below).
+  const tryYourVoice = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (user) {
+      router.push("/upgrade");
+    } else {
+      router.push("/upgrade/auth?entry=tryVoice");
+    }
+  };
+
   const confirmAnd = (
     title: string,
     message: string,
@@ -573,144 +589,102 @@ export default function ProfileScreen() {
           </Text>
         </View>
 
-        {/* Account section */}
-        <SectionHeader
-          title="Account"
-          subtitle={
-            user
-              ? "You're signed in to Romans 12:2"
-              : "Sign in to record your own voice"
-          }
-          colors={colors}
-        />
-
-        {user ? (
-          <View
-            style={[
-              styles.card,
-              {
-                backgroundColor: "rgba(255,255,255,0.025)",
-                borderColor: "rgba(212,175,55,0.28)",
-              },
-            ]}
-          >
-            <View style={styles.accountRow}>
-              <View
-                style={[
-                  styles.accountIcon,
-                  {
-                    backgroundColor: colors.highlightStrong,
-                    borderColor: "rgba(212,175,55,0.40)",
-                  },
-                ]}
-              >
-                <Feather name="user" size={20} color={colors.gold} />
-              </View>
-              <View style={styles.accountText}>
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.accountEmail,
-                    { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-                  ]}
-                >
-                  {user.email}
-                </Text>
-                <Text
-                  style={[
-                    styles.accountMeta,
-                    { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-                  ]}
-                >
-                  Signed in
-                </Text>
-              </View>
-            </View>
-            <Pressable
-              onPress={handleSignOut}
-              accessibilityRole="button"
-              accessibilityLabel="Sign out"
-              style={({ pressed }) => [
-                styles.btnSecondary,
-                {
-                  borderColor: "rgba(212,175,55,0.40)",
-                  backgroundColor: "rgba(255,255,255,0.04)",
-                  opacity: pressed ? 0.85 : 1,
-                },
-              ]}
-            >
-              <Feather name="log-out" size={14} color={colors.creamMuted} />
-              <Text
-                style={[
-                  styles.btnSecondaryText,
-                  {
-                    color: colors.creamMuted,
-                    fontFamily: "Inter_600SemiBold",
-                  },
-                ]}
-              >
-                Sign out
-              </Text>
-            </Pressable>
-          </View>
-        ) : (
-          <View
-            style={[
-              styles.card,
-              {
-                backgroundColor: "rgba(255,255,255,0.025)",
-                borderColor: "rgba(212,175,55,0.28)",
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.cardTitle,
-                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              Sign in or create an account
-            </Text>
-            <Text
-              style={[
-                styles.cardBody,
-                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-              ]}
-            >
-              An account is required to record and use your own voice.
-            </Text>
-            <Pressable
-              onPress={goToSignIn}
-              accessibilityRole="button"
-              accessibilityLabel="Sign in or create an account"
-              style={({ pressed }) => [
-                styles.btnPrimary,
-                {
-                  backgroundColor: colors.gold,
-                  opacity: pressed ? 0.85 : 1,
-                },
-              ]}
-            >
-              <Feather name="log-in" size={15} color={colors.deepNavy} />
-              <Text
-                style={[
-                  styles.btnPrimaryText,
-                  { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-                ]}
-              >
-                Sign in
-              </Text>
-            </Pressable>
-          </View>
-        )}
-
-        {/* Plan section — shows the tier of the signed-in user and a
-            showcase of Premium benefits. Free users see an aspirational
-            list with a visual-only "Coming soon" CTA; Premium users see
-            the same benefits marked as already-unlocked. Hidden for
-            signed-out users since they have no account. */}
+        {/*
+          Section ordering depends on auth state:
+            • Signed in (Free or Premium):
+                Account → Plan → Default Voice → Your Voice
+              (unchanged from previous behavior)
+            • Signed out:
+                Your Voice (primary CTA) → Account (secondary) → Default Voice
+              (Task #223 — make "Try Your Voice" the obvious primary action
+               and de-prioritize the sign-in card so it reads like a
+               supporting step rather than a gate.)
+        */}
         {user ? (
           <>
+            {/* Account section (signed in) */}
+            <SectionHeader
+              title="Account"
+              subtitle="You're signed in to Romans 12:2"
+              colors={colors}
+            />
+            <View
+              style={[
+                styles.card,
+                {
+                  backgroundColor: "rgba(255,255,255,0.025)",
+                  borderColor: "rgba(212,175,55,0.28)",
+                },
+              ]}
+            >
+              <View style={styles.accountRow}>
+                <View
+                  style={[
+                    styles.accountIcon,
+                    {
+                      backgroundColor: colors.highlightStrong,
+                      borderColor: "rgba(212,175,55,0.40)",
+                    },
+                  ]}
+                >
+                  <Feather name="user" size={20} color={colors.gold} />
+                </View>
+                <View style={styles.accountText}>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.accountEmail,
+                      { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                    ]}
+                  >
+                    {user.email}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.accountMeta,
+                      {
+                        color: colors.creamMuted,
+                        fontFamily: "Inter_400Regular",
+                      },
+                    ]}
+                  >
+                    Signed in
+                  </Text>
+                </View>
+              </View>
+              <Pressable
+                onPress={handleSignOut}
+                accessibilityRole="button"
+                accessibilityLabel="Sign out"
+                style={({ pressed }) => [
+                  styles.btnSecondary,
+                  {
+                    borderColor: "rgba(212,175,55,0.40)",
+                    backgroundColor: "rgba(255,255,255,0.04)",
+                    opacity: pressed ? 0.85 : 1,
+                  },
+                ]}
+              >
+                <Feather name="log-out" size={14} color={colors.creamMuted} />
+                <Text
+                  style={[
+                    styles.btnSecondaryText,
+                    {
+                      color: colors.creamMuted,
+                      fontFamily: "Inter_600SemiBold",
+                    },
+                  ]}
+                >
+                  Sign out
+                </Text>
+              </Pressable>
+            </View>
+
+            {/* Plan section — shows the tier of the signed-in user and a
+                showcase of Premium benefits. Free users see an aspirational
+                list with a visual-only "Coming soon" CTA; Premium users see
+                the same benefits marked as already-unlocked. Hidden for
+                signed-out users since they have no account. */}
             <SectionHeader
               title="Plan"
               subtitle={
@@ -828,299 +802,476 @@ export default function ProfileScreen() {
               )}
               <RestorePurchasesRow colors={colors} />
             </View>
-          </>
-        ) : null}
 
-        {/* Default voice section */}
-        <SectionHeader
-          title="Default Voice"
-          subtitle="Used for every meditation that isn't in your own voice"
-          colors={colors}
-        />
+            {/* Default voice section */}
+            <SectionHeader
+              title="Default Voice"
+              subtitle="Used for every meditation that isn't in your own voice"
+              colors={colors}
+            />
+            <View style={styles.voiceRow}>
+              <DefaultVoiceCard
+                label="Female"
+                description="Warm, gentle"
+                active={selectedDefaultVoice === "female"}
+                loading={voiceBusy === "female"}
+                onPress={() => pickDefaultVoice("female")}
+                colors={colors}
+              />
+              <DefaultVoiceCard
+                label="Male"
+                description="Steady, grounded"
+                active={selectedDefaultVoice === "male"}
+                loading={voiceBusy === "male"}
+                onPress={() => pickDefaultVoice("male")}
+                colors={colors}
+              />
+            </View>
 
-        <View style={styles.voiceRow}>
-          <DefaultVoiceCard
-            label="Female"
-            description="Warm, gentle"
-            active={selectedDefaultVoice === "female"}
-            loading={voiceBusy === "female"}
-            onPress={() => pickDefaultVoice("female")}
-            colors={colors}
-          />
-          <DefaultVoiceCard
-            label="Male"
-            description="Steady, grounded"
-            active={selectedDefaultVoice === "male"}
-            loading={voiceBusy === "male"}
-            onPress={() => pickDefaultVoice("male")}
-            colors={colors}
-          />
-        </View>
+            {/* Your voice section (signed-in). The subtitle reflects three
+                states:
+                  1. User has a custom voice → describe what's saved.
+                  2. No custom voice but already locked (edge case where
+                     the user deleted their voice after generating) →
+                     push them toward Premium instead of dangling the
+                     free offer.
+                  3. No custom voice and unlocked → existing free-offer
+                     copy. */}
+            <SectionHeader
+              title="Your Voice"
+              subtitle={
+                user.customVoiceId
+                  ? "Your custom-voice meditation"
+                  : isLocked
+                    ? "Premium unlocks more voice meditations"
+                    : "Hear one meditation in your own voice — free"
+              }
+              colors={colors}
+            />
 
-        {/* Your voice section. The subtitle reflects three states:
-              1. User has a custom voice → describe what's saved.
-              2. No custom voice but already locked (edge case where the
-                 user deleted their voice after generating) → push them
-                 toward Premium instead of dangling the free offer.
-              3. No custom voice and unlocked → existing free-offer copy. */}
-        <SectionHeader
-          title="Your Voice"
-          subtitle={
-            user?.customVoiceId
-              ? "Your custom-voice meditation"
-              : isLocked
-                ? "Premium unlocks more voice meditations"
-                : "Hear one meditation in your own voice — free"
-          }
-          colors={colors}
-        />
-
-        {user?.customVoiceId && chosenMeditation ? (
-          <View
-            style={[
-              styles.card,
-              {
-                backgroundColor: "rgba(255,255,255,0.025)",
-                borderColor: "rgba(212,175,55,0.40)",
-              },
-            ]}
-          >
-            <View style={styles.voiceStatusHeader}>
+            {user.customVoiceId && chosenMeditation ? (
               <View
                 style={[
-                  styles.voiceStatusIcon,
-                  { backgroundColor: colors.gold },
+                  styles.card,
+                  {
+                    backgroundColor: "rgba(255,255,255,0.025)",
+                    borderColor: "rgba(212,175,55,0.40)",
+                  },
                 ]}
               >
-                <Feather name="check" size={18} color={colors.deepNavy} />
+                <View style={styles.voiceStatusHeader}>
+                  <View
+                    style={[
+                      styles.voiceStatusIcon,
+                      { backgroundColor: colors.gold },
+                    ]}
+                  >
+                    <Feather name="check" size={18} color={colors.deepNavy} />
+                  </View>
+                  <Text
+                    style={[
+                      styles.cardTitle,
+                      { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                    ]}
+                  >
+                    Your voice is ready
+                  </Text>
+                </View>
+                <Text
+                  style={[
+                    styles.cardBody,
+                    {
+                      color: colors.creamMuted,
+                      fontFamily: "Inter_400Regular",
+                    },
+                  ]}
+                >
+                  "{chosenMeditation.title}" plays in your own voice and appears
+                  first when you press Loop All. The other three meditations
+                  play in your default voice.
+                </Text>
+                {isLocked ? (
+                  <View
+                    style={[
+                      styles.lockedBanner,
+                      {
+                        backgroundColor: colors.highlight,
+                        borderColor: "rgba(212,175,55,0.40)",
+                      },
+                    ]}
+                  >
+                    <Feather name="lock" size={14} color={colors.gold} />
+                    <Text
+                      style={[
+                        styles.lockedBannerText,
+                        {
+                          color: colors.cream,
+                          fontFamily: "Inter_500Medium",
+                        },
+                      ]}
+                    >
+                      Free upgrade used — voice and meditation are locked in.
+                    </Text>
+                  </View>
+                ) : null}
+                {/* Bulk "generate all in my voice" — premium / unlimited
+                    only. Free users (whose entitlement covers exactly one
+                    meditation) don't see the button at all so we never
+                    tease an action they can't take. The progress + retry
+                    UI lives in the meditation context so it survives
+                    navigation away from Profile. */}
+                {isPremium ? (
+                  <BulkGenerateBlock
+                    colors={colors}
+                    status={bulkGenStatus}
+                    onStart={startBulkGenerate}
+                    onCancel={cancelBulkGenerate}
+                    onRetry={retryFailedBulkGenerate}
+                    onDismiss={cancelBulkGenerate}
+                  />
+                ) : null}
+                <View style={styles.voiceStatusActions}>
+                  {isLocked ? null : (
+                    <Pressable
+                      onPress={startUpgrade}
+                      accessibilityRole="button"
+                      accessibilityLabel="Re-record your voice"
+                      style={({ pressed }) => [
+                        styles.btnSecondary,
+                        {
+                          flex: 1,
+                          backgroundColor: "rgba(255,255,255,0.04)",
+                          borderColor: "rgba(212,175,55,0.40)",
+                          opacity: pressed ? 0.85 : 1,
+                        },
+                      ]}
+                    >
+                      <Feather
+                        name="refresh-ccw"
+                        size={14}
+                        color={colors.gold}
+                      />
+                      <Text
+                        style={[
+                          styles.btnSecondaryText,
+                          {
+                            color: colors.gold,
+                            fontFamily: "Inter_600SemiBold",
+                          },
+                        ]}
+                      >
+                        Re-record
+                      </Text>
+                    </Pressable>
+                  )}
+                  <Pressable
+                    onPress={handleDeleteVoice}
+                    disabled={deleting}
+                    accessibilityRole="button"
+                    accessibilityLabel="Delete your voice"
+                    style={({ pressed }) => [
+                      styles.btnSecondary,
+                      {
+                        flex: 1,
+                        backgroundColor: "rgba(255,255,255,0.04)",
+                        borderColor: colors.destructive,
+                        opacity: deleting ? 0.5 : pressed ? 0.85 : 1,
+                      },
+                    ]}
+                  >
+                    {deleting ? (
+                      <ActivityIndicator
+                        size="small"
+                        color={colors.destructive}
+                      />
+                    ) : (
+                      <Feather
+                        name="trash-2"
+                        size={14}
+                        color={colors.destructive}
+                      />
+                    )}
+                    <Text
+                      style={[
+                        styles.btnSecondaryText,
+                        {
+                          color: colors.destructive,
+                          fontFamily: "Inter_600SemiBold",
+                        },
+                      ]}
+                    >
+                      Delete
+                    </Text>
+                  </Pressable>
+                </View>
               </View>
+            ) : isLocked ? (
+              // Locked free user without a custom voice on file (edge
+              // case: they deleted their voice after generating). The
+              // free generation is already spent, so the only forward
+              // path is Premium — never re-open the upload flow per the
+              // spec.
+              <View
+                style={[
+                  styles.card,
+                  {
+                    backgroundColor: "rgba(255,255,255,0.025)",
+                    borderColor: "rgba(212,175,55,0.40)",
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.cardTitle,
+                    { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                  ]}
+                >
+                  Your free voice generation has been used
+                </Text>
+                <Text
+                  style={[
+                    styles.cardBody,
+                    {
+                      color: colors.creamMuted,
+                      fontFamily: "Inter_400Regular",
+                    },
+                  ]}
+                >
+                  Premium unlocks more voice meditations and full access to
+                  the library.
+                </Text>
+                <Pressable
+                  onPress={openPaywall}
+                  accessibilityRole="button"
+                  accessibilityLabel="Upgrade to Create More"
+                  style={({ pressed }) => [
+                    styles.btnPrimary,
+                    {
+                      backgroundColor: colors.gold,
+                      opacity: pressed ? 0.85 : 1,
+                    },
+                  ]}
+                >
+                  <Feather name="star" size={15} color={colors.deepNavy} />
+                  <Text
+                    style={[
+                      styles.btnPrimaryText,
+                      {
+                        color: colors.deepNavy,
+                        fontFamily: "Inter_600SemiBold",
+                      },
+                    ]}
+                  >
+                    Upgrade to Create More
+                  </Text>
+                </Pressable>
+              </View>
+            ) : (
+              <View
+                style={[
+                  styles.card,
+                  {
+                    backgroundColor: "rgba(255,255,255,0.025)",
+                    borderColor: "rgba(212,175,55,0.28)",
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.cardTitle,
+                    { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                  ]}
+                >
+                  Record your own voice
+                </Text>
+                <Text
+                  style={[
+                    styles.cardBody,
+                    {
+                      color: colors.creamMuted,
+                      fontFamily: "Inter_400Regular",
+                    },
+                  ]}
+                >
+                  Affirmations land deeper in your own voice. Record a short
+                  sample and we'll generate one meditation in your voice —
+                  free.
+                </Text>
+                <Pressable
+                  onPress={startUpgrade}
+                  accessibilityRole="button"
+                  accessibilityLabel="Record your voice"
+                  style={({ pressed }) => [
+                    styles.btnPrimary,
+                    {
+                      backgroundColor: colors.gold,
+                      opacity: pressed ? 0.85 : 1,
+                    },
+                  ]}
+                >
+                  <Feather name="mic" size={15} color={colors.deepNavy} />
+                  <Text
+                    style={[
+                      styles.btnPrimaryText,
+                      {
+                        color: colors.deepNavy,
+                        fontFamily: "Inter_600SemiBold",
+                      },
+                    ]}
+                  >
+                    Record your voice
+                  </Text>
+                </Pressable>
+              </View>
+            )}
+          </>
+        ) : (
+          <>
+            {/* Your Voice — primary signed-out CTA. The "Try Your Voice"
+                button is the only gold/primary button on the signed-out
+                Profile so the conversion path is unmissable. */}
+            <SectionHeader
+              title="Your Voice"
+              subtitle="Hear a meditation in your own voice"
+              colors={colors}
+            />
+            <View
+              style={[
+                styles.card,
+                {
+                  backgroundColor: "rgba(255,255,255,0.025)",
+                  borderColor: "rgba(212,175,55,0.40)",
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.cardBody,
+                  { color: colors.cream, fontFamily: "Inter_400Regular" },
+                ]}
+              >
+                What you repeatedly hear shapes your mind. When you hear truth
+                in your own voice, it goes deeper.
+              </Text>
+              <Pressable
+                onPress={tryYourVoice}
+                accessibilityRole="button"
+                accessibilityLabel="Try your voice — record a meditation in your own voice"
+                style={({ pressed }) => [
+                  styles.btnPrimary,
+                  {
+                    backgroundColor: colors.gold,
+                    opacity: pressed ? 0.85 : 1,
+                  },
+                ]}
+              >
+                <Feather name="mic" size={15} color={colors.deepNavy} />
+                <Text
+                  style={[
+                    styles.btnPrimaryText,
+                    { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+                  ]}
+                >
+                  Try Your Voice
+                </Text>
+              </Pressable>
+              <Text
+                style={[
+                  styles.btnHelperText,
+                  {
+                    color: colors.creamMuted,
+                    fontFamily: "Inter_400Regular",
+                  },
+                ]}
+              >
+                1 free meditation included
+              </Text>
+            </View>
+
+            {/* Account — secondary, de-prioritized so signing in reads as
+                a supporting step rather than a gate. Uses the secondary
+                button style to keep "Try Your Voice" above as the only
+                gold button on screen. */}
+            <SectionHeader
+              title="Account"
+              subtitle="Sign in to keep your voice and progress"
+              colors={colors}
+            />
+            <View
+              style={[
+                styles.card,
+                {
+                  backgroundColor: "rgba(255,255,255,0.025)",
+                  borderColor: "rgba(212,175,55,0.28)",
+                },
+              ]}
+            >
               <Text
                 style={[
                   styles.cardTitle,
                   { color: colors.cream, fontFamily: "Inter_600SemiBold" },
                 ]}
               >
-                Your voice is ready
+                Save your voice and progress
               </Text>
-            </View>
-            <Text
-              style={[
-                styles.cardBody,
-                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-              ]}
-            >
-              "{chosenMeditation.title}" plays in your own voice and appears
-              first when you press Loop All. The other three meditations play
-              in your default voice.
-            </Text>
-            {isLocked ? (
-              <View
+              <Text
                 style={[
-                  styles.lockedBanner,
-                  {
-                    backgroundColor: colors.highlight,
-                    borderColor: "rgba(212,175,55,0.40)",
-                  },
+                  styles.cardBody,
+                  { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
                 ]}
               >
-                <Feather name="lock" size={14} color={colors.gold} />
-                <Text
-                  style={[
-                    styles.lockedBannerText,
-                    {
-                      color: colors.cream,
-                      fontFamily: "Inter_500Medium",
-                    },
-                  ]}
-                >
-                  Free upgrade used — voice and meditation are locked in.
-                </Text>
-              </View>
-            ) : null}
-            {/* Bulk "generate all in my voice" — premium / unlimited only.
-                Free users (whose entitlement covers exactly one meditation)
-                don't see the button at all so we never tease an action they
-                can't take. The progress + retry UI lives in the meditation
-                context so it survives navigation away from Profile. */}
-            {isPremium ? (
-              <BulkGenerateBlock
-                colors={colors}
-                status={bulkGenStatus}
-                onStart={startBulkGenerate}
-                onCancel={cancelBulkGenerate}
-                onRetry={retryFailedBulkGenerate}
-                onDismiss={cancelBulkGenerate}
-              />
-            ) : null}
-            <View style={styles.voiceStatusActions}>
-              {isLocked ? null : (
-                <Pressable
-                  onPress={startUpgrade}
-                  accessibilityRole="button"
-                  accessibilityLabel="Re-record your voice"
-                  style={({ pressed }) => [
-                    styles.btnSecondary,
-                    {
-                      flex: 1,
-                      backgroundColor: "rgba(255,255,255,0.04)",
-                      borderColor: "rgba(212,175,55,0.40)",
-                      opacity: pressed ? 0.85 : 1,
-                    },
-                  ]}
-                >
-                  <Feather name="refresh-ccw" size={14} color={colors.gold} />
-                  <Text
-                    style={[
-                      styles.btnSecondaryText,
-                      { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-                    ]}
-                  >
-                    Re-record
-                  </Text>
-                </Pressable>
-              )}
+                Sign in to access your voice and continue your journey
+              </Text>
               <Pressable
-                onPress={handleDeleteVoice}
-                disabled={deleting}
+                onPress={goToSignIn}
                 accessibilityRole="button"
-                accessibilityLabel="Delete your voice"
+                accessibilityLabel="Sign in"
                 style={({ pressed }) => [
                   styles.btnSecondary,
                   {
-                    flex: 1,
+                    borderColor: "rgba(212,175,55,0.40)",
                     backgroundColor: "rgba(255,255,255,0.04)",
-                    borderColor: colors.destructive,
-                    opacity: deleting ? 0.5 : pressed ? 0.85 : 1,
+                    opacity: pressed ? 0.85 : 1,
                   },
                 ]}
               >
-                {deleting ? (
-                  <ActivityIndicator size="small" color={colors.destructive} />
-                ) : (
-                  <Feather
-                    name="trash-2"
-                    size={14}
-                    color={colors.destructive}
-                  />
-                )}
+                <Feather name="log-in" size={14} color={colors.gold} />
                 <Text
                   style={[
                     styles.btnSecondaryText,
-                    {
-                      color: colors.destructive,
-                      fontFamily: "Inter_600SemiBold",
-                    },
+                    { color: colors.gold, fontFamily: "Inter_600SemiBold" },
                   ]}
                 >
-                  Delete
+                  Sign in
                 </Text>
               </Pressable>
             </View>
-          </View>
-        ) : isLocked ? (
-          // Locked free user without a custom voice on file (edge case:
-          // they deleted their voice after generating). The free
-          // generation is already spent, so the only forward path is
-          // Premium — never re-open the upload flow per the spec.
-          <View
-            style={[
-              styles.card,
-              {
-                backgroundColor: "rgba(255,255,255,0.025)",
-                borderColor: "rgba(212,175,55,0.40)",
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.cardTitle,
-                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              Your free voice generation has been used
-            </Text>
-            <Text
-              style={[
-                styles.cardBody,
-                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-              ]}
-            >
-              Premium unlocks more voice meditations and full access to the
-              library.
-            </Text>
-            <Pressable
-              onPress={openPaywall}
-              accessibilityRole="button"
-              accessibilityLabel="Upgrade to Create More"
-              style={({ pressed }) => [
-                styles.btnPrimary,
-                {
-                  backgroundColor: colors.gold,
-                  opacity: pressed ? 0.85 : 1,
-                },
-              ]}
-            >
-              <Feather name="star" size={15} color={colors.deepNavy} />
-              <Text
-                style={[
-                  styles.btnPrimaryText,
-                  { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-                ]}
-              >
-                Upgrade to Create More
-              </Text>
-            </Pressable>
-          </View>
-        ) : (
-          <View
-            style={[
-              styles.card,
-              {
-                backgroundColor: "rgba(255,255,255,0.025)",
-                borderColor: "rgba(212,175,55,0.28)",
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.cardTitle,
-                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              Record your own voice
-            </Text>
-            <Text
-              style={[
-                styles.cardBody,
-                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-              ]}
-            >
-              Affirmations land deeper in your own voice. Record a short
-              sample and we'll generate one meditation in your voice — free.
-            </Text>
-            <Pressable
-              onPress={startUpgrade}
-              accessibilityRole="button"
-              accessibilityLabel="Record your voice"
-              style={({ pressed }) => [
-                styles.btnPrimary,
-                {
-                  backgroundColor: colors.gold,
-                  opacity: pressed ? 0.85 : 1,
-                },
-              ]}
-            >
-              <Feather name="mic" size={15} color={colors.deepNavy} />
-              <Text
-                style={[
-                  styles.btnPrimaryText,
-                  { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-                ]}
-              >
-                Record your voice
-              </Text>
-            </Pressable>
-          </View>
+
+            {/* Default voice section */}
+            <SectionHeader
+              title="Default Voice"
+              subtitle="Used for every meditation that isn't in your own voice"
+              colors={colors}
+            />
+            <View style={styles.voiceRow}>
+              <DefaultVoiceCard
+                label="Female"
+                description="Warm, gentle"
+                active={selectedDefaultVoice === "female"}
+                loading={voiceBusy === "female"}
+                onPress={() => pickDefaultVoice("female")}
+                colors={colors}
+              />
+              <DefaultVoiceCard
+                label="Male"
+                description="Steady, grounded"
+                active={selectedDefaultVoice === "male"}
+                loading={voiceBusy === "male"}
+                onPress={() => pickDefaultVoice("male")}
+                colors={colors}
+              />
+            </View>
+          </>
         )}
       </ScrollView>
     </View>
@@ -1373,6 +1524,15 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   btnSecondaryText: { fontSize: 13, letterSpacing: 0.2 },
+  // Small helper line that sits directly under the "Try Your Voice"
+  // primary CTA on the signed-out Profile, e.g. "1 free meditation
+  // included". Centered to align with the button it qualifies.
+  btnHelperText: {
+    fontSize: 12,
+    lineHeight: 16,
+    textAlign: "center",
+    marginTop: 6,
+  },
 
   // Account
   accountRow: {

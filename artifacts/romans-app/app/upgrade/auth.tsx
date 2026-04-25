@@ -24,14 +24,26 @@ export default function UpgradeAuthScreen() {
   const { signUp, signIn } = useAuth();
   const { reset: resetUpgrade } = useUpgrade();
   const params = useLocalSearchParams<{ entry?: string }>();
+  // Two entry points launch this screen as the only step on the modal
+  // stack (i.e. NOT as step 2 of the upgrade picker → auth → record →
+  // generate flow):
+  //   • entry=profile   — Account "Sign in" card on Profile. On success
+  //                       we dismiss back to Profile (today's behavior).
+  //   • entry=tryVoice  — "Try Your Voice" primary CTA on the signed-out
+  //                       Profile (Task #223). On success we continue
+  //                       directly into the upgrade picker so the user
+  //                       lands in the voice flow rather than bouncing
+  //                       back to Profile.
+  // Both share the same back/close affordance and the same need to wipe
+  // any leftover upgrade state so a future real upgrade attempt starts
+  // clean.
   const fromProfile = params.entry === "profile";
+  const fromTryVoice = params.entry === "tryVoice";
+  const launchedStandalone = fromProfile || fromTryVoice;
 
-  // When sign-in is launched directly from the Profile tab (not as part of
-  // the voice-cloning upgrade flow), wipe any leftover upgrade state so a
-  // future real upgrade attempt starts clean.
   useEffect(() => {
-    if (fromProfile) resetUpgrade();
-  }, [fromProfile, resetUpgrade]);
+    if (launchedStandalone) resetUpgrade();
+  }, [launchedStandalone, resetUpgrade]);
 
   const [mode, setMode] = useState<"signup" | "signin">("signup");
   const [email, setEmail] = useState("");
@@ -71,14 +83,23 @@ export default function UpgradeAuthScreen() {
         await signIn(email.trim(), password);
       }
       if (fromProfile) {
-        // Standalone sign-in from Profile — close the modal and stay on
-        // Profile rather than continuing into the record-your-voice step.
+        // Standalone sign-in from Profile's Account "Sign in" card —
+        // close the modal and stay on Profile rather than continuing
+        // into the record-your-voice step.
         if (router.canDismiss()) {
           router.dismissAll();
         } else {
           router.back();
         }
+      } else if (fromTryVoice) {
+        // "Try Your Voice" launched auth directly from Profile, so the
+        // user hasn't picked a meditation yet. Send them into the
+        // upgrade picker (step 1 of the voice flow) instead of
+        // /upgrade/record, which requires a chosenMeditationId.
+        router.replace("/upgrade");
       } else {
+        // Auth reached as step 2 of the picker → auth → record →
+        // generate flow — continue to the recording step.
         router.replace("/upgrade/record");
       }
     } catch (err) {
@@ -95,10 +116,11 @@ export default function UpgradeAuthScreen() {
       <ScrollView contentContainerStyle={styles.scroll}>
         <Pressable
           onPress={() => {
-            // From Profile: auth is the only screen on the upgrade modal
-            // stack, so we want to dismiss the whole modal back to Profile.
+            // From Profile (entry=profile or entry=tryVoice): auth is the
+            // only screen on the modal stack, so we dismiss the whole
+            // modal back to Profile.
             // From the upgrade flow: just go back one step to the picker.
-            if (fromProfile) {
+            if (launchedStandalone) {
               if (router.canDismiss()) {
                 router.dismissAll();
               } else {
@@ -112,7 +134,7 @@ export default function UpgradeAuthScreen() {
           style={styles.backRow}
         >
           <Feather
-            name={fromProfile ? "x" : "chevron-left"}
+            name={launchedStandalone ? "x" : "chevron-left"}
             size={22}
             color={colors.creamMuted}
           />
@@ -122,11 +144,11 @@ export default function UpgradeAuthScreen() {
               { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
             ]}
           >
-            {fromProfile ? "Close" : "Back"}
+            {launchedStandalone ? "Close" : "Back"}
           </Text>
         </Pressable>
 
-        {fromProfile ? null : (
+        {launchedStandalone ? null : (
           <Text
             style={[
               styles.eyebrow,
