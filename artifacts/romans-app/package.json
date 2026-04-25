@@ -63,6 +63,7 @@
     "expo-file-system": "~19.0.21",
     "expo-notifications": "~0.32.16",
     "expo-secure-store": "~15.0.8",
+    "posthog-react-native": "^4.43.1",
     "react-native-draggable-flatlist": "^4.0.3"
   }
 }

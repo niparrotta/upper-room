@@ -21,12 +21,20 @@ import {
   useOnboarding,
 } from "@/context/OnboardingContext";
 import { PlaylistsProvider } from "@/context/PlaylistsContext";
+import { initAnalytics } from "@/services/analyticsBoot";
 import {
   addNotificationListeners,
   registerForPushNotifications,
 } from "@/services/notifications";
 
 SplashScreen.preventAutoHideAsync();
+
+// Initialise the analytics destination (PostHog) once at module load so
+// the sink is wired before any screen has a chance to fire `track()`.
+// Safe to call at module scope: `initAnalytics()` is idempotent and
+// never throws, and falls back to the in-app no-op sink when the
+// PostHog env vars aren't configured.
+initAnalytics();
 
 const queryClient = new QueryClient();
 
