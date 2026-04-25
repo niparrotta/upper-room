@@ -107,26 +107,25 @@ https://appstoreconnect.apple.com/access/api → "Keys" tab → "+":
 2. Download the `.p8` file (you can only download it once — keep it safe).
 3. Note the **Key ID** (10 chars, shown in the table) and **Issuer ID**
    (UUID at the top of the page).
-4. Note your **App Store Connect app ID** for Romans 12:2 (the numeric
-   "Apple ID" shown on the App Information page in App Store Connect — not
-   your personal Apple ID email).
-5. Note your **Apple Team ID** (10-char string, top-right of
+4. Note your **Apple Team ID** (10-char string, top-right of
    https://developer.apple.com/account).
 
+The App Store Connect app ID for Romans 12:2 (`6763769654`) is already
+hardcoded into `eas.json` — you do not need to set it in your shell.
+
 Drop the `.p8` somewhere outside the repo (e.g. `~/.appstore/AuthKey.p8`).
-**Do not commit it.** Then export the four values into your shell — add
-these to your `~/.zshrc` / `~/.bashrc` so they're always available:
+**Do not commit it.** Then export the four remaining values into your shell —
+add these to your `~/.zshrc` / `~/.bashrc` so they're always available:
 
 ```sh
 export ASC_API_KEY_PATH="$HOME/.appstore/AuthKey_XXXXXXXXXX.p8"
 export ASC_API_KEY_ID="XXXXXXXXXX"
 export ASC_API_KEY_ISSUER_ID="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-export ASC_APP_ID="1234567890"
 export APPLE_TEAM_ID="ABCDE12345"
 ```
 
-`eas.json` reads these via `$VAR` interpolation, so no values are hardcoded
-in the repo.
+`eas.json` reads these via `$VAR` interpolation, so no secrets are
+hardcoded in the repo.
 
 ### Build + submit (every release)
 
