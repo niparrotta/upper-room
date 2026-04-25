@@ -407,17 +407,6 @@ export default function LibraryScreen() {
               />
               <Text
                 style={[
-                  styles.moodCardEyebrow,
-                  {
-                    color: "rgba(255,255,255,0.78)",
-                    fontFamily: "Inter_600SemiBold",
-                  },
-                ]}
-              >
-                PLAYLIST
-              </Text>
-              <Text
-                style={[
                   styles.moodCardLabel,
                   { color: colors.cream, fontFamily: "Inter_600SemiBold" },
                 ]}
@@ -1209,10 +1198,6 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     gap: 6,
     justifyContent: "space-between",
-  },
-  moodCardEyebrow: {
-    fontSize: 9,
-    letterSpacing: 1.4,
   },
   moodCardLabel: {
     fontSize: 16,
