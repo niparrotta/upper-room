@@ -120,6 +120,45 @@ export interface ApiError {
   message?: string;
 }
 
+/**
+ * Typed HTTP error thrown by the api helpers below whenever the server
+ * answers with a non-2xx response. Carrying the numeric `status` and
+ * the server's machine-readable `code` (the body's `error` field, e.g.
+ * "unauthorized", "premium_required") on the thrown object lets call
+ * sites differentiate auth failures from entitlement failures from
+ * generic per-item failures without resorting to fragile regex
+ * matching on the human-readable message.
+ *
+ * Background: server returns the same body shape across endpoints —
+ *   401: { error: "unauthorized",     message: "Invalid or expired session" }
+ *   403: { error: "premium_required", message: "This meditation is part of Premium" }
+ * — so by attaching `code = body.error` on the thrown error, the
+ * MeditationContext bulk-generate loop can stop the batch early with a
+ * "Sign in again" or "Restore Purchases" CTA instead of mass-failing.
+ */
+export class ApiHttpError extends Error {
+  readonly status: number;
+  readonly code: string | null;
+
+  constructor(status: number, code: string | null, message: string) {
+    super(message);
+    this.name = "ApiHttpError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/**
+ * Type guard for `ApiHttpError`. Use this rather than `instanceof` at
+ * call sites — `instanceof` fails across module boundaries / hot
+ * reload, but a name + shape check is robust.
+ */
+export function isApiHttpError(err: unknown): err is ApiHttpError {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { name?: unknown; status?: unknown };
+  return e.name === "ApiHttpError" && typeof e.status === "number";
+}
+
 async function readJson<T>(res: Response): Promise<T> {
   const text = await res.text();
   if (!text) return {} as T;
@@ -128,6 +167,23 @@ async function readJson<T>(res: Response): Promise<T> {
   } catch {
     throw new Error(`Server returned non-JSON response: ${text.slice(0, 200)}`);
   }
+}
+
+/**
+ * Helper to build an `ApiHttpError` from a non-2xx response. Reads the
+ * standard `{ error, message }` body shape; falls back to the supplied
+ * default message if the body is empty or the parser failed.
+ */
+async function httpErrorFromResponse(
+  res: Response,
+  fallbackMessage: string,
+): Promise<ApiHttpError> {
+  const body = await readJson<ApiError>(res).catch(
+    () => ({}) as Partial<ApiError>,
+  );
+  const code = typeof body.error === "string" ? body.error : null;
+  const message = body.message || body.error || fallbackMessage;
+  return new ApiHttpError(res.status, code, message);
 }
 
 export async function apiSignUp(
@@ -238,8 +294,11 @@ export async function apiGenerateAudio(
     body: JSON.stringify({ meditationId }),
   });
   if (!res.ok) {
-    const body = await readJson<ApiError>(res);
-    throw new Error(body.message || body.error || "Audio generation failed");
+    // Typed throw so the bulk-generate loop can branch on
+    // status / code (401 → re-auth, 403+premium_required →
+    // restore purchases) instead of regex-matching the
+    // localised message string.
+    throw await httpErrorFromResponse(res, "Audio generation failed");
   }
   return res.arrayBuffer();
 }
@@ -278,8 +337,7 @@ export async function apiListUserAudio(
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) {
-    const body = await readJson<ApiError>(res);
-    throw new Error(body.message || body.error || "Could not list audio");
+    throw await httpErrorFromResponse(res, "Could not list audio");
   }
   const body = await readJson<{ assets: UserAudioAssetSummary[] }>(res);
   return body.assets ?? [];
@@ -300,8 +358,7 @@ export async function apiFetchUserAudio(
     { headers: { Authorization: `Bearer ${token}` } },
   );
   if (!res.ok) {
-    const body = await readJson<ApiError>(res);
-    throw new Error(body.message || body.error || "Could not fetch audio");
+    throw await httpErrorFromResponse(res, "Could not fetch audio");
   }
   return res.arrayBuffer();
 }

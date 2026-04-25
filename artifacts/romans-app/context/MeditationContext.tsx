@@ -34,12 +34,16 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { isPremiumUser, isUnlimitedEmail } from "@/services/access";
+import { isApiHttpError } from "@/services/api";
 import { isMeditationLockedForUser } from "@/services/meditationAccess";
 import {
   audioCacheKey,
+  countAvailableCustomAudio,
+  downloadAndSaveCustomAudio,
   generateAndSaveCustomAudio,
   getCustomVoiceUri,
   getDefaultVoiceUri,
+  listServerAudioForVoice,
   meditationVersion,
   purgeOldCustomAudio,
   rehydrateUserAudioFromServer,
@@ -155,6 +159,28 @@ interface MeditationContextType {
   cancelBulkGenerate: () => void;
   /** Re-run bulk generation for just the meditations that failed. */
   retryFailedBulkGenerate: () => void;
+
+  /**
+   * Read-only summary of how much of the user's voice library is on this
+   * device right now. Drives the "X of Y in your voice on this device"
+   * line on Profile and tells the UI when a manual refresh is in flight.
+   */
+  voiceLibraryStatus: VoiceLibraryStatus;
+  /**
+   * Manual "Refresh my voice library" action. Re-runs the cloud
+   * rehydrate (free, no ElevenLabs cost) and updates
+   * `voiceLibraryStatus`.
+   *
+   * Returns a discriminated result so the UI can tell apart:
+   *   • `{ ok: true, downloaded: 0 }` — refresh succeeded, nothing new
+   *   • `{ ok: true, downloaded: N }` — refresh succeeded, N new files
+   *   • `{ ok: false, error }`        — refresh failed (network / auth)
+   *   • `{ ok: true, downloaded: 0, skipped: true }` — no custom voice
+   *
+   * Without the discriminator the Profile UI cannot distinguish a
+   * silent failure from a true "already up to date" state.
+   */
+  refreshVoiceLibrary: () => Promise<RefreshVoiceLibraryResult>;
 }
 
 /**
@@ -175,15 +201,71 @@ export type BulkGenStatus =
       total: number;
       succeeded: number;
       failed: number;
+      /**
+       * Subset of `succeeded` that came from the server's already-rendered
+       * cache instead of a fresh ElevenLabs render. Used to message the
+       * user clearly ("12 already in your voice — pulled from the cloud").
+       */
+      downloaded: number;
     }
   | {
       state: "completed";
       total: number;
       succeeded: number;
       failed: number;
+      downloaded: number;
       failedIds: string[];
       cancelled: boolean;
+      /**
+       * Discriminates WHY a run stopped early so the UI can surface a
+       * differentiated message + appropriate CTA instead of generically
+       * counting every remaining item as a per-item failure:
+       *   • "auth"        — server rejected our token (401). The user
+       *                     needs to sign in again. Bulk gen aborted.
+       *   • "entitlement" — server returned 403 premium_required. The
+       *                     user's premium status is not yet visible to
+       *                     the API server (e.g. RevenueCat still
+       *                     syncing). Show a Restore Purchases CTA.
+       *   • "user"        — the user tapped Cancel.
+       *   • null          — the run completed naturally (succeeded +
+       *                     per-item failures only, no early stop).
+       */
+      stoppedReason: "auth" | "entitlement" | "user" | null;
     };
+
+/**
+ * Snapshot of "how much of my voice library is on this device" that the
+ * Profile screen renders so a returning user immediately sees that the
+ * audio they paid for elsewhere is already accounted for.
+ *
+ *   • `available` — meditations with a saved custom-voice render under
+ *                   the current `customVoiceId` on this device.
+ *   • `total`     — meditations the user is entitled to generate
+ *                   (1 for free, the full active catalogue for premium /
+ *                   unlimited). Drives the "X of Y" denominator.
+ *   • `isRefreshing` — a manual refresh is in flight.
+ *   • `lastRefreshError` — last manual-refresh failure message (or null).
+ */
+export type RefreshVoiceLibraryResult =
+  | { ok: true; downloaded: number; skipped?: boolean }
+  | { ok: false; error: string };
+
+export interface VoiceLibraryStatus {
+  available: number;
+  total: number;
+  /**
+   * IDs of meditations whose custom-voice render is currently saved on
+   * THIS device for the signed-in user's voice. Drives both the
+   * Profile "X of Y" line and — critically — the playback resolver:
+   * any meditation in this set should play in the user's voice
+   * regardless of `chosenMeditationId`, so a premium user signing in
+   * on a new device can play every previously-rendered track in their
+   * own voice without re-tapping "Generate all".
+   */
+  availableIds: string[];
+  isRefreshing: boolean;
+  lastRefreshError: string | null;
+}
 
 // ─── Meditation data (single source of truth) ──────────────────────────────
 
@@ -624,6 +706,25 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     };
   }, []);
 
+  // Profile-visible "X of Y in your voice on this device" snapshot.
+  // Declared up here (instead of next to its action below) so the
+  // rehydrate effect just below can update it inline after the cloud
+  // pull lands without hitting a TDZ on the setter.
+  const [voiceLibraryStatus, setVoiceLibraryStatus] =
+    useState<VoiceLibraryStatus>({
+      available: 0,
+      total: 0,
+      availableIds: [],
+      isRefreshing: false,
+      lastRefreshError: null,
+    });
+
+  // Mirror of `voiceLibraryStatus.availableIds` as a Set so the resolver
+  // and badge helpers (which run on the playback hot path and use refs to
+  // keep stable callback identity) can do O(1) membership checks without
+  // depending on state in their `useCallback` deps.
+  const availableCustomIdsRef = useRef<Set<string>>(new Set());
+
   // Custom-voice cache lifecycle:
   //   • If the signed-in user has a customVoiceId, drop any other custom
   //     voices we still have on disk (different account / re-recorded voice)
@@ -654,6 +755,32 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       ).catch((err) => {
         console.warn("[Audio] server rehydrate failed:", err);
       });
+      if (cancelled) return;
+      // Refresh the Profile-visible "X of Y in your voice on this device"
+      // count after the cloud pull completes — without this, a returning
+      // user lands on Profile and sees "0 of 25" until they trigger
+      // another action that touches the count. Inlined (instead of
+      // calling `recomputeVoiceLibraryAvailability`) so this effect's
+      // dep array can stay tied to identity changes only.
+      try {
+        const { count, availableIds } = await countAvailableCustomAudio(
+          customVoiceId,
+          MEDITATIONS.map((m) => ({ id: m.id, text: m.text })),
+        );
+        if (!cancelled) {
+          const total = isPremiumUser(user) ? MEDITATIONS.length : 1;
+          availableCustomIdsRef.current = new Set(availableIds);
+          setVoiceLibraryStatus((prev) => ({
+            available: count,
+            total,
+            availableIds,
+            isRefreshing: prev.isRefreshing,
+            lastRefreshError: prev.lastRefreshError,
+          }));
+        }
+      } catch (err) {
+        console.warn("[Audio] post-rehydrate count failed:", err);
+      }
       if (cancelled || !chosenId) return;
 
       // 2) Last-resort: if the chosen meditation still isn't on disk
@@ -781,16 +908,18 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
 
   const voiceForMeditation = useCallback(
     (meditationId: string): "default" | "custom" => {
-      // Owner can have custom audio cached for any meditation, not just the
-      // chosen one (see the Library "Generate all in my voice" affordance).
-      // Reflect that in the badge so all 4 cards show "Your voice" once
-      // generated. For every other user the chosen-only rule is unchanged.
-      if (
-        customVoiceIdRef.current &&
-        (chosenMeditationIdRef.current === meditationId || isOwnerRef.current)
-      ) {
-        return "custom";
-      }
+      // A meditation should display the "Your voice" badge whenever the
+      // user actually has the custom render available for it on this
+      // device, regardless of `chosenMeditationId`. This is what makes
+      // the post-rehydrate flow on a new device feel correct: every
+      // previously-rendered meditation should show + play in the user's
+      // own voice, not just the one they originally tapped from.
+      if (!customVoiceIdRef.current) return "default";
+      if (chosenMeditationIdRef.current === meditationId) return "custom";
+      // Owner-allowlist accounts also keep the optimistic badge for the
+      // full catalogue (older affordance — preserved for clarity).
+      if (isOwnerRef.current) return "custom";
+      if (availableCustomIdsRef.current.has(meditationId)) return "custom";
       return "default";
     },
     [],
@@ -811,26 +940,37 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   const resolveAudioUri = useCallback(
     async (meditation: Meditation): Promise<ResolvedAudio> => {
       const customVoiceId = customVoiceIdRef.current;
-      const chosen = chosenMeditationIdRef.current;
       const dv = defaultVoiceRef.current;
-      const isOwner = isOwnerRef.current;
 
-      // For non-owners, only the user's chosen meditation may resolve to
-      // custom voice (matches free-tier "one and done" semantics). For the
-      // owner, prefer ANY cached custom file regardless of chosen — but
-      // still fall back to the bundled default if none exists, so the
-      // resolver never auto-generates on the playback path.
-      if (customVoiceId && (chosen === meditation.id || isOwner)) {
+      // Decide whether to attempt the custom-voice file:
+      //
+      //   • Free user: only the chosen meditation is rendered in their
+      //     voice (one-and-done semantics).
+      //   • Owner allowlist: optimistically tries any of the catalogue
+      //     (older affordance — kept for clarity).
+      //   • Premium user on a fresh device after rehydrate: any
+      //     meditation whose custom render is on disk should resolve
+      //     to it. `availableCustomIdsRef` is the source of truth for
+      //     "we actually have bytes for this one".
+      //
+      // For the chosen / owner cases we MUST surface "missing_custom"
+      // when the file isn't there, because the user explicitly expects
+      // their voice — silently falling back to the default narrator
+      // would hide regeneration failures. For the premium-rehydrated
+      // case we only enter this branch when we know the file exists,
+      // so a failure to read it is also surfaced (real I/O error).
+      const wantCustom =
+        !!customVoiceId &&
+        (chosenMeditationIdRef.current === meditation.id ||
+          isOwnerRef.current ||
+          availableCustomIdsRef.current.has(meditation.id));
+      if (customVoiceId && wantCustom) {
         const customUri = await getCustomVoiceUri(
           meditation.id,
           customVoiceId,
           meditation.textVersion,
         ).catch(() => null);
         if (customUri) return { kind: "ready", uri: customUri };
-        // The user expects to hear THEIR voice for this meditation (either
-        // their chosen track or, for the owner, any of the four). Do NOT
-        // silently fall back to the default narrator — let the caller show
-        // a clear message and offer a retry.
         return { kind: "missing_custom" };
       }
 
@@ -860,6 +1000,12 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   });
   const bulkRunningRef = useRef(false);
   const bulkCancelRef = useRef(false);
+  // Distinguishes a user-initiated cancel from a server-driven abort
+  // (401 / 403). Read once when assembling the final "completed" summary
+  // and reset on every fresh run so a stale value can't leak across runs.
+  const bulkStopReasonRef = useRef<"auth" | "entitlement" | "user" | null>(
+    null,
+  );
 
   const runBulkGenerate = useCallback(
     async (idsToGenerate: string[]) => {
@@ -869,6 +1015,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       if (bulkRunningRef.current) return;
       bulkRunningRef.current = true;
       bulkCancelRef.current = false;
+      bulkStopReasonRef.current = null;
 
       // Snapshot identity at run start so the loop can detect mid-run
       // changes (sign-out, voice re-record, account switch) and abort
@@ -908,14 +1055,30 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
             total: 0,
             succeeded: 0,
             failed: 0,
+            downloaded: 0,
             failedIds: [],
             cancelled: false,
+            stoppedReason: null,
           });
           return;
         }
 
+        // Pull the server's already-rendered asset list ONCE so the
+        // hot loop can route each item to the cheap download path
+        // (`/audio/:id`, no premium gate, no ElevenLabs spend) when
+        // possible. Returning users on a fresh device land here for
+        // every meditation — the loop never even hits the
+        // entitlement-gated `/generate` endpoint, so a transient
+        // RevenueCat sync delay can't cause spurious 403s.
+        const serverAssets = await listServerAudioForVoice(
+          startVoiceId,
+          startToken,
+          MEDITATIONS.map((m) => ({ id: m.id, text: m.text })),
+        );
+
         let succeeded = 0;
         let failed = 0;
+        let downloaded = 0;
         const failedIds: string[] = [];
 
         setBulkGenStatus({
@@ -924,10 +1087,16 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           total: queue.length,
           succeeded: 0,
           failed: 0,
+          downloaded: 0,
         });
 
         for (let i = 0; i < queue.length; i++) {
-          if (bulkCancelRef.current) break;
+          if (bulkCancelRef.current) {
+            if (bulkStopReasonRef.current === null) {
+              bulkStopReasonRef.current = "user";
+            }
+            break;
+          }
 
           // Identity invariant: if the user signed out, switched
           // accounts, or re-recorded their voice mid-run, abort the
@@ -941,6 +1110,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
             customVoiceIdRef.current !== startVoiceId
           ) {
             bulkCancelRef.current = true;
+            bulkStopReasonRef.current = "user";
             break;
           }
 
@@ -952,29 +1122,95 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
             total: queue.length,
             succeeded,
             failed,
+            downloaded,
           });
 
           try {
-            await generateAndSaveCustomAudio(
-              meditation.id,
-              startVoiceId,
-              meditation.textVersion,
-              startToken,
-            );
-            succeeded += 1;
+            if (serverAssets.has(meditation.id)) {
+              // Cheap path: bytes already exist on the server. Pull
+              // them down — no ElevenLabs spend, no premium gate, no
+              // free-tier counter advance.
+              await downloadAndSaveCustomAudio(
+                meditation.id,
+                startVoiceId,
+                meditation.textVersion,
+                startToken,
+              );
+              downloaded += 1;
+              succeeded += 1;
+            } else {
+              await generateAndSaveCustomAudio(
+                meditation.id,
+                startVoiceId,
+                meditation.textVersion,
+                startToken,
+              );
+              succeeded += 1;
+            }
           } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
             console.warn(`[BulkGen] failed for ${meditation.id}:`, msg);
-            // 401 / 403 = our token or entitlement is no longer
-            // valid; no point hammering ElevenLabs for the rest.
-            if (/\b(401|403)\b/.test(msg)) {
-              failed += 1;
-              failedIds.push(meditation.id);
-              bulkCancelRef.current = true;
-              break;
+            // Differentiate the two server-driven abort signals,
+            // using the typed `ApiHttpError` from api.ts (status +
+            // server `code` field). We deliberately do NOT regex
+            // the error message — the human-readable string is
+            // localised / phrased per endpoint and would silently
+            // miss legitimate 401/403 responses.
+            //   • 401 → our bearer token is dead. The user has to
+            //           sign in again; nothing else in this batch can
+            //           succeed.
+            //   • 403 with `premium_required` (or any 403 from the
+            //           generate endpoint) → the server doesn't see
+            //           this user as premium yet (e.g. RevenueCat
+            //           still syncing on a brand-new device). Stop
+            //           the batch and surface a Restore Purchases CTA
+            //           instead of grinding through 25 identical
+            //           403s.
+            // For both cases we count the current item as failed (it
+            // genuinely didn't render) but DON'T mass-fail the
+            // remaining queue items in the per-item counter — the
+            // post-loop reconciliation below adds the un-attempted
+            // ids to `failedIds` (so retry covers them) without
+            // inflating `failed` (so the headline stays honest).
+            if (isApiHttpError(err)) {
+              if (err.status === 401) {
+                failed += 1;
+                failedIds.push(meditation.id);
+                bulkCancelRef.current = true;
+                bulkStopReasonRef.current = "auth";
+                break;
+              }
+              if (err.status === 403) {
+                failed += 1;
+                failedIds.push(meditation.id);
+                bulkCancelRef.current = true;
+                bulkStopReasonRef.current = "entitlement";
+                break;
+              }
             }
             failed += 1;
             failedIds.push(meditation.id);
+          }
+        }
+
+        // When the run stopped early because of a server-driven gate
+        // (auth or entitlement), the remaining un-attempted items
+        // should be retry-able as soon as the user fixes the gate
+        // (Restore Purchases / Sign in again). We add them to
+        // `failedIds` here — but DON'T inflate `failed`, so the
+        // headline still honestly says "0 succeeded, 1 failed" instead
+        // of pretending 25 things were attempted.
+        if (
+          bulkStopReasonRef.current === "auth" ||
+          bulkStopReasonRef.current === "entitlement"
+        ) {
+          const lastAttempted =
+            failedIds[failedIds.length - 1] ?? null;
+          const lastIdx = lastAttempted
+            ? queue.findIndex((m) => m.id === lastAttempted)
+            : -1;
+          for (let j = lastIdx + 1; j < queue.length; j++) {
+            failedIds.push(queue[j].id);
           }
         }
 
@@ -984,14 +1220,23 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           total: queue.length,
           succeeded,
           failed,
+          downloaded,
           failedIds,
           cancelled,
+          stoppedReason: cancelled ? bulkStopReasonRef.current : null,
         });
       } finally {
         bulkRunningRef.current = false;
         bulkCancelRef.current = false;
+        // Reset for the next run; the just-completed run already
+        // captured this value into setBulkGenStatus above.
+        bulkStopReasonRef.current = null;
+        // Bulk gen mutates the on-device cache, so refresh the
+        // Profile-visible "X of Y" count when we're done.
+        void recomputeVoiceLibraryAvailability();
       }
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [token, user, showPlaybackError],
   );
 
@@ -1019,6 +1264,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       return;
     }
     bulkCancelRef.current = true;
+    bulkStopReasonRef.current = "user";
   }, []);
 
   const retryFailedBulkGenerate = useCallback(() => {
@@ -1026,6 +1272,107 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     if (bulkGenStatus.failedIds.length === 0) return;
     void runBulkGenerate(bulkGenStatus.failedIds);
   }, [bulkGenStatus, runBulkGenerate]);
+
+  // ─── Voice library availability (Profile "X of Y in your voice") ─────────
+  // The `voiceLibraryStatus` useState itself is hoisted above the
+  // rehydrate effect so that effect can update it inline; below are the
+  // helpers that drive the manual "Refresh my voice library" Profile
+  // action and the post-rehydrate scan.
+
+  // `total` for the "X of Y" line: free users can only have one
+  // meditation in their voice; premium / unlimited can have all of
+  // them. Mirror that here so the denominator matches what the
+  // server actually permits, not just the active catalogue size.
+  const entitledTotal = useMemo(() => {
+    if (!user?.customVoiceId) return 0;
+    if (isPremiumUser(user)) return MEDITATIONS.length;
+    return 1;
+  }, [user]);
+
+  const recomputeVoiceLibraryAvailability =
+    useCallback(async (): Promise<void> => {
+      const customVoiceId = customVoiceIdRef.current;
+      if (!customVoiceId) {
+        availableCustomIdsRef.current = new Set();
+        setVoiceLibraryStatus((prev) => ({
+          available: 0,
+          total: 0,
+          availableIds: [],
+          isRefreshing: false,
+          lastRefreshError: prev.lastRefreshError,
+        }));
+        return;
+      }
+      try {
+        const { count, availableIds } = await countAvailableCustomAudio(
+          customVoiceId,
+          MEDITATIONS.map((m) => ({ id: m.id, text: m.text })),
+        );
+        availableCustomIdsRef.current = new Set(availableIds);
+        setVoiceLibraryStatus((prev) => ({
+          available: count,
+          total: entitledTotal,
+          availableIds,
+          isRefreshing: prev.isRefreshing,
+          lastRefreshError: prev.lastRefreshError,
+        }));
+      } catch (err) {
+        console.warn("[Audio] availability scan failed:", err);
+      }
+    }, [entitledTotal]);
+
+  // Keep the visible count in sync whenever the user's identity, voice,
+  // or tier changes (the bg rehydrate effect below will also call this
+  // on its own, but starting from a clean baseline avoids a stale "0"
+  // flash on first paint after sign-in).
+  useEffect(() => {
+    void recomputeVoiceLibraryAvailability();
+  }, [
+    recomputeVoiceLibraryAvailability,
+    user?.id,
+    user?.customVoiceId,
+    user?.tier,
+  ]);
+
+  const refreshVoiceLibrary =
+    useCallback(async (): Promise<RefreshVoiceLibraryResult> => {
+      const customVoiceId = customVoiceIdRef.current;
+      if (!customVoiceId || !token) {
+        // Treated as a non-error no-op; the UI shouldn't show a
+        // failure state just because the user hasn't recorded a voice.
+        return { ok: true, downloaded: 0, skipped: true };
+      }
+      setVoiceLibraryStatus((prev) => ({
+        ...prev,
+        isRefreshing: true,
+        lastRefreshError: null,
+      }));
+      try {
+        const downloaded = await rehydrateUserAudioFromServer(
+          customVoiceId,
+          token,
+          MEDITATIONS.map((m) => ({ id: m.id, text: m.text })),
+        );
+        await recomputeVoiceLibraryAvailability();
+        setVoiceLibraryStatus((prev) => ({
+          ...prev,
+          isRefreshing: false,
+          lastRefreshError: null,
+        }));
+        return { ok: true, downloaded };
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Could not refresh voice library.";
+        setVoiceLibraryStatus((prev) => ({
+          ...prev,
+          isRefreshing: false,
+          lastRefreshError: msg,
+        }));
+        return { ok: false, error: msg };
+      }
+    }, [token, recomputeVoiceLibraryAvailability]);
 
   const generateCustomAudioForChosen = useCallback(
     async (
@@ -1245,13 +1592,20 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       setIsPlaying(true);
 
       const customVoiceId = customVoiceIdRef.current;
-      const chosen = chosenMeditationIdRef.current;
       const dv = defaultVoiceRef.current;
-      const isOwner = isOwnerRef.current;
-      // Mirror the same chosen-or-owner rule the resolver uses so the
-      // in-memory cache lookup hits the right key.
+      // Mirror the resolver's selection rule (chosen / owner / cached
+      // for premium-on-fresh-device) so the in-memory cache lookup hits
+      // the right key. Without the `availableCustomIdsRef` check here,
+      // a default render that's still memory-cached from before
+      // rehydrate would be served for plays that should now resolve
+      // to the user's custom voice.
+      const wantCustom =
+        !!customVoiceId &&
+        (chosenMeditationIdRef.current === meditation.id ||
+          isOwnerRef.current ||
+          availableCustomIdsRef.current.has(meditation.id));
       const cacheKey =
-        customVoiceId && (chosen === meditation.id || isOwner)
+        customVoiceId && wantCustom
           ? audioCacheKey(meditation.id, "custom", meditation.textVersion, customVoiceId)
           : audioCacheKey(meditation.id, dv, meditation.textVersion);
 
@@ -1406,12 +1760,17 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       setIsPlaying(true);
 
       const customVoiceId = customVoiceIdRef.current;
-      const chosen = chosenMeditationIdRef.current;
       const dv = defaultVoiceRef.current;
-      const isOwner = isOwnerRef.current;
-      // Mirror the same chosen-or-owner rule the resolver uses.
+      // Same selection rule as `runQueueFrom` / `resolveAudioUri`:
+      // include `availableCustomIdsRef` so a memory-cached default
+      // never wins over a now-rehydrated custom render.
+      const wantCustom =
+        !!customVoiceId &&
+        (chosenMeditationIdRef.current === meditation.id ||
+          isOwnerRef.current ||
+          availableCustomIdsRef.current.has(meditation.id));
       const cacheKey =
-        customVoiceId && (chosen === meditation.id || isOwner)
+        customVoiceId && wantCustom
           ? audioCacheKey(meditation.id, "custom", meditation.textVersion, customVoiceId)
           : audioCacheKey(meditation.id, dv, meditation.textVersion);
 
@@ -1675,6 +2034,8 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         startBulkGenerate,
         cancelBulkGenerate,
         retryFailedBulkGenerate,
+        voiceLibraryStatus,
+        refreshVoiceLibrary,
       }}
     >
       <View style={styles.flex}>

@@ -55,6 +55,24 @@ interface BulkGenerateBlockProps {
   onCancel: () => void;
   onRetry: () => void;
   onDismiss: () => void;
+  /**
+   * Invoked from the entitlement-stopped completion shape ("Premium not
+   * yet recognised"). Re-runs RevenueCat restore + reloads server-side
+   * `tier` so a follow-up retry sees the user as Premium.
+   */
+  onRestorePurchases: () => void;
+  /**
+   * Invoked from the auth-stopped completion shape (server returned
+   * 401). Sends the user to the sign-in screen so they can refresh
+   * their token before retrying.
+   */
+  onSignInAgain: () => void;
+  /**
+   * Invoked from a "premium not yet recognised" completion AFTER the
+   * user taps Restore — so they can immediately re-attempt the bulk
+   * generate without manually going back to the start.
+   */
+  isRestoringEntitlement: boolean;
 }
 
 // ─── Subscription management rows ─────────────────────────────────────────
@@ -200,6 +218,9 @@ function BulkGenerateBlock({
   onCancel,
   onRetry,
   onDismiss,
+  onRestorePurchases,
+  onSignInAgain,
+  isRestoringEntitlement,
 }: BulkGenerateBlockProps) {
   if (status.state === "running") {
     const pct =
@@ -276,65 +297,168 @@ function BulkGenerateBlock({
   }
 
   if (status.state === "completed") {
-    // Three completion shapes, all rendered in the same block:
-    //   • All-success (or nothing-to-do) → success row + Dismiss
-    //   • Partial failure                → success+failure counts + Retry
-    //   • Cancelled                      → cancelled note + Dismiss
-    const allSuccess = status.failed === 0 && !status.cancelled;
+    // Five completion shapes, all rendered in the same block:
+    //   • Up-to-date (nothing to do)         → success row + Dismiss
+    //   • All-success (some new ones)        → success row + Dismiss
+    //   • Per-item failures (no early stop)  → counts + Retry failed
+    //   • Stopped: auth (401)                → "Sign in again" CTA
+    //   • Stopped: entitlement (403)         → "Restore purchases" CTA
+    //   • Stopped: user-cancelled            → cancelled note + Dismiss
+    // Note: when downloaded > 0 we surface a sub-line so the user
+    // understands those came from the cloud (no ElevenLabs spend).
+    const stoppedAuth = status.stoppedReason === "auth";
+    const stoppedEntitlement = status.stoppedReason === "entitlement";
+    const stoppedByUser = status.stoppedReason === "user";
     const upToDate = status.total === 0;
+    const allSuccess =
+      status.failed === 0 && !status.cancelled && !upToDate;
+    const partialFailure =
+      status.failed > 0 && !stoppedAuth && !stoppedEntitlement;
+
+    const tone: "success" | "warn" | "error" = upToDate || allSuccess
+      ? "success"
+      : stoppedAuth || stoppedEntitlement || partialFailure
+        ? "error"
+        : "warn";
+
+    const bg =
+      tone === "success"
+        ? "rgba(80, 200, 120, 0.07)"
+        : tone === "error"
+          ? "rgba(220, 80, 60, 0.07)"
+          : "rgba(255,255,255,0.04)";
+    const border =
+      tone === "success"
+        ? "rgba(80, 200, 120, 0.40)"
+        : tone === "error"
+          ? "rgba(220, 80, 60, 0.40)"
+          : "rgba(255,255,255,0.20)";
+    const icon: "check-circle" | "alert-circle" | "pause-circle" =
+      tone === "success"
+        ? "check-circle"
+        : tone === "error"
+          ? "alert-circle"
+          : "pause-circle";
+    const iconColor =
+      tone === "success"
+        ? "rgb(80, 200, 120)"
+        : tone === "error"
+          ? colors.destructive
+          : colors.creamMuted;
+
+    let headline: string;
+    if (upToDate) {
+      headline = "All meditations already in your voice";
+    } else if (stoppedAuth) {
+      headline = "Signed out — please sign in again to continue";
+    } else if (stoppedEntitlement) {
+      headline = "Premium not yet recognised on this device";
+    } else if (stoppedByUser) {
+      headline = `Cancelled — ${status.succeeded} generated, ${status.failed} failed`;
+    } else if (allSuccess) {
+      headline = `${status.succeeded} meditation${status.succeeded === 1 ? "" : "s"} generated in your voice`;
+    } else {
+      headline = `${status.succeeded} succeeded, ${status.failed} failed`;
+    }
+
+    // Sub-line. When the run pulled ANY items from the cloud, mention it
+    // — that's the moment a returning user realises their library
+    // synced for free instead of being re-billed.
+    let sublineText: string | null = null;
+    if (stoppedEntitlement) {
+      sublineText =
+        "Your subscription isn't visible to the server yet. Tap Restore Purchases, then try again.";
+    } else if (stoppedAuth) {
+      sublineText = "Your session expired during generation.";
+    } else if (status.downloaded > 0 && status.succeeded > 0) {
+      sublineText = `${status.downloaded} pulled from the cloud (already in your voice — no extra generation needed).`;
+    }
+
     return (
       <View
         style={[
           styles.bulkGenBlock,
-          {
-            backgroundColor: allSuccess
-              ? "rgba(80, 200, 120, 0.07)"
-              : status.cancelled
-                ? "rgba(255,255,255,0.04)"
-                : "rgba(220, 80, 60, 0.07)",
-            borderColor: allSuccess
-              ? "rgba(80, 200, 120, 0.40)"
-              : status.cancelled
-                ? "rgba(255,255,255,0.20)"
-                : "rgba(220, 80, 60, 0.40)",
-          },
+          { backgroundColor: bg, borderColor: border },
         ]}
       >
         <View style={styles.bulkGenHeader}>
-          <Feather
-            name={
-              allSuccess
-                ? "check-circle"
-                : status.cancelled
-                  ? "pause-circle"
-                  : "alert-circle"
-            }
-            size={18}
-            color={
-              allSuccess
-                ? "rgb(80, 200, 120)"
-                : status.cancelled
-                  ? colors.creamMuted
-                  : colors.destructive
-            }
-          />
+          <Feather name={icon} size={18} color={iconColor} />
           <Text
             style={[
               styles.bulkGenTitle,
               { color: colors.cream, fontFamily: "Inter_600SemiBold" },
             ]}
           >
-            {upToDate
-              ? "All meditations already in your voice"
-              : status.cancelled
-                ? `Cancelled — ${status.succeeded} generated, ${status.failed} failed`
-                : allSuccess
-                  ? `${status.succeeded} meditation${status.succeeded === 1 ? "" : "s"} generated in your voice`
-                  : `${status.succeeded} succeeded, ${status.failed} failed`}
+            {headline}
           </Text>
         </View>
+        {sublineText ? (
+          <Text
+            style={[
+              styles.bulkGenSubtle,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            {sublineText}
+          </Text>
+        ) : null}
         <View style={styles.bulkGenActions}>
-          {status.failed > 0 ? (
+          {stoppedEntitlement ? (
+            <Pressable
+              onPress={onRestorePurchases}
+              disabled={isRestoringEntitlement}
+              accessibilityRole="button"
+              accessibilityLabel="Restore purchases and refresh premium status"
+              style={({ pressed }) => [
+                styles.btnSecondary,
+                {
+                  flex: 1,
+                  backgroundColor: "rgba(212,175,55,0.10)",
+                  borderColor: "rgba(212,175,55,0.45)",
+                  opacity: isRestoringEntitlement ? 0.6 : pressed ? 0.85 : 1,
+                },
+              ]}
+            >
+              {isRestoringEntitlement ? (
+                <ActivityIndicator size="small" color={colors.gold} />
+              ) : (
+                <Feather name="refresh-ccw" size={14} color={colors.gold} />
+              )}
+              <Text
+                style={[
+                  styles.btnSecondaryText,
+                  { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                Restore Purchases
+              </Text>
+            </Pressable>
+          ) : stoppedAuth ? (
+            <Pressable
+              onPress={onSignInAgain}
+              accessibilityRole="button"
+              accessibilityLabel="Sign in again to continue generating"
+              style={({ pressed }) => [
+                styles.btnSecondary,
+                {
+                  flex: 1,
+                  backgroundColor: "rgba(212,175,55,0.10)",
+                  borderColor: "rgba(212,175,55,0.45)",
+                  opacity: pressed ? 0.85 : 1,
+                },
+              ]}
+            >
+              <Feather name="log-in" size={14} color={colors.gold} />
+              <Text
+                style={[
+                  styles.btnSecondaryText,
+                  { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                Sign in again
+              </Text>
+            </Pressable>
+          ) : status.failed > 0 ? (
             <Pressable
               onPress={onRetry}
               accessibilityRole="button"
@@ -427,10 +551,91 @@ export default function ProfileScreen() {
     startBulkGenerate,
     cancelBulkGenerate,
     retryFailedBulkGenerate,
+    voiceLibraryStatus,
+    refreshVoiceLibrary,
   } = useMeditation();
+  const { restore, refreshCustomerInfo } = useSubscription();
 
   const [voiceBusy, setVoiceBusy] = useState<DefaultVoice | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // Tracks the entitlement-recovery flow triggered by the
+  // "Premium not yet recognised" completion shape so the bulk block
+  // can show a spinner on its own button while we round-trip
+  // RevenueCat + the API.
+  const [restoringEntitlement, setRestoringEntitlement] = useState(false);
+  // Also track "Refresh my voice library" busy state for the new
+  // Profile button so taps aren't queued while a pull is in flight.
+  const [voiceLibraryNotice, setVoiceLibraryNotice] = useState<string | null>(
+    null,
+  );
+
+  // "Generate all in my voice" entry point: before kicking off the
+  // bulk loop, force a fresh read of RevenueCat + API tier. Otherwise
+  // a brand-new device whose RC sync is still in flight would race the
+  // server's 60-second tier cache and the loop's first few items would
+  // hit 403 needlessly. After the refresh we delegate to the context
+  // action — the underlying entitlement guard there is the source of
+  // truth either way.
+  const handleStartBulkGenerate = async () => {
+    try {
+      await refreshCustomerInfo();
+    } catch {
+      // RevenueCat sync errors are non-fatal here — the context
+      // action and the server still gate properly.
+    }
+    try {
+      await refresh();
+    } catch {
+      // Same: a stale tier just produces the entitlement
+      // completion banner instead of a silent failure.
+    }
+    startBulkGenerate();
+  };
+
+  const handleRestoreFromBulk = async () => {
+    if (restoringEntitlement) return;
+    setRestoringEntitlement(true);
+    try {
+      await restore();
+      await refreshCustomerInfo();
+      await refresh();
+      // Auto-retry the failed items so a successful restore feels
+      // like one tap. retryFailedBulkGenerate is a no-op when the
+      // failed list is empty, which is the correct fallback.
+      retryFailedBulkGenerate();
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Restore failed — please try again.";
+      Alert.alert("Restore failed", msg);
+    } finally {
+      setRestoringEntitlement(false);
+    }
+  };
+
+  const handleSignInAgainFromBulk = () => {
+    router.push("/upgrade/auth?entry=profile");
+  };
+
+  const handleRefreshVoiceLibrary = async () => {
+    setVoiceLibraryNotice(null);
+    const result = await refreshVoiceLibrary();
+    if (!result.ok) {
+      // Leave `voiceLibraryNotice` null on failure — the dedicated
+      // `voiceLibraryStatus.lastRefreshError` block in the UI renders
+      // the actual error message in the right colour. Showing a
+      // misleading "Already up to date" here on failure (the previous
+      // bug) hid sync issues from the user.
+      return;
+    }
+    if (result.skipped) return;
+    setVoiceLibraryNotice(
+      result.downloaded > 0
+        ? `Pulled ${result.downloaded} new file${result.downloaded === 1 ? "" : "s"} from the cloud.`
+        : "Already up to date.",
+    );
+  };
 
   const topPad = Platform.OS === "web" ? 67 + 16 : insets.top + 16;
   const baseBotPad = Platform.OS === "web" ? 34 + 220 : insets.bottom + 220;
@@ -924,12 +1129,128 @@ export default function ProfileScreen() {
                   <BulkGenerateBlock
                     colors={colors}
                     status={bulkGenStatus}
-                    onStart={startBulkGenerate}
+                    onStart={handleStartBulkGenerate}
                     onCancel={cancelBulkGenerate}
                     onRetry={retryFailedBulkGenerate}
                     onDismiss={cancelBulkGenerate}
+                    onRestorePurchases={handleRestoreFromBulk}
+                    onSignInAgain={handleSignInAgainFromBulk}
+                    isRestoringEntitlement={restoringEntitlement}
                   />
                 ) : null}
+                {/* "Refresh my voice library" — explicit user-driven mirror
+                    of the automatic sign-in rehydrate. Surfaces the same
+                    "X of Y in your voice on this device" line so the
+                    user always knows what synced down for free vs. what
+                    still needs generating, and lets them re-pull on
+                    demand (e.g. after using another device or a fresh
+                    install). Visible to anyone with a custom voice on
+                    file, including free users on their one entitled
+                    track. */}
+                <View
+                  style={[
+                    styles.bulkGenBlock,
+                    {
+                      backgroundColor: "rgba(255,255,255,0.03)",
+                      borderColor: "rgba(255,255,255,0.16)",
+                      marginTop: 12,
+                    },
+                  ]}
+                >
+                  <View style={styles.bulkGenHeader}>
+                    <Feather name="cloud" size={16} color={colors.gold} />
+                    <Text
+                      style={[
+                        styles.bulkGenTitle,
+                        {
+                          color: colors.cream,
+                          fontFamily: "Inter_600SemiBold",
+                        },
+                      ]}
+                    >
+                      Your voice library
+                    </Text>
+                  </View>
+                  <Text
+                    style={[
+                      styles.bulkGenSubtle,
+                      {
+                        color: colors.creamMuted,
+                        fontFamily: "Inter_400Regular",
+                      },
+                    ]}
+                  >
+                    {voiceLibraryStatus.total > 0
+                      ? `${voiceLibraryStatus.available} of ${voiceLibraryStatus.total} available in your voice on this device.`
+                      : "0 available in your voice on this device."}
+                  </Text>
+                  {voiceLibraryNotice ? (
+                    <Text
+                      style={[
+                        styles.bulkGenSubtle,
+                        {
+                          color: colors.gold,
+                          fontFamily: "Inter_500Medium",
+                        },
+                      ]}
+                    >
+                      {voiceLibraryNotice}
+                    </Text>
+                  ) : voiceLibraryStatus.lastRefreshError ? (
+                    <Text
+                      style={[
+                        styles.bulkGenSubtle,
+                        {
+                          color: colors.destructive,
+                          fontFamily: "Inter_500Medium",
+                        },
+                      ]}
+                    >
+                      {voiceLibraryStatus.lastRefreshError}
+                    </Text>
+                  ) : null}
+                  <Pressable
+                    onPress={handleRefreshVoiceLibrary}
+                    disabled={voiceLibraryStatus.isRefreshing}
+                    accessibilityRole="button"
+                    accessibilityLabel="Refresh my voice library from the cloud"
+                    style={({ pressed }) => [
+                      styles.btnSecondary,
+                      {
+                        backgroundColor: "rgba(212,175,55,0.10)",
+                        borderColor: "rgba(212,175,55,0.45)",
+                        opacity: voiceLibraryStatus.isRefreshing
+                          ? 0.6
+                          : pressed
+                            ? 0.85
+                            : 1,
+                      },
+                    ]}
+                  >
+                    {voiceLibraryStatus.isRefreshing ? (
+                      <ActivityIndicator size="small" color={colors.gold} />
+                    ) : (
+                      <Feather
+                        name="refresh-ccw"
+                        size={14}
+                        color={colors.gold}
+                      />
+                    )}
+                    <Text
+                      style={[
+                        styles.btnSecondaryText,
+                        {
+                          color: colors.gold,
+                          fontFamily: "Inter_600SemiBold",
+                        },
+                      ]}
+                    >
+                      {voiceLibraryStatus.isRefreshing
+                        ? "Refreshing…"
+                        : "Refresh my voice library"}
+                    </Text>
+                  </Pressable>
+                </View>
                 <View style={styles.voiceStatusActions}>
                   {isLocked ? null : (
                     <Pressable

@@ -197,6 +197,85 @@ export async function generateAndSaveCustomAudio(
   return saveGeneratedAudio(cacheKey, data);
 }
 
+// ─── Server download (free — mirror of one rehydrate row) ─────────────────
+
+/**
+ * Pull the bytes for one already-rendered meditation down to local cache
+ * via GET /api/meditations/audio/:id. Unlike `generateAndSaveCustomAudio`
+ * this never bills ElevenLabs and never goes through the premium /
+ * already-generated gate — it just streams a previously-paid-for file.
+ *
+ * Used by bulk-generate to skip ElevenLabs for any item the server
+ * already has stored under the current (voiceId, textHash) tuple.
+ */
+export async function downloadAndSaveCustomAudio(
+  meditationId: string,
+  customVoiceId: string,
+  textVersion: string,
+  token: string,
+): Promise<string> {
+  const data = await apiFetchUserAudio(token, meditationId);
+  const cacheKey = audioCacheKey(meditationId, "custom", textVersion, customVoiceId);
+  return saveGeneratedAudio(cacheKey, data);
+}
+
+// ─── Server-side asset map ────────────────────────────────────────────────
+
+/**
+ * Set of meditation ids the server already has rendered + stored for the
+ * signed-in user under the current `(customVoiceId, textHash, renderVersion)`
+ * tuple. Bulk-generate uses this so it can `downloadAndSaveCustomAudio`
+ * (free + bypasses the entitlement gate) instead of `generate` for any
+ * meditation already on the server. Returns an empty set on error so the
+ * caller falls back to the slower generate path safely.
+ */
+export async function listServerAudioForVoice(
+  customVoiceId: string,
+  token: string,
+  meditations: { id: string; text: string }[],
+): Promise<Set<string>> {
+  let assets: Awaited<ReturnType<typeof apiListUserAudio>> = [];
+  try {
+    assets = await apiListUserAudio(token);
+  } catch (err) {
+    console.warn("[AudioGen] server asset list failed:", err);
+    return new Set();
+  }
+  const expectedHashByMed: Record<string, string> = {};
+  for (const m of meditations) expectedHashByMed[m.id] = hashText(m.text);
+
+  const ids = new Set<string>();
+  for (const asset of assets) {
+    if (asset.voiceId !== customVoiceId) continue;
+    if (asset.renderVersion !== AUDIO_RENDER_VERSION) continue;
+    const expected = expectedHashByMed[asset.meditationId];
+    if (!expected || asset.textHash !== expected) continue;
+    ids.add(asset.meditationId);
+  }
+  return ids;
+}
+
+// ─── Local availability count (for "X of Y in your voice on this device") ─
+
+/**
+ * Count the meditations whose custom-voice render is already saved on
+ * THIS device for the given voice. Walks the standard cache-key lookup
+ * path so it stays in lockstep with the resolver / rehydrate logic.
+ */
+export async function countAvailableCustomAudio(
+  customVoiceId: string,
+  meditations: { id: string; text: string }[],
+): Promise<{ count: number; availableIds: string[] }> {
+  const availableIds: string[] = [];
+  for (const m of meditations) {
+    const textVersion = `${hashText(m.text)}_v${AUDIO_RENDER_VERSION}`;
+    const cacheKey = audioCacheKey(m.id, "custom", textVersion, customVoiceId);
+    const existing = await getSavedAudio(cacheKey).catch(() => null);
+    if (existing) availableIds.push(m.id);
+  }
+  return { count: availableIds.length, availableIds };
+}
+
 // ─── Cloud rehydrate (free — pulls bytes saved on the server) ────────────
 
 /**
