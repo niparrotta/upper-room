@@ -13,6 +13,7 @@
  */
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { ENABLE_STARTUP_SERVICES } from "@/constants/featureFlags";
 import React, {
   createContext,
   useCallback,
@@ -41,6 +42,12 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
+    if (!ENABLE_STARTUP_SERVICES) {
+      // Crash-isolation: skip AsyncStorage hydration. Default voice
+      // fallback in the consumer hook below keeps the app functional.
+      setReady(true);
+      return;
+    }
     let cancelled = false;
     (async () => {
       try {

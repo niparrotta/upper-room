@@ -7,6 +7,7 @@
  */
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { ENABLE_STARTUP_SERVICES } from "@/constants/featureFlags";
 import React, {
   createContext,
   useCallback,
@@ -79,6 +80,12 @@ export function PlaylistsProvider({ children }: { children: React.ReactNode }) {
 
   // Hydrate from disk once.
   useEffect(() => {
+    if (!ENABLE_STARTUP_SERVICES) {
+      // Crash-isolation: skip AsyncStorage hydration. App starts with
+      // no playlists; user can create them mid-session.
+      setReady(true);
+      return;
+    }
     let cancelled = false;
     (async () => {
       try {
