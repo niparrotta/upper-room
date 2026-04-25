@@ -44,7 +44,7 @@ import {
   apiUpdateProfile,
   hasUsedFreeGeneration,
 } from "@/services/api";
-import type { DefaultVoice } from "@/services/bundledAudio";
+import type { DefaultVoice, VoicePreference } from "@/services/bundledAudio";
 
 // ─── Bulk-generate sub-component ──────────────────────────────────────────
 // Lives in this file (kept colocated with the only screen that renders it)
@@ -549,7 +549,11 @@ export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { user, token, signOut, refresh, setUser } = useAuth();
-  const { selectedDefaultVoice, setDefaultVoice } = useOnboarding();
+  const {
+    voicePreference,
+    defaultNarrator,
+    setVoicePreference,
+  } = useOnboarding();
   const {
     currentTrack,
     bulkGenStatus,
@@ -561,7 +565,7 @@ export default function ProfileScreen() {
   } = useMeditation();
   const { restore, refreshCustomerInfo } = useSubscription();
 
-  const [voiceBusy, setVoiceBusy] = useState<DefaultVoice | null>(null);
+  const [voiceBusy, setVoiceBusy] = useState<VoicePreference | null>(null);
   const [deleting, setDeleting] = useState(false);
   // Inline name-editor state for the account card. `editingName` toggles
   // the input vs. the read-only label; `nameDraft` holds the in-progress
@@ -667,13 +671,34 @@ export default function ProfileScreen() {
   // plan to show.
   const isPremium = isPremiumUser(user);
 
-  const pickDefaultVoice = async (v: DefaultVoice) => {
-    if (voiceBusy || selectedDefaultVoice === v) return;
+  // Whether the three-button picker (Female / Male / Original) should
+  // render. Original only makes sense once the user has actually
+  // recorded a voice — if they delete it later the picker collapses
+  // back to the two-button layout, which mirrors the existing behaviour
+  // of the "Your voice" card below.
+  const showOriginalOption = !!user?.customVoiceId;
+
+  // The active highlight reflects what's actually about to play. We
+  // intentionally do NOT light up "Original" when a user with no
+  // custom voice has a stale `voicePreference === "original"` value
+  // (edge case: deleted voice while pref was original) — that would
+  // mislead them into thinking the bundled-narrator fallback was their
+  // own voice. In that case we fall back to highlighting the bundled
+  // narrator that will actually be heard.
+  const activeVoiceKey: VoicePreference =
+    voicePreference === "original" && showOriginalOption
+      ? "original"
+      : voicePreference === "female" || voicePreference === "male"
+        ? voicePreference
+        : defaultNarrator;
+
+  const pickVoicePreference = async (v: VoicePreference) => {
+    if (voiceBusy || activeVoiceKey === v) return;
     setVoiceBusy(v);
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     } catch {}
-    await setDefaultVoice(v);
+    await setVoicePreference(v);
     setVoiceBusy(null);
   };
 
@@ -1238,29 +1263,47 @@ export default function ProfileScreen() {
               <RestorePurchasesRow colors={colors} />
             </View>
 
-            {/* Default voice section */}
+            {/* Default voice section. With a recorded custom voice
+                this expands to a 3-button picker (Female / Male /
+                Original); otherwise it stays as the original 2-button
+                picker. Switching is instant and never re-runs
+                generation — see Task #274. */}
             <SectionHeader
               title="Default Voice"
-              subtitle="Used for every meditation that isn't in your own voice"
+              subtitle={
+                showOriginalOption
+                  ? "Switch instantly between the bundled narrators and your own voice — no re-generation."
+                  : "Used for every meditation that isn't in your own voice"
+              }
               colors={colors}
             />
             <View style={styles.voiceRow}>
               <DefaultVoiceCard
                 label="Female"
                 description="Warm, gentle"
-                active={selectedDefaultVoice === "female"}
+                active={activeVoiceKey === "female"}
                 loading={voiceBusy === "female"}
-                onPress={() => pickDefaultVoice("female")}
+                onPress={() => pickVoicePreference("female")}
                 colors={colors}
               />
               <DefaultVoiceCard
                 label="Male"
                 description="Steady, grounded"
-                active={selectedDefaultVoice === "male"}
+                active={activeVoiceKey === "male"}
                 loading={voiceBusy === "male"}
-                onPress={() => pickDefaultVoice("male")}
+                onPress={() => pickVoicePreference("male")}
                 colors={colors}
               />
+              {showOriginalOption ? (
+                <DefaultVoiceCard
+                  label="Your voice"
+                  description="Plays your own recording"
+                  active={activeVoiceKey === "original"}
+                  loading={voiceBusy === "original"}
+                  onPress={() => pickVoicePreference("original")}
+                  colors={colors}
+                />
+              ) : null}
             </View>
 
             {/* Your voice section (signed-in). The subtitle reflects three
@@ -1798,7 +1841,9 @@ export default function ProfileScreen() {
               </Pressable>
             </View>
 
-            {/* Default voice section */}
+            {/* Default voice section — signed-out users can never have a
+                custom voice, so the picker stays as the original
+                two-button layout (Task #274). */}
             <SectionHeader
               title="Default Voice"
               subtitle="Used for every meditation that isn't in your own voice"
@@ -1808,17 +1853,17 @@ export default function ProfileScreen() {
               <DefaultVoiceCard
                 label="Female"
                 description="Warm, gentle"
-                active={selectedDefaultVoice === "female"}
+                active={activeVoiceKey === "female"}
                 loading={voiceBusy === "female"}
-                onPress={() => pickDefaultVoice("female")}
+                onPress={() => pickVoicePreference("female")}
                 colors={colors}
               />
               <DefaultVoiceCard
                 label="Male"
                 description="Steady, grounded"
-                active={selectedDefaultVoice === "male"}
+                active={activeVoiceKey === "male"}
                 loading={voiceBusy === "male"}
-                onPress={() => pickDefaultVoice("male")}
+                onPress={() => pickVoicePreference("male")}
                 colors={colors}
               />
             </View>

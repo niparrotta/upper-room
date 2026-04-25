@@ -15,6 +15,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useAuth } from "@/context/AuthContext";
+import { useOnboarding } from "@/context/OnboardingContext";
 import { useUpgrade } from "@/context/UpgradeContext";
 import { useColors } from "@/hooks/useColors";
 
@@ -22,6 +23,7 @@ export default function UpgradeAuthScreen() {
   const colors = useColors();
   const router = useRouter();
   const { signUp, signIn } = useAuth();
+  const { hasStoredPreference } = useOnboarding();
   const { reset: resetUpgrade } = useUpgrade();
   const params = useLocalSearchParams<{ entry?: string }>();
   // Two entry points launch this screen as the only step on the modal
@@ -87,24 +89,35 @@ export default function UpgradeAuthScreen() {
       } else {
         await signIn(email.trim(), password);
       }
-      if (fromProfile) {
-        // Standalone sign-in from Profile's Account "Sign in" card —
-        // close the modal and stay on Profile rather than continuing
-        // into the record-your-voice step.
+      // Each entry point has its own post-auth destination. We compute
+      // it once here so the post-sign-in narrator picker (Task #274)
+      // can stand in front of the same destinations consistently.
+      //   • fromProfile  → close the modal and stay on Profile.
+      //   • fromTryVoice → /upgrade (the user hasn't picked a meditation
+      //                    yet, so /upgrade/record would dead-end).
+      //   • default      → /upgrade/record (step 3 of the picker → auth
+      //                    → record → generate flow).
+      const next: "dismiss" | "upgrade" | "record" = fromProfile
+        ? "dismiss"
+        : fromTryVoice
+          ? "upgrade"
+          : "record";
+      // First-time-on-this-device guard: a user who has never picked a
+      // narrator gets the picker BEFORE the destination so they don't
+      // start playback under the silent fallback. Returning users with
+      // a stored preference skip the picker entirely (the existing
+      // behaviour, preserved here).
+      if (!hasStoredPreference) {
+        router.replace(`/upgrade/voice?next=${next}`);
+      } else if (next === "dismiss") {
         if (router.canDismiss()) {
           router.dismissAll();
         } else {
           router.back();
         }
-      } else if (fromTryVoice) {
-        // "Try Your Voice" launched auth directly from Profile, so the
-        // user hasn't picked a meditation yet. Send them into the
-        // upgrade picker (step 1 of the voice flow) instead of
-        // /upgrade/record, which requires a chosenMeditationId.
+      } else if (next === "upgrade") {
         router.replace("/upgrade");
       } else {
-        // Auth reached as step 2 of the picker → auth → record →
-        // generate flow — continue to the recording step.
         router.replace("/upgrade/record");
       }
     } catch (err) {

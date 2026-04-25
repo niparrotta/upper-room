@@ -14,6 +14,15 @@ import { Platform } from "react-native";
 
 export type DefaultVoice = "female" | "male";
 
+/**
+ * The user's active narrator preference. `"original"` means "play the
+ * user's own cloned voice when a cached render exists, otherwise fall
+ * back to the stored DefaultVoice". The two-button picker (no custom
+ * voice) only writes "female" / "male"; the three-button Profile picker
+ * (with custom voice) can additionally write "original".
+ */
+export type VoicePreference = DefaultVoice | "original";
+
 type BundleMap = Record<string, Record<DefaultVoice, number>>;
 
 const BUNDLE: BundleMap = {

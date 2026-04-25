@@ -49,7 +49,11 @@ import {
   rehydrateUserAudioFromServerWithRetry,
   _memCache,
 } from "@/services/audioGenerationService";
-import { preloadBundledAudio, type DefaultVoice } from "@/services/bundledAudio";
+import {
+  preloadBundledAudio,
+  type DefaultVoice,
+  type VoicePreference,
+} from "@/services/bundledAudio";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -629,8 +633,8 @@ const MeditationContext = createContext<MeditationContextType | null>(null);
 
 export function MeditationProvider({ children }: { children: React.ReactNode }) {
   const { user, token } = useAuth();
-  const { selectedDefaultVoice } = useOnboarding();
-  const defaultVoice: DefaultVoice = selectedDefaultVoice ?? "female";
+  const { defaultNarrator, voicePreference } = useOnboarding();
+  const defaultVoice: DefaultVoice = defaultNarrator;
 
   const [currentMeditationIndex, setCurrentMeditationIndex] = useState(-1);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -654,6 +658,12 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   const queuePosRef = useRef(-1);
   const loopModeRef = useRef<LoopMode>("off");
   const defaultVoiceRef = useRef<DefaultVoice>(defaultVoice);
+  // Active voice preference. Drives the resolver / cache-key choice
+  // between bundled narrator and the user's cloned voice. `null` means
+  // "user has not picked yet" — playback then behaves as the bundled
+  // default narrator (defensive fallback; the sign-in picker prevents
+  // most users from ever ending up here).
+  const voicePreferenceRef = useRef<VoicePreference | null>(voicePreference);
   const customVoiceIdRef = useRef<string | null>(user?.customVoiceId ?? null);
   const chosenMeditationIdRef = useRef<string | null>(
     user?.chosenMeditationId ?? null,
@@ -675,6 +685,18 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   useEffect(() => {
     defaultVoiceRef.current = defaultVoice;
   }, [defaultVoice]);
+  useEffect(() => {
+    // Update the active preference. Two follow-on effects are
+    // intentional:
+    //   1. The next call to `resolveAudioUri` / `playMeditation` /
+    //      `runQueueFrom` recomputes the cache key based on the new
+    //      preference, so the in-memory `_memCache` lookup naturally
+    //      switches sources without any manual eviction.
+    //   2. We deliberately DO NOT unload `audioRef.current` here — if a
+    //      track is mid-playback we honour the task's "no abrupt cut"
+    //      requirement and let the change apply on the next play.
+    voicePreferenceRef.current = voicePreference;
+  }, [voicePreference]);
   useEffect(() => {
     customVoiceIdRef.current = user?.customVoiceId ?? null;
     chosenMeditationIdRef.current = user?.chosenMeditationId ?? null;
@@ -1063,7 +1085,16 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       // the post-rehydrate flow on a new device feel correct: every
       // previously-rendered meditation should show + play in the user's
       // own voice, not just the one they originally tapped from.
+      //
+      // Three-state preference (Task #274): when the user has actively
+      // selected one of the bundled narrators ("female" / "male") we
+      // must NOT advertise their custom voice as the playback source —
+      // that would lie about what the next tap will play. We only badge
+      // "custom" when the active preference is "original" (or `null`,
+      // for legacy users who haven't opted in to the new picker).
       if (!customVoiceIdRef.current) return "default";
+      const pref = voicePreferenceRef.current;
+      if (pref === "female" || pref === "male") return "default";
       if (chosenMeditationIdRef.current === meditationId) return "custom";
       // Owner-allowlist accounts also keep the optimistic badge for the
       // full catalogue (older affordance — preserved for clarity).
@@ -1130,43 +1161,60 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   const resolveAudioUri = useCallback(
     async (meditation: Meditation): Promise<ResolvedAudio> => {
       const customVoiceId = customVoiceIdRef.current;
+      const pref = voicePreferenceRef.current;
       const dv = defaultVoiceRef.current;
 
-      // The available-IDs map records the EXACT voiceId under which a
-      // local custom-voice render exists for each meditation. It may be
-      // the user's CURRENT customVoiceId or a PRIOR one (post-rerecord) —
-      // either way the bytes are valid and were already paid for.
-      const playableVoiceId =
-        availableCustomIdsRef.current.get(meditation.id) ?? null;
-      if (playableVoiceId) {
-        const customUri = await getCustomVoiceUri(
-          meditation.id,
-          playableVoiceId,
-          meditation.textVersion,
-        ).catch(() => null);
-        if (customUri) return { kind: "ready", uri: customUri };
-        // Map said we had it but the file vanished (cache eviction /
-        // disk error). Fall through to the default narrator + background
-        // restore so the user still hears something.
-        availableCustomIdsRef.current.delete(meditation.id);
-      }
+      // Three-state preference (Task #274):
+      //   • "female" / "male" → always play that bundled narrator,
+      //     even if a cached custom render exists. Skip the custom
+      //     lookup entirely so a Profile toggle takes effect on the
+      //     next play without requiring any cache eviction.
+      //   • "original" (or `null` for legacy users who never picked) →
+      //     prefer the cached custom render and fall back to `dv`.
+      const wantsBundled = pref === "female" || pref === "male";
+      // Choose which bundled narrator to play. When the user explicitly
+      // picked "female" or "male" we honour that exact pick; otherwise
+      // we fall back to the stored default narrator.
+      const bundledVoice: DefaultVoice = wantsBundled ? pref : dv;
 
-      // User expected their voice for this meditation but we don't have
-      // local bytes — kick off a server-side restore in the background.
-      // The current play falls back to the default narrator; subsequent
-      // plays of this meditation will resolve to the user's voice once
-      // the restore completes.
-      const expectedCustom =
-        !!customVoiceId &&
-        (chosenMeditationIdRef.current === meditation.id ||
-          isOwnerRef.current);
-      if (expectedCustom) {
-        triggerBackgroundCustomRestore(meditation);
+      if (!wantsBundled) {
+        // The available-IDs map records the EXACT voiceId under which a
+        // local custom-voice render exists for each meditation. It may
+        // be the user's CURRENT customVoiceId or a PRIOR one (post-
+        // rerecord) — either way the bytes are valid and were already
+        // paid for.
+        const playableVoiceId =
+          availableCustomIdsRef.current.get(meditation.id) ?? null;
+        if (playableVoiceId) {
+          const customUri = await getCustomVoiceUri(
+            meditation.id,
+            playableVoiceId,
+            meditation.textVersion,
+          ).catch(() => null);
+          if (customUri) return { kind: "ready", uri: customUri };
+          // Map said we had it but the file vanished (cache eviction /
+          // disk error). Fall through to the bundled narrator +
+          // background restore so the user still hears something.
+          availableCustomIdsRef.current.delete(meditation.id);
+        }
+
+        // User expected their voice for this meditation but we don't
+        // have local bytes — kick off a server-side restore in the
+        // background. The current play falls back to the bundled
+        // narrator; subsequent plays will pick up the user's voice
+        // once the restore completes.
+        const expectedCustom =
+          !!customVoiceId &&
+          (chosenMeditationIdRef.current === meditation.id ||
+            isOwnerRef.current);
+        if (expectedCustom) {
+          triggerBackgroundCustomRestore(meditation);
+        }
       }
 
       const defaultUri = await getDefaultVoiceUri(
         meditation.id,
-        dv,
+        bundledVoice,
         meditation.textVersion,
       ).catch(() => null);
       if (defaultUri) return { kind: "ready", uri: defaultUri };
@@ -1947,14 +1995,25 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       setIsPlaying(true);
 
       const dv = defaultVoiceRef.current;
+      const pref = voicePreferenceRef.current;
+      // Three-state preference (Task #274): when the user has actively
+      // picked "female" or "male" we ALWAYS key the cache by that
+      // bundled narrator and skip the custom slot — even when a cached
+      // custom render exists for this meditation. That way switching
+      // the Profile picker takes effect on the next play without any
+      // explicit cache eviction (the new lookup naturally lands on a
+      // different `_memCache` slot from the prior preference's lookup).
+      const wantsBundled = pref === "female" || pref === "male";
+      const bundledVoice: DefaultVoice = wantsBundled ? pref : dv;
       // The available-IDs map records the EXACT voiceId under which a
       // local custom-voice render exists for this meditation (current
       // or prior voice — see `scanLocalCustomAudio`). Using that voiceId
       // for the cache key guarantees the in-mem cache lookup hits the
       // same slot the resolver would write/read on disk, so a
       // memory-cached default can't shadow a now-rehydrated custom.
-      const playableVoiceId =
-        availableCustomIdsRef.current.get(meditation.id) ?? null;
+      const playableVoiceId = wantsBundled
+        ? null
+        : availableCustomIdsRef.current.get(meditation.id) ?? null;
       const cacheKey = playableVoiceId
         ? audioCacheKey(
             meditation.id,
@@ -1962,7 +2021,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
             meditation.textVersion,
             playableVoiceId,
           )
-        : audioCacheKey(meditation.id, dv, meditation.textVersion);
+        : audioCacheKey(meditation.id, bundledVoice, meditation.textVersion);
 
       let audioUrl: string | null = _memCache[cacheKey] ?? null;
 
@@ -2158,12 +2217,16 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       setIsPlaying(true);
 
       const dv = defaultVoiceRef.current;
-      // Same selection rule as `runQueueFrom` / `resolveAudioUri`: use
-      // the EXACT voiceId under which a local render exists. The map
-      // already encodes "current voice if available, else any prior
-      // voice" — see `scanLocalCustomAudio`.
-      const playableVoiceId =
-        availableCustomIdsRef.current.get(meditation.id) ?? null;
+      const pref = voicePreferenceRef.current;
+      // Same selection rule as `runQueueFrom` / `resolveAudioUri`. When
+      // the user has explicitly picked one of the bundled narrators we
+      // skip the custom slot entirely so a Profile preference change
+      // takes effect on the next play with no cache eviction.
+      const wantsBundled = pref === "female" || pref === "male";
+      const bundledVoice: DefaultVoice = wantsBundled ? pref : dv;
+      const playableVoiceId = wantsBundled
+        ? null
+        : availableCustomIdsRef.current.get(meditation.id) ?? null;
       const cacheKey = playableVoiceId
         ? audioCacheKey(
             meditation.id,
@@ -2171,7 +2234,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
             meditation.textVersion,
             playableVoiceId,
           )
-        : audioCacheKey(meditation.id, dv, meditation.textVersion);
+        : audioCacheKey(meditation.id, bundledVoice, meditation.textVersion);
 
       let audioUrl: string | null = _memCache[cacheKey] ?? null;
       if (!audioUrl) {

@@ -1,15 +1,24 @@
 /**
  * OnboardingContext
  * ─────────────────
- * Tracks the user's choice of default voice (Male/Female) made on first
- * launch. The picker screen at `/onboarding/voice-picker` is mounted by
- * the root layout when `selectedDefaultVoice` is null.
+ * Single source of truth for the user's voice-narration choice.
  *
- * NOTE: The voice-picker onboarding screen is temporarily disabled in
- * `app/_layout.tsx`. While disabled, `selectedDefaultVoice` falls back
- * to `DEFAULT_FALLBACK_VOICE` ("female") in memory so audio playback and
- * any UI that depends on a default voice keep working — without
- * persisting the choice (so re-enabling onboarding still works cleanly).
+ * Two related values are tracked:
+ *   • voicePreference   — what plays right now: "female" | "male" | "original".
+ *                         May be `null` until the user has explicitly picked
+ *                         (used by the post-sign-in picker to detect
+ *                         "first time here on this device").
+ *   • defaultNarrator   — the bundled narrator used for any meditation that
+ *                         has no custom render available, AND used as the
+ *                         fallback when voicePreference is "original" but a
+ *                         particular meditation has no cached custom audio.
+ *                         Always resolves to "female" or "male".
+ *
+ * Storage migration:
+ *   The legacy key (romans_default_voice, "female"|"male") is preserved as
+ *   the narrator key. On hydrate, if the new preference key is missing but
+ *   the legacy narrator key exists, we copy that value into the preference
+ *   so existing users are not asked to re-pick.
  */
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -23,49 +32,112 @@ import React, {
   useState,
 } from "react";
 
-import type { DefaultVoice } from "@/services/bundledAudio";
+import type { DefaultVoice, VoicePreference } from "@/services/bundledAudio";
 
-const STORAGE_KEY_DEFAULT_VOICE = "romans_default_voice";
-const DEFAULT_FALLBACK_VOICE: DefaultVoice = "female";
+const STORAGE_KEY_DEFAULT_NARRATOR = "romans_default_voice";
+const STORAGE_KEY_VOICE_PREFERENCE = "romans_voice_preference";
+const DEFAULT_FALLBACK_NARRATOR: DefaultVoice = "female";
 
 interface OnboardingContextValue {
-  selectedDefaultVoice: DefaultVoice | null;
+  /** Active preference. `null` means "user has never picked on this device". */
+  voicePreference: VoicePreference | null;
+  /** Bundled narrator used when preference is "original" and there's no cached custom render, or when no preference is stored yet. Always non-null. */
+  defaultNarrator: DefaultVoice;
+  /** True iff the user has explicitly picked a voice on this device (covers legacy storage too). */
+  hasStoredPreference: boolean;
+  /** True once AsyncStorage hydration has completed. */
   ready: boolean;
+  /**
+   * Persist the active preference. When `v` is "female" or "male", the
+   * default narrator is also updated to match (so a user toggling between
+   * the two in Profile keeps the narrator and preference in sync).
+   * When `v` is "original", the previously-stored narrator is preserved
+   * (so falling back to the bundled narrator stays consistent).
+   */
+  setVoicePreference: (v: VoicePreference) => Promise<void>;
+  /**
+   * Legacy alias. Equivalent to `setVoicePreference(v)` for v in
+   * "female" | "male". Kept so older callers (e.g. the disabled
+   * onboarding voice-picker screen) keep working.
+   */
   setDefaultVoice: (v: DefaultVoice) => Promise<void>;
+  /**
+   * Legacy alias for `voicePreference` interpreted strictly as the
+   * default-narrator pick. Equals `defaultNarrator` so existing code
+   * paths that use this for the bundled-narrator fallback stay correct.
+   */
+  selectedDefaultVoice: DefaultVoice;
   reset: () => Promise<void>;
 }
 
 const OnboardingContext = createContext<OnboardingContextValue | null>(null);
 
+function isDefaultVoice(v: unknown): v is DefaultVoice {
+  return v === "female" || v === "male";
+}
+
+function isVoicePreference(v: unknown): v is VoicePreference {
+  return v === "female" || v === "male" || v === "original";
+}
+
 export function OnboardingProvider({ children }: { children: React.ReactNode }) {
-  const [storedVoice, setVoiceState] = useState<DefaultVoice | null>(null);
+  const [voicePreference, setVoicePreferenceState] =
+    useState<VoicePreference | null>(null);
+  const [defaultNarratorRaw, setDefaultNarratorRaw] =
+    useState<DefaultVoice | null>(null);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
     if (!ENABLE_STARTUP_SERVICES) {
-      // Crash-isolation: skip AsyncStorage hydration. Default voice
-      // fallback in the consumer hook below keeps the app functional.
+      // Crash-isolation: skip AsyncStorage hydration. Default narrator
+      // fallback below keeps the app functional.
       setReady(true);
       return;
     }
     let cancelled = false;
     (async () => {
       try {
-        const val = await AsyncStorage.getItem(STORAGE_KEY_DEFAULT_VOICE);
+        const [prefRaw, narratorRaw] = await Promise.all([
+          AsyncStorage.getItem(STORAGE_KEY_VOICE_PREFERENCE),
+          AsyncStorage.getItem(STORAGE_KEY_DEFAULT_NARRATOR),
+        ]);
         if (cancelled) return;
-        if (val === "female" || val === "male") {
-          setVoiceState(val);
-        } else if (val != null) {
-          // Stored value is corrupted / from an older schema. Wipe it
-          // so subsequent boots don't trip over the same bad data.
+
+        const narrator = isDefaultVoice(narratorRaw) ? narratorRaw : null;
+        let preference: VoicePreference | null = isVoicePreference(prefRaw)
+          ? prefRaw
+          : null;
+
+        // Legacy migration: a user who picked a voice before the
+        // 3-state preference existed only has the narrator key set.
+        // Treat that as their preference too so we don't ask them
+        // to pick again on next launch.
+        if (!preference && narrator) {
+          preference = narrator;
+        }
+
+        // Wipe any corrupted / unknown stored values so subsequent
+        // boots don't trip over the same bad data.
+        if (prefRaw != null && !isVoicePreference(prefRaw)) {
           try {
-            await AsyncStorage.removeItem(STORAGE_KEY_DEFAULT_VOICE);
+            await AsyncStorage.removeItem(STORAGE_KEY_VOICE_PREFERENCE);
           } catch {}
         }
+        if (narratorRaw != null && !isDefaultVoice(narratorRaw)) {
+          try {
+            await AsyncStorage.removeItem(STORAGE_KEY_DEFAULT_NARRATOR);
+          } catch {}
+        }
+
+        setVoicePreferenceState(preference);
+        setDefaultNarratorRaw(narrator);
       } catch (err) {
         console.warn("[Onboarding] hydrate failed; clearing bad data:", err);
         try {
-          await AsyncStorage.removeItem(STORAGE_KEY_DEFAULT_VOICE);
+          await AsyncStorage.multiRemove([
+            STORAGE_KEY_VOICE_PREFERENCE,
+            STORAGE_KEY_DEFAULT_NARRATOR,
+          ]);
         } catch {}
       } finally {
         if (!cancelled) setReady(true);
@@ -76,29 +148,77 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     };
   }, []);
 
-  // Onboarding is disabled, so fall back to a sensible default voice
-  // when nothing is stored. We do NOT persist this fallback — that way
-  // re-enabling the picker later still detects a true "first launch".
-  const selectedDefaultVoice: DefaultVoice | null =
-    storedVoice ?? DEFAULT_FALLBACK_VOICE;
+  // Narrator falls back to a sensible default whenever nothing is
+  // stored (or the picker is skipped during crash-isolation startup),
+  // so audio playback never breaks waiting for the user to pick. We do
+  // NOT persist the fallback — that way a true first launch is still
+  // detectable via `hasStoredPreference`.
+  const defaultNarrator: DefaultVoice =
+    defaultNarratorRaw ??
+    (isDefaultVoice(voicePreference) ? voicePreference : DEFAULT_FALLBACK_NARRATOR);
 
-  const setDefaultVoice = useCallback(async (v: DefaultVoice) => {
-    setVoiceState(v);
+  const hasStoredPreference = voicePreference !== null;
+
+  const setVoicePreference = useCallback(async (v: VoicePreference) => {
+    setVoicePreferenceState(v);
+    // Keep the bundled narrator in sync with female/male picks so the
+    // "original → fallback" path lands on the user's most recent
+    // explicit narrator choice. "original" intentionally leaves the
+    // narrator untouched (preserves prior pick).
+    if (isDefaultVoice(v)) {
+      setDefaultNarratorRaw(v);
+    }
     try {
-      await AsyncStorage.setItem(STORAGE_KEY_DEFAULT_VOICE, v);
+      const writes: Promise<void>[] = [
+        AsyncStorage.setItem(STORAGE_KEY_VOICE_PREFERENCE, v),
+      ];
+      if (isDefaultVoice(v)) {
+        writes.push(AsyncStorage.setItem(STORAGE_KEY_DEFAULT_NARRATOR, v));
+      }
+      await Promise.all(writes);
     } catch {}
   }, []);
 
+  const setDefaultVoice = useCallback(
+    async (v: DefaultVoice) => {
+      // Legacy entry point — same semantics as the new picker for the
+      // two-state case.
+      await setVoicePreference(v);
+    },
+    [setVoicePreference],
+  );
+
   const reset = useCallback(async () => {
-    setVoiceState(null);
+    setVoicePreferenceState(null);
+    setDefaultNarratorRaw(null);
     try {
-      await AsyncStorage.removeItem(STORAGE_KEY_DEFAULT_VOICE);
+      await AsyncStorage.multiRemove([
+        STORAGE_KEY_VOICE_PREFERENCE,
+        STORAGE_KEY_DEFAULT_NARRATOR,
+      ]);
     } catch {}
   }, []);
 
   const value = useMemo<OnboardingContextValue>(
-    () => ({ selectedDefaultVoice, ready, setDefaultVoice, reset }),
-    [selectedDefaultVoice, ready, setDefaultVoice, reset],
+    () => ({
+      voicePreference,
+      defaultNarrator,
+      hasStoredPreference,
+      selectedDefaultVoice: defaultNarrator,
+      ready,
+      setVoicePreference,
+      setDefaultVoice,
+      reset,
+    }),
+    [
+      voicePreference,
+      defaultNarrator,
+      hasStoredPreference,
+      ready,
+      setVoicePreference,
+      setDefaultVoice,
+      reset,
+    ],
   );
 
   return (
