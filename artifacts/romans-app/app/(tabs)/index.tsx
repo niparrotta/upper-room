@@ -260,11 +260,14 @@ export default function LibraryScreen() {
     router.push("/paywall");
   };
 
-  // Signed-out hero CTA → routes into the existing voice-generation
-  // entry point. The /upgrade screen itself handles the
-  // "sign-in-then-continue" hand-off (picking a meditation pushes to
-  // /upgrade/auth when no user is present), so this CTA reuses all of
-  // that wiring instead of forking a parallel flow.
+  // Shared voice-generation entry point used by both the signed-out
+  // hero CTA (task-215) and the signed-in free-user hero (task-216).
+  // Routes into "/upgrade" → pick meditation → record → generate.
+  // The /upgrade screen itself handles the "sign-in-then-continue"
+  // hand-off for guests (picking a meditation pushes to /upgrade/auth
+  // when no user is present) and enforces the free-tier "1 free voice
+  // generation" cap for signed-in free users, so this CTA reuses all
+  // of that wiring instead of forking a parallel flow.
   const handleCreateInMyVoice = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     router.push("/upgrade");
@@ -379,7 +382,12 @@ export default function LibraryScreen() {
             { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
           ]}
         >
-          Tap any track to play
+          {/* Signed-in free users see a clarifying line so they can tell at
+              a glance which rows are playable today and which are gated.
+              Premium users and signed-out users keep the original prompt. */}
+          {showFreeUpsell
+            ? "Free meditations · the rest are Premium"
+            : "Tap any track to play"}
         </Text>
       </View>
 
@@ -978,56 +986,139 @@ export default function LibraryScreen() {
           </Text>
         </View>
 
-        {/* Free upsell card — appears just below the Loop All Meditations button for
-            authenticated free users. Single, low-key entry point to
-            /upgrade so we don't litter the Library with multiple
-            upsells. Premium users (and signed-out users) see nothing
-            here. */}
+        {/* Signed-in free user: voice-CTA hero + secondary upgrade row.
+            Replaces the old single "Upgrade to Premium" upsell card so
+            free users see (a) their included voice generation as the
+            primary action and (b) the Premium upsell as a secondary
+            option, on the same surface (see task-216).
+            Premium users and signed-out users render nothing here —
+            the guest view and Premium pill cover those branches. */}
         {showFreeUpsell ? (
-          <Pressable
-            onPress={handleOpenUpgrade}
-            accessibilityRole="button"
-            accessibilityLabel="Upgrade to Premium"
-            style={({ pressed }) => [
-              styles.upsellCard,
-              {
-                backgroundColor: "rgba(212,175,55,0.08)",
-                borderColor: "rgba(212,175,55,0.45)",
-                opacity: pressed ? 0.9 : 1,
-              },
-            ]}
-          >
+          <View style={styles.freeHeroWrap}>
             <View
               style={[
-                styles.upsellIcon,
+                styles.freeHeroCard,
                 {
-                  backgroundColor: "rgba(212,175,55,0.18)",
+                  backgroundColor: "rgba(212,175,55,0.10)",
                   borderColor: "rgba(212,175,55,0.55)",
                 },
               ]}
             >
-              <Feather name="star" size={15} color={colors.gold} />
-            </View>
-            <View style={styles.upsellTextWrap}>
+              <View
+                style={[
+                  styles.freeHeroIcon,
+                  {
+                    backgroundColor: "rgba(212,175,55,0.20)",
+                    borderColor: "rgba(212,175,55,0.55)",
+                  },
+                ]}
+              >
+                <Feather name="mic" size={18} color={colors.gold} />
+              </View>
               <Text
                 style={[
-                  styles.upsellTitle,
+                  styles.freeHeroTitle,
                   { color: colors.cream, fontFamily: "Inter_600SemiBold" },
                 ]}
               >
-                Upgrade to Premium
+                Create your first voice meditation
               </Text>
               <Text
                 style={[
-                  styles.upsellSubtitle,
-                  { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+                  styles.freeHeroSubtitle,
+                  {
+                    color: colors.creamMuted,
+                    fontFamily: "Inter_400Regular",
+                  },
                 ]}
               >
-                Unlock all 25 meditations in your voice
+                You have 1 free voice generation included
               </Text>
+              <Pressable
+                onPress={handleCreateInMyVoice}
+                accessibilityRole="button"
+                accessibilityLabel="Create in My Voice"
+                accessibilityHint="Opens the voice recording flow to generate one meditation in your own voice"
+                style={({ pressed }) => [
+                  styles.freeHeroCta,
+                  {
+                    backgroundColor: colors.gold,
+                    opacity: pressed ? 0.85 : 1,
+                  },
+                ]}
+              >
+                <Feather name="mic" size={15} color={colors.deepNavy} />
+                <Text
+                  style={[
+                    styles.freeHeroCtaText,
+                    {
+                      color: colors.deepNavy,
+                      fontFamily: "Inter_600SemiBold",
+                    },
+                  ]}
+                >
+                  Create in My Voice
+                </Text>
+              </Pressable>
             </View>
-            <Feather name="chevron-right" size={18} color={colors.gold} />
-          </Pressable>
+
+            {/* Secondary upgrade row — quieter visual weight than the
+                hero so the voice generation reads as the primary CTA,
+                but still tappable and clearly labeled as the path to
+                "more". Routes into the same paywall the upgrade prompt
+                sheet uses. */}
+            <Pressable
+              onPress={handleOpenUpgrade}
+              accessibilityRole="button"
+              accessibilityLabel="Upgrade to Premium"
+              accessibilityHint="Opens the Premium subscription paywall"
+              style={({ pressed }) => [
+                styles.freeUpgradeRow,
+                {
+                  backgroundColor: "rgba(255,255,255,0.025)",
+                  borderColor: "rgba(212,175,55,0.30)",
+                  opacity: pressed ? 0.9 : 1,
+                },
+              ]}
+            >
+              <View style={styles.freeUpgradeTextWrap}>
+                <Text
+                  style={[
+                    styles.freeUpgradeText,
+                    {
+                      color: colors.creamMuted,
+                      fontFamily: "Inter_400Regular",
+                    },
+                  ]}
+                >
+                  Want more? Premium unlocks unlimited voice meditations
+                  and full access.
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.freeUpgradeBtn,
+                  {
+                    backgroundColor: "rgba(212,175,55,0.18)",
+                    borderColor: "rgba(212,175,55,0.55)",
+                  },
+                ]}
+              >
+                <Feather name="star" size={12} color={colors.gold} />
+                <Text
+                  style={[
+                    styles.freeUpgradeBtnText,
+                    {
+                      color: colors.gold,
+                      fontFamily: "Inter_600SemiBold",
+                    },
+                  ]}
+                >
+                  Upgrade to Premium
+                </Text>
+              </View>
+            </Pressable>
+          </View>
         ) : null}
 
         {/* Preparing status */}
@@ -1156,36 +1247,85 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
     marginTop: 2,
   },
-  upsellCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    borderRadius: 16,
-    borderWidth: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
+  // Signed-in free user hero + secondary upgrade row (task-216).
+  // The hero is the primary, voice-focused CTA; the secondary row is a
+  // quieter Premium upsell. Stacked together with a small gap so they
+  // read as a single conversion surface even though they're two
+  // distinct affordances.
+  freeHeroWrap: {
     marginTop: 14,
+    gap: 10,
   },
-  upsellIcon: {
-    width: 36,
-    height: 36,
+  freeHeroCard: {
     borderRadius: 18,
+    borderWidth: 1,
+    paddingVertical: 18,
+    paddingHorizontal: 18,
+    gap: 8,
+    alignItems: "flex-start",
+  },
+  freeHeroIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
+    marginBottom: 4,
   },
-  upsellTextWrap: {
-    flex: 1,
-    gap: 2,
+  freeHeroTitle: {
+    fontSize: 18,
+    lineHeight: 24,
+    letterSpacing: -0.3,
   },
-  upsellTitle: {
+  freeHeroSubtitle: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  freeHeroCta: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    marginTop: 8,
+    alignSelf: "stretch",
+  },
+  freeHeroCtaText: {
     fontSize: 14,
-    lineHeight: 19,
-    letterSpacing: -0.1,
+    letterSpacing: 0.2,
   },
-  upsellSubtitle: {
+  freeUpgradeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  freeUpgradeTextWrap: {
+    flex: 1,
+  },
+  freeUpgradeText: {
     fontSize: 12,
     lineHeight: 16,
+  },
+  freeUpgradeBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingVertical: 7,
+    paddingHorizontal: 11,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  freeUpgradeBtnText: {
+    fontSize: 11,
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
   },
   title: {
     fontSize: 26,

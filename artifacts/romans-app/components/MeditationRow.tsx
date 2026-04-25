@@ -410,6 +410,30 @@ export function MeditationRow({
           >
             {meditation.title}
           </Text>
+          {/* Locked rows carry a small "PREMIUM" pill next to the title so
+              the gating reason is unmistakable — the lock icon on the
+              right-edge play affordance alone is too subtle for first-time
+              free users (see task-216). */}
+          {isLocked && (
+            <View
+              style={[
+                styles.premiumPill,
+                {
+                  backgroundColor: "rgba(212,175,55,0.18)",
+                  borderColor: "rgba(212,175,55,0.55)",
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.premiumPillText,
+                  { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                Premium
+              </Text>
+            </View>
+          )}
           {isActive && !showingPaused && (
             <NowPlayingBars color={colors.gold} />
           )}
@@ -702,6 +726,18 @@ const styles = StyleSheet.create({
     height: 6,
     borderRadius: 3,
     opacity: 0.85,
+  },
+  premiumPill: {
+    paddingVertical: 2,
+    paddingHorizontal: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  premiumPillText: {
+    fontSize: 9,
+    letterSpacing: 1.2,
+    textTransform: "uppercase",
+    lineHeight: 12,
   },
   actions: {
     flexDirection: "row",
