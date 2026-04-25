@@ -80,12 +80,19 @@ export default function UpgradePickMeditationScreen() {
     !isSignedInFreeUnlocked,
   );
 
-  // Mirror the Library's visibility gate (see app/(tabs)/index.tsx) so the
-  // upgrade picker only offers meditations the user is actually allowed to
-  // generate. Otherwise a free user could pick a premium meditation here
-  // and get rejected by the server when they try to record it.
+  // The free voice upgrade only covers ONE meditation, and only the 4
+  // free meditations are eligible — premium meditations would be rejected
+  // by the server's generation gate. Restrict the picker to the free set
+  // for non-premium users (signed-in free and signed-out alike). Premium
+  // users land on a different branch and don't reach this picker.
+  // `isMeditationVisibleToUser` is intentionally still imported and used
+  // by other consumers (e.g. Library); we apply the stricter free-only
+  // filter locally here without changing the shared helper.
   const visibleMeditations = React.useMemo(
-    () => MEDITATIONS.filter((m) => isMeditationVisibleToUser(m, user)),
+    () =>
+      MEDITATIONS.filter(
+        (m) => isMeditationVisibleToUser(m, user) && m.isFree,
+      ),
     [user],
   );
 
