@@ -93,6 +93,7 @@ export function MiniPlayer({ bottomOffset }: Props) {
     pause,
     resume,
     playMeditation,
+    stopPlayback,
     playbackPositionMs,
     playbackDurationMs,
   } = useMeditation();
@@ -226,6 +227,11 @@ export function MiniPlayer({ bottomOffset }: Props) {
   const handleOpen = () => {
     Haptics.selectionAsync().catch(() => {});
     router.push("/player");
+  };
+
+  const handleClose = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    stopPlayback();
   };
 
   const handlePlayPause = () => {
@@ -398,6 +404,25 @@ export function MiniPlayer({ bottomOffset }: Props) {
               />
             </Pressable>
           </View>
+
+          {/* Dismiss / close — stops playback and hides the mini-player */}
+          <Pressable
+            onPress={handleClose}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Close mini player"
+            accessibilityHint="Stops playback and hides the mini player"
+            style={({ pressed }) => [
+              styles.closeBtn,
+              {
+                borderColor: "rgba(255,255,255,0.14)",
+                opacity: pressed ? 0.6 : 1,
+                transform: [{ scale: pressed ? 0.92 : 1 }],
+              },
+            ]}
+          >
+            <Feather name="x" size={14} color={colors.creamMuted} />
+          </Pressable>
         </View>
       </Pressable>
     </View>
@@ -507,5 +532,14 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.25,
     shadowRadius: 6,
     elevation: 4,
+  },
+  closeBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    marginLeft: 2,
   },
 });
