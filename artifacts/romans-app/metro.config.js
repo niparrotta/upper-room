@@ -12,4 +12,10 @@ config.resolver.nodeModulesPaths = [
   path.resolve(workspaceRoot, "node_modules"),
 ];
 
+const pnpmScratchPattern = /(^|[\\/])[^\\/]*_tmp_[^\\/]*([\\/]|$)/;
+const existingBlockList = config.resolver.blockList;
+config.resolver.blockList = existingBlockList
+  ? [].concat(existingBlockList, pnpmScratchPattern)
+  : pnpmScratchPattern;
+
 module.exports = config;
