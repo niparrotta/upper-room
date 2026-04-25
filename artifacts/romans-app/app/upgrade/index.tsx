@@ -17,6 +17,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
 import { isPremiumUser } from "@/services/access";
 import { hasUsedFreeGeneration } from "@/services/api";
+import { isMeditationVisibleToUser } from "@/services/meditationAccess";
 
 export default function UpgradePickMeditationScreen() {
   const colors = useColors();
@@ -36,6 +37,15 @@ export default function UpgradePickMeditationScreen() {
   // and we don't want to surface "you've used your free upgrade"
   // copy to someone on the paid plan.
   const isPremium = isPremiumUser(user);
+
+  // Mirror the Library's visibility gate (see app/(tabs)/index.tsx) so the
+  // upgrade picker only offers meditations the user is actually allowed to
+  // generate. Otherwise a free user could pick a premium meditation here
+  // and get rejected by the server when they try to record it.
+  const visibleMeditations = React.useMemo(
+    () => MEDITATIONS.filter((m) => isMeditationVisibleToUser(m, user)),
+    [user],
+  );
 
   const choose = (id: string) => {
     if (isLocked) return;
@@ -308,7 +318,7 @@ export default function UpgradePickMeditationScreen() {
         </Text>
 
         <View style={styles.list}>
-          {MEDITATIONS.map((m) => (
+          {visibleMeditations.map((m) => (
             <Pressable
               key={m.id}
               onPress={() => choose(m.id)}
