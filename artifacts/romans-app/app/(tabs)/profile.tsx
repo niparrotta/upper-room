@@ -23,6 +23,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -38,7 +39,11 @@ import { useOnboarding } from "@/context/OnboardingContext";
 import { useColors } from "@/hooks/useColors";
 import { useSubscription } from "@/lib/revenuecat";
 import { isPremiumUser } from "@/services/access";
-import { apiDeleteVoice, hasUsedFreeGeneration } from "@/services/api";
+import {
+  apiDeleteVoice,
+  apiUpdateProfile,
+  hasUsedFreeGeneration,
+} from "@/services/api";
 import type { DefaultVoice } from "@/services/bundledAudio";
 
 // ─── Bulk-generate sub-component ──────────────────────────────────────────
@@ -543,7 +548,7 @@ export default function ProfileScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { user, token, signOut, refresh } = useAuth();
+  const { user, token, signOut, refresh, setUser } = useAuth();
   const { selectedDefaultVoice, setDefaultVoice } = useOnboarding();
   const {
     currentTrack,
@@ -558,6 +563,15 @@ export default function ProfileScreen() {
 
   const [voiceBusy, setVoiceBusy] = useState<DefaultVoice | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // Inline name-editor state for the account card. `editingName` toggles
+  // the input vs. the read-only label; `nameDraft` holds the in-progress
+  // value; `nameSaving` disables the save row while we round-trip the
+  // PATCH; `nameError` surfaces validation / network errors next to the
+  // input so the user can fix them in place.
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState("");
+  const [nameSaving, setNameSaving] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
   // Tracks the entitlement-recovery flow triggered by the
   // "Premium not yet recognised" completion shape so the bulk block
   // can show a spinner on its own button while we round-trip
@@ -732,6 +746,45 @@ export default function ProfileScreen() {
     );
   };
 
+  const beginEditName = () => {
+    setNameDraft(user?.name ?? "");
+    setNameError(null);
+    setEditingName(true);
+  };
+
+  const cancelEditName = () => {
+    setEditingName(false);
+    setNameError(null);
+    setNameDraft("");
+  };
+
+  const handleSaveName = async () => {
+    if (!token || nameSaving) return;
+    const trimmed = nameDraft.trim();
+    if (!trimmed) {
+      setNameError("Please enter a name.");
+      return;
+    }
+    if (trimmed === (user?.name ?? "")) {
+      // Nothing changed — just close the editor without a network call.
+      cancelEditName();
+      return;
+    }
+    setNameSaving(true);
+    setNameError(null);
+    try {
+      const updated = await apiUpdateProfile(token, { name: trimmed });
+      setUser(updated);
+      setEditingName(false);
+      setNameDraft("");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not save your name";
+      setNameError(msg);
+    } finally {
+      setNameSaving(false);
+    }
+  };
+
   const handleSignOut = () => {
     confirmAnd(
       "Sign out",
@@ -835,28 +888,205 @@ export default function ProfileScreen() {
                   <Feather name="user" size={20} color={colors.gold} />
                 </View>
                 <View style={styles.accountText}>
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.accountEmail,
-                      { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-                    ]}
-                  >
-                    {user.email}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.accountMeta,
-                      {
-                        color: colors.creamMuted,
-                        fontFamily: "Inter_400Regular",
-                      },
-                    ]}
-                  >
-                    Signed in
-                  </Text>
+                  {editingName ? (
+                    <>
+                      <TextInput
+                        value={nameDraft}
+                        onChangeText={setNameDraft}
+                        autoFocus
+                        autoCapitalize="words"
+                        autoCorrect={false}
+                        editable={!nameSaving}
+                        placeholder="Your name"
+                        placeholderTextColor={colors.mutedForeground}
+                        onSubmitEditing={handleSaveName}
+                        returnKeyType="done"
+                        style={[
+                          styles.accountNameInput,
+                          {
+                            color: colors.cream,
+                            backgroundColor: "rgba(255,255,255,0.04)",
+                            borderColor: "rgba(212,175,55,0.40)",
+                            fontFamily: "Inter_600SemiBold",
+                          },
+                        ]}
+                      />
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.accountMeta,
+                          {
+                            color: colors.creamMuted,
+                            fontFamily: "Inter_400Regular",
+                          },
+                        ]}
+                      >
+                        {user.email}
+                      </Text>
+                    </>
+                  ) : user.name ? (
+                    <>
+                      <Pressable
+                        onPress={beginEditName}
+                        accessibilityRole="button"
+                        accessibilityLabel="Edit your name"
+                        hitSlop={6}
+                        style={styles.accountNameRow}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.accountName,
+                            {
+                              color: colors.cream,
+                              fontFamily: "Inter_600SemiBold",
+                            },
+                          ]}
+                        >
+                          {user.name}
+                        </Text>
+                        <Feather
+                          name="edit-2"
+                          size={12}
+                          color={colors.creamMuted}
+                          style={styles.accountNameEditIcon}
+                        />
+                      </Pressable>
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.accountMeta,
+                          {
+                            color: colors.creamMuted,
+                            fontFamily: "Inter_400Regular",
+                          },
+                        ]}
+                      >
+                        {user.email}
+                      </Text>
+                    </>
+                  ) : (
+                    <>
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.accountEmail,
+                          {
+                            color: colors.cream,
+                            fontFamily: "Inter_600SemiBold",
+                          },
+                        ]}
+                      >
+                        {user.email}
+                      </Text>
+                      <Pressable
+                        onPress={beginEditName}
+                        accessibilityRole="button"
+                        accessibilityLabel="Add your name"
+                        hitSlop={6}
+                        style={styles.accountAddNameRow}
+                      >
+                        <Feather
+                          name="plus"
+                          size={12}
+                          color={colors.gold}
+                        />
+                        <Text
+                          style={[
+                            styles.accountAddNameText,
+                            {
+                              color: colors.gold,
+                              fontFamily: "Inter_600SemiBold",
+                            },
+                          ]}
+                        >
+                          Add your name
+                        </Text>
+                      </Pressable>
+                    </>
+                  )}
                 </View>
               </View>
+              {editingName ? (
+                <>
+                  {nameError ? (
+                    <Text
+                      style={[
+                        styles.accountNameError,
+                        {
+                          color: colors.destructive,
+                          fontFamily: "Inter_400Regular",
+                        },
+                      ]}
+                    >
+                      {nameError}
+                    </Text>
+                  ) : null}
+                  <View style={styles.accountNameActions}>
+                    <Pressable
+                      onPress={cancelEditName}
+                      disabled={nameSaving}
+                      accessibilityRole="button"
+                      accessibilityLabel="Cancel editing name"
+                      style={({ pressed }) => [
+                        styles.btnSecondary,
+                        styles.accountNameActionBtn,
+                        {
+                          borderColor: "rgba(212,175,55,0.40)",
+                          backgroundColor: "rgba(255,255,255,0.04)",
+                          opacity: pressed || nameSaving ? 0.85 : 1,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.btnSecondaryText,
+                          {
+                            color: colors.creamMuted,
+                            fontFamily: "Inter_600SemiBold",
+                          },
+                        ]}
+                      >
+                        Cancel
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={handleSaveName}
+                      disabled={nameSaving}
+                      accessibilityRole="button"
+                      accessibilityLabel="Save your name"
+                      style={({ pressed }) => [
+                        styles.btnSecondary,
+                        styles.accountNameActionBtn,
+                        {
+                          borderColor: colors.gold,
+                          backgroundColor: colors.gold,
+                          opacity: nameSaving ? 0.6 : pressed ? 0.85 : 1,
+                        },
+                      ]}
+                    >
+                      {nameSaving ? (
+                        <ActivityIndicator
+                          color={colors.deepNavy}
+                          size="small"
+                        />
+                      ) : (
+                        <Text
+                          style={[
+                            styles.btnSecondaryText,
+                            {
+                              color: colors.deepNavy,
+                              fontFamily: "Inter_600SemiBold",
+                            },
+                          ]}
+                        >
+                          Save
+                        </Text>
+                      )}
+                    </Pressable>
+                  </View>
+                </>
+              ) : null}
               <Pressable
                 onPress={handleSignOut}
                 accessibilityRole="button"
@@ -1872,6 +2102,45 @@ const styles = StyleSheet.create({
   accountText: { flex: 1, minWidth: 0 },
   accountEmail: { fontSize: 14, marginBottom: 2 },
   accountMeta: { fontSize: 12 },
+  accountName: { fontSize: 15, marginBottom: 2 },
+  accountNameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginBottom: 2,
+  },
+  accountNameEditIcon: { opacity: 0.7 },
+  accountAddNameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginTop: 4,
+  },
+  accountAddNameText: {
+    fontSize: 12,
+    letterSpacing: 0.4,
+  },
+  accountNameInput: {
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    fontSize: 15,
+    marginBottom: 6,
+  },
+  accountNameError: {
+    fontSize: 12,
+    lineHeight: 16,
+    marginTop: 8,
+  },
+  accountNameActions: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 10,
+  },
+  accountNameActionBtn: {
+    flex: 1,
+  },
 
   // Default voice cards
   voiceRow: { flexDirection: "row", gap: 12 },

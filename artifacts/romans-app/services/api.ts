@@ -63,6 +63,12 @@ export type UserTier = "free" | "premium";
 export interface PublicUser {
   id: string;
   email: string;
+  /**
+   * Optional display name shown on the profile card. New sign-ups always
+   * provide a non-empty name; older accounts created before the column
+   * existed may have `null` until the user sets one from Profile.
+   */
+  name: string | null;
   customVoiceId: string | null;
   customVoiceName: string | null;
   chosenMeditationId: string | null;
@@ -189,17 +195,42 @@ async function httpErrorFromResponse(
 export async function apiSignUp(
   email: string,
   password: string,
+  name: string,
 ): Promise<AuthResponse> {
   const res = await apiFetch(`${BASE_URL}/api/auth/signup`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email, password, name }),
   });
   const body = await readJson<AuthResponse & ApiError>(res);
   if (!res.ok) {
     throw new Error(body.message || body.error || "Sign-up failed");
   }
   return body;
+}
+
+/**
+ * Update the signed-in user's profile (currently just the display name).
+ * Returns the freshly serialized public user so callers can swap their
+ * in-memory copy without a follow-up `/me` round-trip.
+ */
+export async function apiUpdateProfile(
+  token: string,
+  patch: { name: string },
+): Promise<PublicUser> {
+  const res = await apiFetch(`${BASE_URL}/api/auth/me`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(patch),
+  });
+  const body = await readJson<{ user: PublicUser } & ApiError>(res);
+  if (!res.ok) {
+    throw new Error(body.message || body.error || "Could not update profile");
+  }
+  return body.user;
 }
 
 export async function apiSignIn(

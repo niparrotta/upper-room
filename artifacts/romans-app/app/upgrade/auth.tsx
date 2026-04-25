@@ -46,6 +46,7 @@ export default function UpgradeAuthScreen() {
   }, [launchedStandalone, resetUpgrade]);
 
   const [mode, setMode] = useState<"signup" | "signin">("signup");
+  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -61,6 +62,10 @@ export default function UpgradeAuthScreen() {
   const submit = async () => {
     if (busy) return;
     setError(null);
+    if (mode === "signup" && !name.trim()) {
+      setError("Please enter your name so we can greet you on the profile card.");
+      return;
+    }
     if (!email.trim() || !password) {
       setError("Email and password are required.");
       return;
@@ -78,7 +83,7 @@ export default function UpgradeAuthScreen() {
     setBusy(true);
     try {
       if (mode === "signup") {
-        await signUp(email.trim(), password);
+        await signUp(email.trim(), password, name.trim());
       } else {
         await signIn(email.trim(), password);
       }
@@ -209,6 +214,36 @@ export default function UpgradeAuthScreen() {
             colors={colors}
           />
         </View>
+
+        {mode === "signup" ? (
+          <View style={styles.formGroup}>
+            <Text
+              style={[
+                styles.label,
+                { color: colors.creamMuted, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Name
+            </Text>
+            <TextInput
+              value={name}
+              onChangeText={setName}
+              autoCapitalize="words"
+              autoCorrect={false}
+              placeholder="What should we call you?"
+              placeholderTextColor={colors.mutedForeground}
+              style={[
+                styles.input,
+                {
+                  color: colors.cream,
+                  backgroundColor: "rgba(255,255,255,0.04)",
+                  borderColor: "rgba(212,175,55,0.28)",
+                  fontFamily: "Inter_500Medium",
+                },
+              ]}
+            />
+          </View>
+        ) : null}
 
         <View style={styles.formGroup}>
           <Text

@@ -5,6 +5,11 @@ import { z } from "zod/v4";
 export const usersTable = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
   email: text("email").notNull().unique(),
+  // Optional display name shown on the Profile card. Nullable so existing
+  // accounts (created before this column existed) keep working until they
+  // set a name from the inline editor on the profile page. New sign-ups
+  // collect this in the auth form and always populate it.
+  name: text("name"),
   passwordHash: text("password_hash").notNull(),
   customVoiceId: text("custom_voice_id"),
   customVoiceName: text("custom_voice_name"),

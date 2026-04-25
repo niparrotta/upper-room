@@ -34,7 +34,7 @@ interface AuthContextValue {
   user: PublicUser | null;
   token: string | null;
   ready: boolean;
-  signUp: (email: string, password: string) => Promise<void>;
+  signUp: (email: string, password: string, name: string) => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   setUser: (u: PublicUser) => void;
@@ -80,12 +80,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const signUp = useCallback(async (email: string, password: string) => {
-    const { token: t, user: u } = await apiSignUp(email, password);
-    await secureSet(STORAGE_KEY_TOKEN, t);
-    setToken(t);
-    setUserState(u);
-  }, []);
+  const signUp = useCallback(
+    async (email: string, password: string, name: string) => {
+      const { token: t, user: u } = await apiSignUp(email, password, name);
+      await secureSet(STORAGE_KEY_TOKEN, t);
+      setToken(t);
+      setUserState(u);
+    },
+    [],
+  );
 
   const signIn = useCallback(async (email: string, password: string) => {
     const { token: t, user: u } = await apiSignIn(email, password);

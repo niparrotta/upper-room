@@ -24,6 +24,28 @@ const credentialsSchema = z.object({
   password: z.string().min(6, "Password must be at least 6 characters"),
 });
 
+// Sign-up additionally requires a non-empty display name (Task #269). Kept
+// separate from the shared `credentialsSchema` so the sign-in path stays
+// strictly email + password.
+const signUpSchema = credentialsSchema.extend({
+  name: z
+    .string()
+    .trim()
+    .min(1, "Name is required")
+    .max(80, "Name is too long"),
+});
+
+// Profile updates currently only carry the display name. Defined as its own
+// schema so future fields (e.g. preferred default voice) can be added here
+// without leaking into auth payloads.
+const updateProfileSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, "Name is required")
+    .max(80, "Name is too long"),
+});
+
 /**
  * Mirror of `hasUsedFreeGeneration` in routes/meditations.ts so the public
  * user payload can carry an authoritative server-computed lock flag. We
@@ -45,6 +67,7 @@ async function publicUser(user: User) {
   return {
     id: user.id,
     email: user.email,
+    name: user.name,
     customVoiceId: user.customVoiceId,
     customVoiceName: user.customVoiceName,
     chosenMeditationId: user.chosenMeditationId,
@@ -65,16 +88,16 @@ async function publicUser(user: User) {
 }
 
 router.post("/signup", async (req, res) => {
-  const parsed = credentialsSchema.safeParse(req.body);
+  const parsed = signUpSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
       error: "validation_failed",
-      message: parsed.error.issues[0]?.message ?? "Invalid email or password",
+      message: parsed.error.issues[0]?.message ?? "Invalid sign-up details",
     });
     return;
   }
 
-  const { email, password } = parsed.data;
+  const { email, password, name } = parsed.data;
 
   try {
     const existing = await db
@@ -92,13 +115,13 @@ router.post("/signup", async (req, res) => {
     const passwordHash = await hashPassword(password);
     const [user] = await db
       .insert(usersTable)
-      .values({ email, passwordHash })
+      .values({ email, passwordHash, name })
       .returning();
 
     const token = generateToken();
     await db.insert(sessionsTable).values({ token, userId: user.id });
 
-    res.json({ token, user: publicUser(user) });
+    res.json({ token, user: await publicUser(user) });
   } catch (err) {
     req.log.error({ err }, "signup error");
     res.status(500).json({ error: "internal_error", message: "Could not sign you up" });
@@ -264,19 +287,58 @@ router.post("/signin", async (req, res) => {
     const token = generateToken();
     await db.insert(sessionsTable).values({ token, userId: user.id });
 
-    res.json({ token, user: publicUser(user) });
+    res.json({ token, user: await publicUser(user) });
   } catch (err) {
     req.log.error({ err }, "signin error");
     res.status(500).json({ error: "internal_error", message: "Could not sign you in" });
   }
 });
 
-router.get("/me", requireAuth, (req, res) => {
+router.get("/me", requireAuth, async (req, res) => {
   if (!req.user) {
     res.status(401).json({ error: "unauthorized" });
     return;
   }
-  res.json({ user: publicUser(req.user) });
+  res.json({ user: await publicUser(req.user) });
+});
+
+/**
+ * Update the signed-in user's profile (currently just the display name).
+ * Trims whitespace, validates non-empty, and writes the new value to the
+ * users table. Returns the freshly serialized public user so the client
+ * can swap its in-memory copy without a follow-up `/me` round-trip.
+ */
+router.patch("/me", requireAuth, async (req, res) => {
+  if (!req.user) {
+    res.status(401).json({ error: "unauthorized" });
+    return;
+  }
+  const parsed = updateProfileSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: "validation_failed",
+      message: parsed.error.issues[0]?.message ?? "Invalid profile update",
+    });
+    return;
+  }
+
+  try {
+    const [updated] = await db
+      .update(usersTable)
+      .set({ name: parsed.data.name, updatedAt: new Date() })
+      .where(eq(usersTable.id, req.user.id))
+      .returning();
+    if (!updated) {
+      res.status(404).json({ error: "not_found", message: "User not found" });
+      return;
+    }
+    res.json({ user: await publicUser(updated) });
+  } catch (err) {
+    req.log.error({ err }, "profile update error");
+    res
+      .status(500)
+      .json({ error: "internal_error", message: "Could not update your profile" });
+  }
 });
 
 router.post("/signout", requireAuth, async (req, res) => {
