@@ -4,6 +4,12 @@
       "eas": {
         "projectId": "56a99284-b32c-4b55-9b72-ed8b0b4bc5bf"
       }
+    },
+    "ios": {
+      "bundleIdentifier": "com.niparrotta.romans122",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     }
   }
 }
