@@ -1,4 +1,4 @@
-of course i woar/**
+of course i woarfuck yo/**
  * RevenueCat client wiring for the Expo app.
  *
  * Single source of truth for:
