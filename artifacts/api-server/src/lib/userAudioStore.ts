@@ -1,0 +1,300 @@
+/**
+ * User audio assets — durable cloud-storage layer.
+ * ────────────────────────────────────────────────
+ * Wraps Replit App Storage (object storage) + the `user_audio_assets`
+ * Drizzle table so the meditation routes can persist, list, and rehydrate
+ * a signed-in user's generated TTS renders independently of the server's
+ * ephemeral on-disk cache.
+ *
+ * Storage layout: `<PRIVATE_OBJECT_DIR>/user-audio/<userId>/<voiceId>/<meditationId>__<textHash>.mp3`
+ *
+ * The asset row stores the normalized `/objects/<id>` path plus the
+ * (userId, voiceId, meditationId, textHash) tuple — looking up "the
+ * user's render for THIS meditation/text" is a single indexed read,
+ * and "every render belonging to a user" is a sequential scan over
+ * `user_audio_assets_user_idx`.
+ *
+ * All public functions are best-effort with respect to object storage —
+ * a transient GCS failure must never block a user's playback / generation.
+ * The caller decides what to do with `null` returns.
+ */
+
+import { randomUUID } from "node:crypto";
+import { and, desc, eq } from "drizzle-orm";
+import { Storage } from "@google-cloud/storage";
+import {
+  db,
+  userAudioAssetsTable,
+  type UserAudioAsset,
+} from "@workspace/db";
+
+const USER_AUDIO_PREFIX = "user-audio";
+
+// Replit App Storage exposes a local sidecar that issues short-lived
+// service-account credentials for the project's GCS bucket. Authenticating
+// through the sidecar is the documented + supported way to talk to App
+// Storage from server code; using a long-lived service-account JSON would
+// bypass per-bucket access controls.
+const REPLIT_SIDECAR_ENDPOINT = "http://127.0.0.1:1106";
+
+const storageClient = new Storage({
+  credentials: {
+    audience: "replit",
+    subject_token_type: "access_token",
+    token_url: `${REPLIT_SIDECAR_ENDPOINT}/token`,
+    type: "external_account",
+    credential_source: {
+      url: `${REPLIT_SIDECAR_ENDPOINT}/credential`,
+      format: { type: "json", subject_token_field_name: "access_token" },
+    },
+    universe_domain: "googleapis.com",
+  },
+  projectId: "",
+});
+
+type Logger = {
+  warn: (...args: unknown[]) => void;
+  error?: (...args: unknown[]) => void;
+};
+
+function getPrivateDir(): string {
+  const dir = process.env.PRIVATE_OBJECT_DIR;
+  if (!dir) {
+    throw new Error(
+      "PRIVATE_OBJECT_DIR not set. Object storage was not provisioned.",
+    );
+  }
+  return dir.endsWith("/") ? dir.slice(0, -1) : dir;
+}
+
+function parseGcsPath(path: string): { bucketName: string; objectName: string } {
+  const cleaned = path.startsWith("/") ? path : `/${path}`;
+  const parts = cleaned.split("/");
+  if (parts.length < 3) {
+    throw new Error(`Invalid GCS path: ${path}`);
+  }
+  const bucketName = parts[1];
+  const objectName = parts.slice(2).join("/");
+  return { bucketName, objectName };
+}
+
+/** Build the full GCS path for a brand-new user audio asset. */
+function buildStorageGcsPath(
+  userId: string,
+  voiceId: string,
+  meditationId: string,
+  textHash: string,
+): string {
+  // Random suffix means the same key written twice (race) yields two
+  // distinct objects rather than overwriting — the loser becomes garbage
+  // we can sweep later if we ever care. The DB unique index still
+  // guarantees only one row per (user, voice, meditation, textHash).
+  const id = randomUUID();
+  return `${getPrivateDir()}/${USER_AUDIO_PREFIX}/${userId}/${voiceId}/${meditationId}__${textHash}__${id}.mp3`;
+}
+
+/**
+ * Convert an absolute GCS path (`<bucket>/<...>`) into the normalized
+ * `/objects/<entityId>` form that the storage routes use. We deliberately
+ * strip the bucket so even if the bucket id changes the row stays valid
+ * relative to the current `PRIVATE_OBJECT_DIR`.
+ */
+function toObjectPath(fullGcsPath: string): string {
+  const dir = getPrivateDir();
+  const idx = fullGcsPath.indexOf(dir);
+  if (idx === -1) {
+    // Defensive — shouldn't happen because we just built the path from dir.
+    return fullGcsPath;
+  }
+  const tail = fullGcsPath.slice(idx + dir.length).replace(/^\/+/, "");
+  return `/objects/${tail}`;
+}
+
+function objectPathToFile(objectPath: string) {
+  if (!objectPath.startsWith("/objects/")) {
+    throw new Error(`Not a normalized object path: ${objectPath}`);
+  }
+  const tail = objectPath.slice("/objects/".length);
+  const fullPath = `${getPrivateDir()}/${tail}`;
+  const { bucketName, objectName } = parseGcsPath(fullPath);
+  return storageClient.bucket(bucketName).file(objectName);
+}
+
+/**
+ * Look up the asset row for an exact
+ * (user, voice, meditation, textHash, renderVersion). All five fields
+ * matter: a render-version bump or a script edit must be a cache miss
+ * (new row + new object), never a hit on a stale render.
+ */
+export async function findUserAudioAsset(args: {
+  userId: string;
+  voiceId: string;
+  meditationId: string;
+  textHash: string;
+  renderVersion: number;
+}): Promise<UserAudioAsset | null> {
+  const [row] = await db
+    .select()
+    .from(userAudioAssetsTable)
+    .where(
+      and(
+        eq(userAudioAssetsTable.userId, args.userId),
+        eq(userAudioAssetsTable.voiceId, args.voiceId),
+        eq(userAudioAssetsTable.meditationId, args.meditationId),
+        eq(userAudioAssetsTable.textHash, args.textHash),
+        eq(userAudioAssetsTable.renderVersion, args.renderVersion),
+      ),
+    )
+    .limit(1);
+  return row ?? null;
+}
+
+/** Every audio asset belonging to a user, newest first. */
+export async function listUserAudioAssets(
+  userId: string,
+): Promise<UserAudioAsset[]> {
+  return db
+    .select()
+    .from(userAudioAssetsTable)
+    .where(eq(userAudioAssetsTable.userId, userId))
+    .orderBy(desc(userAudioAssetsTable.createdAt));
+}
+
+/** Stream the bytes for a stored asset directly from object storage. */
+export async function downloadUserAudioAsset(
+  asset: Pick<UserAudioAsset, "storageKey">,
+): Promise<Buffer | null> {
+  try {
+    const file = objectPathToFile(asset.storageKey);
+    const [exists] = await file.exists();
+    if (!exists) return null;
+    const [data] = await file.download();
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Upload an MP3 to object storage and upsert the matching asset row.
+ * Returns the persisted row, or `null` if anything failed (caller falls
+ * back to whatever they were doing — usually streaming the bytes back to
+ * the client without persistence).
+ */
+export async function persistUserAudioAsset(args: {
+  userId: string;
+  voiceId: string;
+  meditationId: string;
+  textHash: string;
+  renderVersion: number;
+  bytes: Buffer;
+  mimeType?: string;
+  log?: Logger;
+}): Promise<UserAudioAsset | null> {
+  const mimeType = args.mimeType ?? "audio/mpeg";
+
+  // If we already have a row, the bytes are already in storage — return it.
+  // (This is the steady-state "regenerate same text" case where the cache-
+  // first path was bypassed for some reason.)
+  const existing = await findUserAudioAsset(args);
+  if (existing) return existing;
+
+  const fullGcsPath = buildStorageGcsPath(
+    args.userId,
+    args.voiceId,
+    args.meditationId,
+    args.textHash,
+  );
+
+  let storageKey: string | null = null;
+  try {
+    const { bucketName, objectName } = parseGcsPath(fullGcsPath);
+    const file = storageClient.bucket(bucketName).file(objectName);
+    await file.save(args.bytes, {
+      contentType: mimeType,
+      resumable: false,
+      metadata: { contentType: mimeType },
+    });
+    storageKey = toObjectPath(fullGcsPath);
+  } catch (err) {
+    args.log?.warn?.(
+      { err, userId: args.userId, meditationId: args.meditationId },
+      "[userAudioStore] Object storage upload failed",
+    );
+    return null;
+  }
+
+  try {
+    const [row] = await db
+      .insert(userAudioAssetsTable)
+      .values({
+        userId: args.userId,
+        voiceId: args.voiceId,
+        meditationId: args.meditationId,
+        textHash: args.textHash,
+        renderVersion: args.renderVersion,
+        storageKey,
+        mimeType,
+        sizeBytes: args.bytes.length,
+      })
+      .onConflictDoUpdate({
+        target: [
+          userAudioAssetsTable.userId,
+          userAudioAssetsTable.voiceId,
+          userAudioAssetsTable.meditationId,
+          userAudioAssetsTable.textHash,
+          userAudioAssetsTable.renderVersion,
+        ],
+        set: {
+          storageKey,
+          mimeType,
+          sizeBytes: args.bytes.length,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+    return row ?? null;
+  } catch (err) {
+    args.log?.warn?.(
+      { err, userId: args.userId, meditationId: args.meditationId },
+      "[userAudioStore] DB upsert failed",
+    );
+    return null;
+  }
+}
+
+/**
+ * Delete every cloud-stored audio asset belonging to a user — both the
+ * GCS objects and their DB rows. Best-effort: returns the number of DB
+ * rows removed regardless of how many GCS deletes succeeded.
+ */
+export async function deleteAllUserAudioAssets(
+  userId: string,
+  log?: Logger,
+): Promise<number> {
+  const rows = await listUserAudioAssets(userId);
+  for (const row of rows) {
+    try {
+      const file = objectPathToFile(row.storageKey);
+      await file.delete({ ignoreNotFound: true });
+    } catch (err) {
+      log?.warn?.(
+        { err, userId, storageKey: row.storageKey },
+        "[userAudioStore] Object delete failed",
+      );
+    }
+  }
+  try {
+    const deleted = await db
+      .delete(userAudioAssetsTable)
+      .where(eq(userAudioAssetsTable.userId, userId))
+      .returning({ id: userAudioAssetsTable.id });
+    return deleted.length;
+  } catch (err) {
+    log?.warn?.(
+      { err, userId },
+      "[userAudioStore] DB delete failed",
+    );
+    return 0;
+  }
+}

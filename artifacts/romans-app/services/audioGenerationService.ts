@@ -22,7 +22,12 @@
 import * as FS from "expo-file-system/legacy";
 import { Platform } from "react-native";
 
-import { BASE_URL, apiGenerateAudio } from "@/services/api";
+import {
+  BASE_URL,
+  apiFetchUserAudio,
+  apiGenerateAudio,
+  apiListUserAudio,
+} from "@/services/api";
 import {
   type DefaultVoice,
   getBundledAudioUri,
@@ -190,6 +195,78 @@ export async function generateAndSaveCustomAudio(
   const data = await apiGenerateAudio(token, meditationId);
   const cacheKey = audioCacheKey(meditationId, "custom", textVersion, customVoiceId);
   return saveGeneratedAudio(cacheKey, data);
+}
+
+// ─── Cloud rehydrate (free — pulls bytes saved on the server) ────────────
+
+/**
+ * Pull saved-on-server audio renders for the signed-in user down to this
+ * device's local cache. This is the "new device sign-in" flow:
+ *
+ *   • Lists every render the API server has stored for this user.
+ *   • Filters to ones that match the current `customVoiceId` and the
+ *     current per-meditation text hash + render version (so stale
+ *     entries on the server don't replace fresher local ones).
+ *   • Downloads + saves only those not already on disk.
+ *
+ * Crucially this never spends an ElevenLabs credit — the bytes were paid
+ * for at original generation time. Errors are swallowed per-asset so one
+ * bad row doesn't poison the whole rehydrate.
+ *
+ * Returns the count of newly-downloaded files (useful for tests + logs).
+ */
+export async function rehydrateUserAudioFromServer(
+  customVoiceId: string,
+  token: string,
+  meditations: { id: string; text: string }[],
+): Promise<number> {
+  let downloaded = 0;
+  let assets: Awaited<ReturnType<typeof apiListUserAudio>> = [];
+  try {
+    assets = await apiListUserAudio(token);
+  } catch (err) {
+    console.warn("[AudioGen] rehydrate list failed:", err);
+    return 0;
+  }
+
+  // Build a quick "expected (meditationId → textHash)" map from the
+  // currently-shipped meditation texts. The server stores the raw
+  // textHash (no `_v` suffix) so we strip the suffix before comparing.
+  const expectedHashByMed: Record<string, string> = {};
+  for (const m of meditations) {
+    expectedHashByMed[m.id] = hashText(m.text);
+  }
+
+  for (const asset of assets) {
+    if (asset.voiceId !== customVoiceId) continue;
+    if (asset.renderVersion !== AUDIO_RENDER_VERSION) continue;
+    const expectedHash = expectedHashByMed[asset.meditationId];
+    if (!expectedHash || asset.textHash !== expectedHash) continue;
+
+    const textVersion = `${expectedHash}_v${AUDIO_RENDER_VERSION}`;
+    const cacheKey = audioCacheKey(
+      asset.meditationId,
+      "custom",
+      textVersion,
+      customVoiceId,
+    );
+
+    const existing = await getSavedAudio(cacheKey).catch(() => null);
+    if (existing) continue;
+
+    try {
+      const bytes = await apiFetchUserAudio(token, asset.meditationId);
+      await saveGeneratedAudio(cacheKey, bytes);
+      downloaded++;
+    } catch (err) {
+      console.warn(
+        `[AudioGen] rehydrate fetch failed for ${asset.meditationId}:`,
+        err,
+      );
+    }
+  }
+
+  return downloaded;
 }
 
 // ─── Stale custom-voice cache purge ───────────────────────────────────────

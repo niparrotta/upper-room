@@ -42,6 +42,7 @@ import {
   getDefaultVoiceUri,
   meditationVersion,
   purgeOldCustomAudio,
+  rehydrateUserAudioFromServer,
   _memCache,
 } from "@/services/audioGenerationService";
 import { preloadBundledAudio, type DefaultVoice } from "@/services/bundledAudio";
@@ -603,7 +604,25 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     let cancelled = false;
     (async () => {
       await purgeOldCustomAudio(customVoiceId).catch(() => {});
+      if (cancelled || !token) return;
+
+      // 1) Free, fast path: pull anything the server already has stored
+      //    for this user (saved at original generation time). This is
+      //    what makes a sign-in on a brand-new device "just work" without
+      //    re-billing ElevenLabs for previously-rendered tracks.
+      await rehydrateUserAudioFromServer(
+        customVoiceId,
+        token,
+        MEDITATIONS.map((m) => ({ id: m.id, text: m.text })),
+      ).catch((err) => {
+        console.warn("[Audio] server rehydrate failed:", err);
+      });
       if (cancelled || !chosenId) return;
+
+      // 2) Last-resort: if the chosen meditation still isn't on disk
+      //    after the server pull (e.g. the user recorded their voice
+      //    but never generated this one), regenerate it. This is the
+      //    only path that may incur an ElevenLabs charge.
       const meditation = MEDITATIONS.find((m) => m.id === chosenId);
       if (!meditation) return;
       const existing = await getCustomVoiceUri(
@@ -611,9 +630,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         customVoiceId,
         meditation.textVersion,
       ).catch(() => null);
-      if (existing || cancelled || !token) return;
-      // Background re-hydrate so the chosen meditation plays in the user's
-      // voice the next time they tap it, even after a fresh install.
+      if (existing || cancelled) return;
       generateAndSaveCustomAudio(
         meditation.id,
         customVoiceId,

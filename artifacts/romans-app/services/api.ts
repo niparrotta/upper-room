@@ -200,3 +200,54 @@ export async function apiDeleteVoice(token: string): Promise<void> {
     throw new Error(body.message || body.error || "Voice removal failed");
   }
 }
+
+/**
+ * One stored meditation render belonging to the signed-in user. Returned
+ * by `apiListUserAudio` so the rehydrate flow can decide which tracks
+ * are missing locally and need a download (vs. a full ElevenLabs
+ * regeneration).
+ */
+export interface UserAudioAssetSummary {
+  meditationId: string;
+  voiceId: string;
+  textHash: string;
+  renderVersion: number;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
+export async function apiListUserAudio(
+  token: string,
+): Promise<UserAudioAssetSummary[]> {
+  const res = await fetch(`${BASE_URL}/api/meditations/audio`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    const body = await readJson<ApiError>(res);
+    throw new Error(body.message || body.error || "Could not list audio");
+  }
+  const body = await readJson<{ assets: UserAudioAssetSummary[] }>(res);
+  return body.assets ?? [];
+}
+
+/**
+ * Download the bytes for a single stored render. Used by the rehydrate
+ * flow to populate the on-device cache without spending an ElevenLabs
+ * credit. Throws on 404 / 500 so the caller can fall back gracefully
+ * (e.g. silently skip and try again later).
+ */
+export async function apiFetchUserAudio(
+  token: string,
+  meditationId: string,
+): Promise<ArrayBuffer> {
+  const res = await fetch(
+    `${BASE_URL}/api/meditations/audio/${encodeURIComponent(meditationId)}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  if (!res.ok) {
+    const body = await readJson<ApiError>(res);
+    throw new Error(body.message || body.error || "Could not fetch audio");
+  }
+  return res.arrayBuffer();
+}

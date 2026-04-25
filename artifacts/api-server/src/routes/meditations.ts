@@ -8,7 +8,17 @@ import {
   isMeditationLockedForUser,
   isUnlimitedEmail,
 } from "../lib/access";
-import { SERVER_AUDIO_CACHE_DIR } from "../lib/audioCache";
+import {
+  SERVER_AUDIO_CACHE_DIR,
+  deleteUserAudioCache,
+} from "../lib/audioCache";
+import {
+  deleteAllUserAudioAssets,
+  downloadUserAudioAsset,
+  findUserAudioAsset,
+  listUserAudioAssets,
+  persistUserAudioAsset,
+} from "../lib/userAudioStore";
 
 const router = Router();
 
@@ -489,22 +499,102 @@ router.post("/generate", requireAuth, async (req, res) => {
     return;
   }
 
-  // Cache-first: if we already generated this exact (user, voice, meditation,
-  // text, render-version) tuple, serve the cached bytes. This makes a
-  // re-install / cache wipe re-fetch its existing audio without spending
-  // another ElevenLabs credit and without running into the lock below.
+  // Cache-first lookup. Three layers, in order of latency:
+  //   1. Server local disk (`<cwd>/.audio_cache/...`) — wiped on redeploys.
+  //   2. Cloud object storage (`user_audio_assets` table → App Storage) —
+  //      durable across redeploys AND across devices, so a fresh install
+  //      can re-fetch existing audio without re-billing ElevenLabs.
+  //   3. ElevenLabs render (only after both caches miss).
+  // Any of these three serving paths must NOT advance the free-tier lock —
+  // the user already paid for this exact (voice, meditation, textHash).
+  //
+  // Two text identifiers in play here, kept distinct on purpose:
+  //   • `textHash` — versioned form (`<rawHash>_v<renderVersion>`), used
+  //     by the disk cache so a render-version bump invalidates files
+  //     just by changing the filename.
+  //   • `textHashRaw` — the bare text hash, stored in the DB column.
+  //     `renderVersion` is its own column on `user_audio_assets`, so the
+  //     versioned form would be redundant in the DB and would also
+  //     prevent the mobile rehydrate (which compares against
+  //     `hashText(text)`) from matching server rows.
   const textHash = meditationVersion(meditation.text);
+  const textHashRaw = hashText(meditation.text);
   const cachePath = customAudioCachePath(
     user.id,
     user.customVoiceId,
     meditation.id,
     textHash,
   );
+
+  // Layer 1 — disk cache. Backfill object storage in the background if the
+  // row is missing (one-time backfill on access, per the task spec) so
+  // legacy audio that pre-dates this feature also becomes durable.
   if (fs.existsSync(cachePath)) {
     res.setHeader("Content-Type", "audio/mpeg");
     res.setHeader("Cache-Control", "private, max-age=86400");
     fs.createReadStream(cachePath).pipe(res);
+
+    void (async () => {
+      try {
+        const existing = await findUserAudioAsset({
+          userId: user.id,
+          voiceId: user.customVoiceId!,
+          meditationId: meditation.id,
+          textHash: textHashRaw,
+          renderVersion: AUDIO_RENDER_VERSION,
+        });
+        if (existing) return;
+        const bytes = fs.readFileSync(cachePath);
+        await persistUserAudioAsset({
+          userId: user.id,
+          voiceId: user.customVoiceId!,
+          meditationId: meditation.id,
+          textHash: textHashRaw,
+          renderVersion: AUDIO_RENDER_VERSION,
+          bytes,
+          log: req.log,
+        });
+      } catch (err) {
+        req.log.warn({ err }, "Backfill of disk-only audio to object storage failed");
+      }
+    })();
     return;
+  }
+
+  // Layer 2 — object storage. If a row exists, stream from there and
+  // re-warm the disk cache so subsequent hits are fast.
+  try {
+    const asset = await findUserAudioAsset({
+      userId: user.id,
+      voiceId: user.customVoiceId,
+      meditationId: meditation.id,
+      textHash: textHashRaw,
+      renderVersion: AUDIO_RENDER_VERSION,
+    });
+    if (asset) {
+      const bytes = await downloadUserAudioAsset(asset);
+      if (bytes) {
+        try {
+          fs.writeFileSync(cachePath, bytes);
+        } catch (writeErr) {
+          req.log.warn({ writeErr }, "Failed to re-warm disk cache from object storage");
+        }
+        res.setHeader("Content-Type", asset.mimeType || "audio/mpeg");
+        res.setHeader("Content-Length", bytes.length);
+        res.setHeader("Cache-Control", "private, max-age=86400");
+        res.send(bytes);
+        return;
+      }
+      // Row exists but the GCS object is gone — log and fall through to
+      // the regenerate path. This shouldn't happen unless the bucket was
+      // emptied out from under us.
+      req.log.warn(
+        { userId: user.id, meditationId: meditation.id },
+        "Asset row exists but object storage download returned null",
+      );
+    }
+  } catch (err) {
+    req.log.warn({ err }, "Object storage cache lookup failed");
   }
 
   // Premium tier guard — runs BEFORE the free-tier one-and-done check so
@@ -613,12 +703,27 @@ router.post("/generate", requireAuth, async (req, res) => {
 
     // Persist server-side so a future reinstall / cache wipe can re-fetch
     // this exact audio without re-billing ElevenLabs and without tripping
-    // the lock check above.
+    // the lock check above. Two layers:
+    //   • Local disk cache — fast subsequent reads on this server.
+    //   • Cloud object storage + asset row — durable across redeploys
+    //     and makes the audio available to other devices on sign-in.
     try {
       fs.writeFileSync(cachePath, audioBytes);
     } catch (writeErr) {
       req.log.warn({ writeErr }, "Failed to write custom audio cache file");
     }
+
+    void persistUserAudioAsset({
+      userId: user.id,
+      voiceId: user.customVoiceId,
+      meditationId: meditation.id,
+      textHash: textHashRaw,
+      renderVersion: AUDIO_RENDER_VERSION,
+      bytes: audioBytes,
+      log: req.log,
+    }).catch((err) => {
+      req.log.warn({ err }, "Failed to persist generated audio to object storage");
+    });
 
     res.setHeader("Content-Type", "audio/mpeg");
     res.setHeader("Content-Length", audioBytes.length);
@@ -701,6 +806,99 @@ router.get("/:id/audio/:voiceType", async (req, res) => {
   } catch (err) {
     req.log.error({ err }, "Default audio generation error");
     res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// GET /api/meditations/audio — list every cloud-stored audio render
+// belonging to the signed-in user. Used by the mobile rehydrate flow on
+// sign-in / on a fresh install to pull down anything missing locally
+// without paying for a fresh ElevenLabs render.
+router.get("/audio", requireAuth, async (req, res) => {
+  const user = req.user!;
+  try {
+    const rows = await listUserAudioAssets(user.id);
+    res.json({
+      assets: rows.map((row) => ({
+        meditationId: row.meditationId,
+        voiceId: row.voiceId,
+        textHash: row.textHash,
+        renderVersion: row.renderVersion,
+        mimeType: row.mimeType,
+        sizeBytes: row.sizeBytes,
+        createdAt: row.createdAt,
+      })),
+    });
+  } catch (err) {
+    req.log.error({ err }, "list user audio assets failed");
+    res.status(500).json({ error: "internal_error" });
+  }
+});
+
+// GET /api/meditations/audio/:meditationId — stream the bytes for the
+// signed-in user's stored audio for one meditation. Honors the current
+// (voiceId, textHash) tuple so a stale render is never served.
+router.get("/audio/:meditationId", requireAuth, async (req, res) => {
+  const user = req.user!;
+  const { meditationId } = req.params;
+
+  if (!user.customVoiceId) {
+    res.status(404).json({ error: "no_voice" });
+    return;
+  }
+
+  const meditation = MEDITATIONS.find((m) => m.id === meditationId);
+  if (!meditation) {
+    res.status(404).json({ error: "Meditation not found" });
+    return;
+  }
+
+  const textHash = meditationVersion(meditation.text);
+  const textHashRaw = hashText(meditation.text);
+
+  // Disk cache fast path so a re-warmed server can reply without touching
+  // GCS. Mirrors the cache path used by POST /generate.
+  const diskPath = customAudioCachePath(
+    user.id,
+    user.customVoiceId,
+    meditation.id,
+    textHash,
+  );
+  if (fs.existsSync(diskPath)) {
+    res.setHeader("Content-Type", "audio/mpeg");
+    res.setHeader("Cache-Control", "private, max-age=86400");
+    fs.createReadStream(diskPath).pipe(res);
+    return;
+  }
+
+  try {
+    const asset = await findUserAudioAsset({
+      userId: user.id,
+      voiceId: user.customVoiceId,
+      meditationId: meditation.id,
+      textHash: textHashRaw,
+      renderVersion: AUDIO_RENDER_VERSION,
+    });
+    if (!asset) {
+      res.status(404).json({ error: "not_found" });
+      return;
+    }
+    const bytes = await downloadUserAudioAsset(asset);
+    if (!bytes) {
+      res.status(404).json({ error: "not_found" });
+      return;
+    }
+    try {
+      fs.writeFileSync(diskPath, bytes);
+    } catch (writeErr) {
+      req.log.warn({ writeErr }, "Failed to re-warm disk cache from object storage");
+    }
+    res.setHeader("Content-Type", asset.mimeType || "audio/mpeg");
+    res.setHeader("Content-Length", bytes.length);
+    res.setHeader("Cache-Control", "private, max-age=86400");
+    res.send(bytes);
+  } catch (err) {
+    req.log.error({ err }, "fetch user audio asset failed");
+    res.status(500).json({ error: "internal_error" });
   }
 });
 
@@ -884,6 +1082,21 @@ router.delete("/voice", requireAuth, async (req, res) => {
     });
   } catch (err) {
     req.log.warn({ err }, "Voice delete (ElevenLabs) error");
+  }
+
+  // Clear durable cloud-stored audio + the matching disk cache. The audio
+  // is rendered from this voice — without the voice it will never be
+  // legitimately re-served. Best-effort: failures here are logged but
+  // never block the user-facing voice deletion.
+  try {
+    await deleteAllUserAudioAssets(user.id, req.log);
+  } catch (err) {
+    req.log.warn({ err }, "Voice delete: object-storage purge failed");
+  }
+  try {
+    deleteUserAudioCache(user.id);
+  } catch (err) {
+    req.log.warn({ err }, "Voice delete: disk cache purge failed");
   }
 
   await db

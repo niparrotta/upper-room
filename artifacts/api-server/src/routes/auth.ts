@@ -11,6 +11,7 @@ import {
   TEST_ACCOUNT_EMAIL,
 } from "../lib/access";
 import { deleteUserAudioCache } from "../lib/audioCache";
+import { deleteAllUserAudioAssets } from "../lib/userAudioStore";
 
 const router = Router();
 
@@ -146,6 +147,20 @@ async function resetTestAccount(
   // Wipe per-user cached audio renders on disk.
   const filesDeleted = deleteUserAudioCache(user.id);
 
+  // Wipe durable cloud-stored audio + asset rows so the test account
+  // really does start from a brand-new-user state — without this, the
+  // sign-in rehydrate path could pull yesterday's renders back down on
+  // the next test run.
+  let cloudRowsDeleted = 0;
+  try {
+    cloudRowsDeleted = await deleteAllUserAudioAssets(user.id, log);
+  } catch (err) {
+    log.warn(
+      { err, userId: user.id },
+      "[test-account-reset] cloud audio purge threw",
+    );
+  }
+
   // Invalidate any prior sessions so old tokens cannot survive the reset.
   await db.delete(sessionsTable).where(eq(sessionsTable.userId, user.id));
 
@@ -168,6 +183,7 @@ async function resetTestAccount(
       email: user.email,
       previousVoiceId,
       audioFilesDeleted: filesDeleted,
+      cloudRowsDeleted,
     },
     "[test-account-reset] reset test account to brand-new state",
   );
