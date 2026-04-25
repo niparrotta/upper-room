@@ -17,7 +17,9 @@
       "supportsTablet": false,
       "bundleIdentifier": "com.romans122.app",
       "infoPlist": {
-        "UIBackgroundModes": ["audio"]
+        "UIBackgroundModes": [
+          "audio"
+        ]
       },
       "entitlements": {
         "aps-environment": "development"
@@ -28,7 +30,8 @@
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
         "android.permission.WAKE_LOCK"
-      ]
+      ],
+      "package": "com.romans122.app"
     },
     "web": {
       "favicon": "./assets/images/icon.png"
