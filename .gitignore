@@ -47,3 +47,7 @@ Thumbs.db
 # Replit
 .cache/
 .local/
+
+# Runtime audio cache (server writes per-request mp3s here; never check in)
+.audio_cache/
+**/.audio_cache/
