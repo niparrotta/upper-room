@@ -16,11 +16,20 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.romans122.app",
+      "infoPlist": {
+        "UIBackgroundModes": ["audio"]
+      },
       "entitlements": {
         "aps-environment": "development"
       }
     },
-    "android": {},
+    "android": {
+      "permissions": [
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.WAKE_LOCK"
+      ]
+    },
     "web": {
       "favicon": "./assets/images/icon.png"
     },

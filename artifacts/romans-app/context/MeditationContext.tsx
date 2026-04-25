@@ -527,6 +527,11 @@ export function meditationIndicesByIds(ids: string[]): number[] {
 
 const BETWEEN_TRACK_PAUSE_MS = 4000;
 
+// Bundled silent MP3 used as inter-track padding on native. Playing this
+// during the gap keeps the audio session active so iOS doesn't suspend the
+// JS thread while the screen is locked — see `sleepGuarded` below.
+const SILENT_PAD_MODULE = require("@/assets/audio/silence_4s.mp3");
+
 // ─── Context ────────────────────────────────────────────────────────────────
 
 const MeditationContext = createContext<MeditationContextType | null>(null);
@@ -585,6 +590,38 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   // Pre-warm the bundled MP3 cache so first-tap playback is instant.
   useEffect(() => {
     preloadBundledAudio().catch(() => {});
+  }, []);
+
+  // Configure the audio session ONCE at startup so the OS knows we want
+  // background-capable playback before the first track loads. Setting it
+  // here (instead of inside `playAudioUrl`) means the session category is
+  // already correct when the user locks the phone mid-track. The
+  // interruption modes ensure other apps don't permanently steal the
+  // session when, e.g., a phone call ends — we resume playback cleanly.
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { Audio, InterruptionModeIOS, InterruptionModeAndroid } =
+          await import("expo-av");
+        if (cancelled) return;
+        await Audio.setAudioModeAsync({
+          allowsRecordingIOS: false,
+          playsInSilentModeIOS: true,
+          staysActiveInBackground: true,
+          shouldDuckAndroid: false,
+          interruptionModeIOS: InterruptionModeIOS.DoNotMix,
+          interruptionModeAndroid: InterruptionModeAndroid.DoNotMix,
+          playThroughEarpieceAndroid: false,
+        });
+      } catch (err) {
+        console.warn("[Audio] background session init failed:", err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Custom-voice cache lifecycle:
@@ -1040,29 +1077,26 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         audio.onerror = () => reject(new Error("Audio playback error"));
         audio.play().catch(reject);
       } else {
+        // Audio session is configured once at startup (see the
+        // setAudioModeAsync useEffect above) so we don't reset it here
+        // — that would briefly tear down the background-capable session
+        // on every track and risk dropping playback while the screen is
+        // locked.
         import("expo-av")
           .then(({ Audio }) => {
-            Audio.setAudioModeAsync({
-              playsInSilentModeIOS: true,
-              staysActiveInBackground: true,
-              shouldDuckAndroid: false,
-            })
-              .then(() => {
-                if (audioRef.current) {
-                  audioRef.current.unloadAsync?.().catch(() => {});
-                }
-                Audio.Sound.createAsync({ uri: url })
-                  .then(({ sound }) => {
-                    audioRef.current = sound;
-                    sound.setOnPlaybackStatusUpdate((status: any) => {
-                      if (status.didJustFinish) {
-                        sound.unloadAsync().catch(() => {});
-                        resolve();
-                      }
-                    });
-                    sound.playAsync().catch(reject);
-                  })
-                  .catch(reject);
+            if (audioRef.current?.unloadAsync) {
+              audioRef.current.unloadAsync().catch(() => {});
+            }
+            Audio.Sound.createAsync({ uri: url })
+              .then(({ sound }) => {
+                audioRef.current = sound;
+                sound.setOnPlaybackStatusUpdate((status: any) => {
+                  if (status.didJustFinish) {
+                    sound.unloadAsync().catch(() => {});
+                    resolve();
+                  }
+                });
+                sound.playAsync().catch(reject);
               })
               .catch(reject);
           })
@@ -1115,12 +1149,84 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
 
   // ─── Queue engine ─────────────────────────────────────────────────────────
 
+  // Inter-track gap. We can't just `setTimeout` here on native: when the
+  // screen is locked, iOS will suspend the JS thread within a few seconds
+  // of the audio session going silent, so a wall-clock timer set during
+  // an "audio off" window is unreliable. Instead, we play a bundled
+  // silent MP3 for the gap. The audio engine drives the timing and keeps
+  // the audio session active end-to-end, so iOS keeps the app alive and
+  // the queue advances reliably from the lock screen.
   const sleepGuarded = useCallback((ms: number): Promise<void> => {
     return new Promise((resolve) => {
-      pauseTimerRef.current = setTimeout(() => {
-        pauseTimerRef.current = null;
+      // Web has no background-suspension problem — keep the simple timer.
+      if (Platform.OS === "web") {
+        pauseTimerRef.current = setTimeout(() => {
+          pauseTimerRef.current = null;
+          resolve();
+        }, ms);
+        return;
+      }
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        if (pauseTimerRef.current) {
+          clearTimeout(pauseTimerRef.current);
+          pauseTimerRef.current = null;
+        }
         resolve();
-      }, ms);
+      };
+      import("expo-av")
+        .then(({ Audio }) => {
+          if (stoppedRef.current) {
+            finish();
+            return;
+          }
+          if (audioRef.current?.unloadAsync) {
+            audioRef.current.unloadAsync().catch(() => {});
+            audioRef.current = null;
+          }
+          Audio.Sound.createAsync(SILENT_PAD_MODULE)
+            .then(({ sound }) => {
+              if (stoppedRef.current) {
+                sound.unloadAsync().catch(() => {});
+                finish();
+                return;
+              }
+              audioRef.current = sound;
+              // Belt-and-suspenders timer: if `didJustFinish` doesn't
+              // fire within the gap + a small buffer, advance anyway.
+              pauseTimerRef.current = setTimeout(() => {
+                pauseTimerRef.current = null;
+                sound.unloadAsync().catch(() => {});
+                if (audioRef.current === sound) audioRef.current = null;
+                finish();
+              }, ms + 500);
+              sound.setOnPlaybackStatusUpdate((status: any) => {
+                if (status.didJustFinish) {
+                  sound.unloadAsync().catch(() => {});
+                  if (audioRef.current === sound) audioRef.current = null;
+                  finish();
+                }
+              });
+              sound.playAsync().catch(() => {
+                // Playback start failed — fall back to the wall-clock
+                // timer that's already armed above so we still advance.
+              });
+            })
+            .catch(() => {
+              pauseTimerRef.current = setTimeout(() => {
+                pauseTimerRef.current = null;
+                finish();
+              }, ms);
+            });
+        })
+        .catch(() => {
+          pauseTimerRef.current = setTimeout(() => {
+            pauseTimerRef.current = null;
+            finish();
+          }, ms);
+        });
     });
   }, []);
 
