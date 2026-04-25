@@ -48,28 +48,16 @@ export const REVENUECAT_ENTITLEMENT_IDENTIFIER = "premium";
  * "storeClient"` covers Expo Go specifically. Web is also routed to the
  * test store so the same UI can be exercised from a browser preview.
  */
-function getRevenueCatApiKey(): string {
-  if (
-    !REVENUECAT_TEST_API_KEY ||
-    !REVENUECAT_IOS_API_KEY ||
-    !REVENUECAT_ANDROID_API_KEY
-  ) {
-    throw new Error(
-      "RevenueCat public API keys not configured (EXPO_PUBLIC_REVENUECAT_*_API_KEY)",
-    );
-  }
-
-  if (
+function getRevenueCatApiKey(): string | null {
+  const useTestKey =
     __DEV__ ||
     Platform.OS === "web" ||
-    Constants.executionEnvironment === "storeClient"
-  ) {
-    return REVENUECAT_TEST_API_KEY;
-  }
+    Constants.executionEnvironment === "storeClient";
 
-  if (Platform.OS === "ios") return REVENUECAT_IOS_API_KEY;
-  if (Platform.OS === "android") return REVENUECAT_ANDROID_API_KEY;
-  return REVENUECAT_TEST_API_KEY;
+  if (useTestKey) return REVENUECAT_TEST_API_KEY ?? null;
+  if (Platform.OS === "ios") return REVENUECAT_IOS_API_KEY ?? null;
+  if (Platform.OS === "android") return REVENUECAT_ANDROID_API_KEY ?? null;
+  return REVENUECAT_TEST_API_KEY ?? null;
 }
 
 /** True when the active RC API key is the Test Store key. Drives the
@@ -134,6 +122,12 @@ export function useIsRevenueCatReady(): boolean {
 export function initializeRevenueCat(): void {
   if (initialised) return;
   const apiKey = getRevenueCatApiKey();
+  if (!apiKey) {
+    console.warn(
+      "[RevenueCat] No API key found in env — skipping configure. Premium features will be inactive until EXPO_PUBLIC_REVENUECAT_*_API_KEY is set.",
+    );
+    return;
+  }
   Purchases.setLogLevel(
     __DEV__ ? Purchases.LOG_LEVEL.DEBUG : Purchases.LOG_LEVEL.WARN,
   );
