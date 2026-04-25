@@ -18,6 +18,7 @@
 
 import React, {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -79,6 +80,16 @@ export function isRevenueCatTestMode(): boolean {
     Platform.OS === "web" ||
     Constants.executionEnvironment === "storeClient"
   );
+}
+
+/** Which API key the SDK is currently configured against. Useful for
+ *  diagnostic logging — pairs with `isRevenueCatTestMode()` to tell us
+ *  which storefront the device is talking to. */
+export function getRevenueCatApiKeyMode(): "test" | "ios" | "android" {
+  if (isRevenueCatTestMode()) return "test";
+  if (Platform.OS === "ios") return "ios";
+  if (Platform.OS === "android") return "android";
+  return "test";
 }
 
 let initialised = false;
@@ -145,11 +156,17 @@ function useSubscriptionContext() {
     );
   }, [customerInfo]);
 
-  const refreshCustomerInfo = async () => {
+  const refreshCustomerInfo = useCallback(async () => {
     await queryClient.invalidateQueries({
       queryKey: ["revenuecat", "customer-info"],
     });
-  };
+  }, [queryClient]);
+
+  const refreshOfferings = useCallback(async () => {
+    await queryClient.invalidateQueries({
+      queryKey: ["revenuecat", "offerings"],
+    });
+  }, [queryClient]);
 
   return {
     customerInfo,
@@ -157,9 +174,11 @@ function useSubscriptionContext() {
     currentOffering,
     isSubscribed,
     isLoading: customerInfoQuery.isLoading || offeringsQuery.isLoading,
+    isFetching: customerInfoQuery.isFetching || offeringsQuery.isFetching,
     purchase: purchaseMutation.mutateAsync,
     restore: restoreMutation.mutateAsync,
     refreshCustomerInfo,
+    refreshOfferings,
     isPurchasing: purchaseMutation.isPending,
     isRestoring: restoreMutation.isPending,
     purchaseError: purchaseMutation.error as Error | null,

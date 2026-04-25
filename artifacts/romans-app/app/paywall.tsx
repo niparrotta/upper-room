@@ -22,10 +22,11 @@
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useEffect, useMemo, useState } from "react";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   Image,
   Modal,
   Platform,
@@ -40,7 +41,11 @@ import type { PurchasesPackage } from "react-native-purchases";
 
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
-import { isRevenueCatTestMode, useSubscription } from "@/lib/revenuecat";
+import {
+  getRevenueCatApiKeyMode,
+  isRevenueCatTestMode,
+  useSubscription,
+} from "@/lib/revenuecat";
 
 const PREMIUM_FEATURES: { icon: keyof typeof Feather.glyphMap; text: string }[] =
   [
@@ -61,11 +66,13 @@ export default function PaywallScreen() {
     offeringsError,
     isSubscribed,
     isLoading,
+    isFetching,
     purchase,
     restore,
     isPurchasing,
     isRestoring,
     refreshCustomerInfo,
+    refreshOfferings,
   } = useSubscription();
 
   const params = useLocalSearchParams<{
@@ -198,8 +205,121 @@ export default function PaywallScreen() {
   };
 
   const showLoading = isLoading && !currentOffering;
-  const showOfferingError =
-    !showLoading && (!monthlyPackage || offeringsError);
+  const showOfferingError = Boolean(
+    !showLoading && (!monthlyPackage || offeringsError),
+  );
+
+  /**
+   * Plain-English explanation of *why* the paywall couldn't load,
+   * derived from whatever the SDK returned. Keep wording calm and
+   * non-technical — the friendly headline above already covers tone.
+   */
+  const errorReason = useMemo<string | null>(() => {
+    if (!showOfferingError) return null;
+    if (offeringsError) {
+      // Keep the user-facing message calm and generic — the full SDK
+      // text is preserved in the diagnostic console.warn below.
+      const msg =
+        offeringsError instanceof Error
+          ? offeringsError.message
+          : String(offeringsError);
+      if (/network|connection|offline|timeout|fetch/i.test(msg)) {
+        return "Couldn't reach the store — check your connection and try again.";
+      }
+      return "The store didn't respond. Please try again in a moment.";
+    }
+    if (!offerings) {
+      return "We couldn't reach the subscription service. Check your connection and try again.";
+    }
+    if (!currentOffering) {
+      return "No subscription plans are available on this account yet.";
+    }
+    if (!currentOffering.availablePackages?.length) {
+      return "No subscription plans are available right now. Please try again shortly.";
+    }
+    if (!monthlyPackage) {
+      return "The Monthly plan isn't available right now. Please try again shortly.";
+    }
+    return null;
+  }, [
+    showOfferingError,
+    offeringsError,
+    offerings,
+    currentOffering,
+    monthlyPackage,
+  ]);
+
+  /**
+   * Structured breadcrumb every time we land on the error state.
+   * Resets the "already logged" flag whenever a new fetch starts,
+   * so each failed retry / focus re-fetch produces a fresh log line
+   * we can pull from device or TestFlight logs.
+   */
+  const errorLoggedRef = useRef(false);
+  useEffect(() => {
+    if (isFetching) {
+      errorLoggedRef.current = false;
+      return;
+    }
+    if (showLoading) return;
+    if (!showOfferingError) {
+      errorLoggedRef.current = false;
+      return;
+    }
+    if (errorLoggedRef.current) return;
+    errorLoggedRef.current = true;
+    const errMessage =
+      offeringsError instanceof Error
+        ? offeringsError.message
+        : offeringsError
+          ? String(offeringsError)
+          : null;
+    console.warn("[Paywall] offerings unavailable", {
+      offeringsReturned: offerings !== null,
+      hasCurrentOffering: Boolean(currentOffering),
+      availablePackagesCount: currentOffering?.availablePackages?.length ?? 0,
+      hasMonthlyPackage: Boolean(currentOffering?.monthly),
+      apiKeyMode: getRevenueCatApiKeyMode(),
+      offeringsErrorMessage: errMessage,
+    });
+  }, [
+    showOfferingError,
+    showLoading,
+    isFetching,
+    offerings,
+    currentOffering,
+    offeringsError,
+  ]);
+
+  /** One-tap retry from the error card. Re-fetches both queries and
+   *  shows a spinner on the button while the refetch is in flight
+   *  (`isFetching` from the subscription context). */
+  const handleRetry = useCallback(async () => {
+    Haptics.selectionAsync();
+    await Promise.all([refreshOfferings(), refreshCustomerInfo()]);
+  }, [refreshOfferings, refreshCustomerInfo]);
+
+  /**
+   * Self-heal transient failures. Whenever this screen regains focus
+   * (mount, navigate-back, or app foregrounding) trigger a re-fetch so
+   * the user doesn't have to manually retry a stale error.
+   */
+  useFocusEffect(
+    useCallback(() => {
+      void refreshOfferings();
+      void refreshCustomerInfo();
+
+      const sub = AppState.addEventListener("change", (state) => {
+        if (state === "active") {
+          void refreshOfferings();
+          void refreshCustomerInfo();
+        }
+      });
+      return () => {
+        sub.remove();
+      };
+    }, [refreshOfferings, refreshCustomerInfo]),
+  );
 
   return (
     <View style={[styles.container, { backgroundColor: colors.deepNavy }]}>
@@ -339,16 +459,67 @@ export default function PaywallScreen() {
               },
             ]}
           >
-            <Feather name="alert-circle" size={16} color="#F2A6A6" />
-            <Text
-              style={[
-                styles.errorText,
-                { color: colors.cream, fontFamily: "Inter_400Regular" },
+            <View style={styles.errorHeader}>
+              <Feather name="alert-circle" size={16} color="#F2A6A6" />
+              <Text
+                style={[
+                  styles.errorText,
+                  { color: colors.cream, fontFamily: "Inter_500Medium" },
+                ]}
+              >
+                We couldn&apos;t load Premium right now. Please try again in a
+                moment.
+              </Text>
+            </View>
+            {errorReason ? (
+              <Text
+                style={[
+                  styles.errorReason,
+                  {
+                    color: colors.creamMuted,
+                    fontFamily: "Inter_400Regular",
+                  },
+                ]}
+              >
+                {errorReason}
+              </Text>
+            ) : null}
+            <Pressable
+              onPress={handleRetry}
+              disabled={isFetching}
+              accessibilityRole="button"
+              accessibilityLabel="Try loading Premium again"
+              style={({ pressed }) => [
+                styles.retryButton,
+                {
+                  backgroundColor: colors.gold,
+                  opacity: pressed || isFetching ? 0.85 : 1,
+                },
               ]}
             >
-              We couldn&apos;t load Premium right now. Please try again in a
-              moment.
-            </Text>
+              {isFetching ? (
+                <ActivityIndicator color={colors.deepNavy} />
+              ) : (
+                <>
+                  <Feather
+                    name="refresh-cw"
+                    size={14}
+                    color={colors.deepNavy}
+                  />
+                  <Text
+                    style={[
+                      styles.retryButtonText,
+                      {
+                        color: colors.deepNavy,
+                        fontFamily: "Inter_600SemiBold",
+                      },
+                    ]}
+                  >
+                    Try again
+                  </Text>
+                </>
+              )}
+            </Pressable>
           </View>
         ) : (
           <>
@@ -667,15 +838,33 @@ const styles = StyleSheet.create({
   },
   statusText: { fontSize: 14 },
   errorCard: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: "column",
+    alignItems: "stretch",
     gap: 10,
     padding: 14,
     borderRadius: 14,
     borderWidth: 1,
     marginVertical: 12,
   },
+  errorHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
   errorText: { fontSize: 13, flex: 1, lineHeight: 18 },
+  errorReason: { fontSize: 13, lineHeight: 18, paddingLeft: 26 },
+  retryButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    minHeight: 44,
+    marginTop: 4,
+  },
+  retryButtonText: { fontSize: 14, letterSpacing: 0.2 },
   priceBlock: {
     paddingVertical: 8,
     marginBottom: 12,

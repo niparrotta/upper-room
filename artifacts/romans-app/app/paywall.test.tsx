@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const refreshMock = vi.fn();
 const refreshCustomerInfoMock = vi.fn();
+const refreshOfferingsMock = vi.fn();
 const purchaseMock = vi.fn();
 const restoreMock = vi.fn();
 
@@ -28,9 +29,11 @@ function buildSubscriptionState(overrides: Partial<SubscriptionShape> = {}) {
     currentOffering: defaultOffering(),
     isSubscribed: false,
     isLoading: false,
+    isFetching: false,
     purchase: purchaseMock,
     restore: restoreMock,
     refreshCustomerInfo: refreshCustomerInfoMock,
+    refreshOfferings: refreshOfferingsMock,
     isPurchasing: false,
     isRestoring: false,
     purchaseError: null,
@@ -47,9 +50,11 @@ interface SubscriptionShape {
   currentOffering: ReturnType<typeof defaultOffering> | null;
   isSubscribed: boolean;
   isLoading: boolean;
+  isFetching: boolean;
   purchase: typeof purchaseMock;
   restore: typeof restoreMock;
   refreshCustomerInfo: typeof refreshCustomerInfoMock;
+  refreshOfferings: typeof refreshOfferingsMock;
   isPurchasing: boolean;
   isRestoring: boolean;
   purchaseError: Error | null;
@@ -83,6 +88,7 @@ const isTestModeMock = vi.fn(() => true);
 vi.mock("@/lib/revenuecat", () => ({
   useSubscription: () => subscriptionState,
   isRevenueCatTestMode: () => isTestModeMock(),
+  getRevenueCatApiKeyMode: () => "test",
   REVENUECAT_ENTITLEMENT_IDENTIFIER: "premium",
 }));
 
@@ -119,6 +125,14 @@ vi.mock("expo-router", () => ({
     canGoBack: canGoBackMock,
   }),
   useLocalSearchParams: () => ({}),
+  // Run the focus callback synchronously on mount so the screen
+  // exercises the same auto-refetch path as a real focus event.
+  useFocusEffect: (callback: () => void | (() => void)) => {
+    React.useEffect(() => {
+      const cleanup = callback();
+      return typeof cleanup === "function" ? cleanup : undefined;
+    }, [callback]);
+  },
 }));
 
 vi.mock("expo-linear-gradient", () => ({
@@ -140,6 +154,7 @@ import PaywallScreen from "./paywall";
 beforeEach(() => {
   refreshMock.mockReset();
   refreshCustomerInfoMock.mockReset();
+  refreshOfferingsMock.mockReset();
   purchaseMock.mockReset();
   restoreMock.mockReset();
   replaceMock.mockReset();
@@ -191,7 +206,9 @@ describe("PaywallScreen", () => {
     expect(purchaseMock.mock.calls[0]?.[0]).toMatchObject({
       identifier: "$rc_monthly",
     });
-    expect(refreshCustomerInfoMock).toHaveBeenCalledTimes(1);
+    // Mount fires the focus-effect refetch once; the purchase flow's
+    // own post-purchase refresh is the second call.
+    expect(refreshCustomerInfoMock).toHaveBeenCalledTimes(2);
     expect(refreshMock).toHaveBeenCalledTimes(1);
   });
 
@@ -210,7 +227,9 @@ describe("PaywallScreen", () => {
     });
 
     expect(restoreMock).toHaveBeenCalledTimes(1);
-    expect(refreshCustomerInfoMock).toHaveBeenCalledTimes(1);
+    // Mount fires the focus-effect refetch once; the restore flow's
+    // own post-restore refresh is the second call.
+    expect(refreshCustomerInfoMock).toHaveBeenCalledTimes(2);
     expect(refreshMock).toHaveBeenCalledTimes(1);
   });
 
