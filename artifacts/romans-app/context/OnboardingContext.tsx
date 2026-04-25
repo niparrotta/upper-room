@@ -42,11 +42,28 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
 
   useEffect(() => {
     let cancelled = false;
-    AsyncStorage.getItem(STORAGE_KEY_DEFAULT_VOICE).then((val) => {
-      if (cancelled) return;
-      if (val === "female" || val === "male") setVoiceState(val);
-      setReady(true);
-    });
+    (async () => {
+      try {
+        const val = await AsyncStorage.getItem(STORAGE_KEY_DEFAULT_VOICE);
+        if (cancelled) return;
+        if (val === "female" || val === "male") {
+          setVoiceState(val);
+        } else if (val != null) {
+          // Stored value is corrupted / from an older schema. Wipe it
+          // so subsequent boots don't trip over the same bad data.
+          try {
+            await AsyncStorage.removeItem(STORAGE_KEY_DEFAULT_VOICE);
+          } catch {}
+        }
+      } catch (err) {
+        console.warn("[Onboarding] hydrate failed; clearing bad data:", err);
+        try {
+          await AsyncStorage.removeItem(STORAGE_KEY_DEFAULT_VOICE);
+        } catch {}
+      } finally {
+        if (!cancelled) setReady(true);
+      }
+    })();
     return () => {
       cancelled = true;
     };

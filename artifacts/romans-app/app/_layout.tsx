@@ -32,27 +32,15 @@ import {
 
 SplashScreen.preventAutoHideAsync();
 
-// Initialise the analytics destination (PostHog) once at module load so
-// the sink is wired before any screen has a chance to fire `track()`.
-// Safe to call at module scope: `initAnalytics()` is idempotent and
-// never throws, and falls back to the in-app no-op sink when the
-// PostHog env vars aren't configured.
-initAnalytics();
-
-// Configure RevenueCat at module load so the SDK is ready by the time
-// any screen calls into the subscription context. Wrapped in a
-// try/catch because the call throws synchronously if the public API
-// keys are missing — we still want the app to render in that case so
-// the user can browse free meditations and we can surface the issue
-// to the developer through the console.
-try {
-  initializeRevenueCat();
-} catch (err) {
-  console.warn(
-    "[RevenueCat] initialization skipped — paywall and subscription features will be unavailable:",
-    err,
-  );
-}
+// NOTE: PostHog (`initAnalytics`) and RevenueCat (`initializeRevenueCat`)
+// USED to be invoked here at module load. Both call into native
+// TurboModules that aren't guaranteed to be ready before React mounts,
+// which on iOS new architecture caused a Hermes-side memory corruption
+// crash inside `addOp_RJS` (TestFlight build 6). They are now invoked
+// from a `useEffect` inside `RootLayout` so the JS bridge is fully up
+// before any TurboModule call happens. Both are idempotent so the
+// "after first render" wiring keeps `track()` and the subscription
+// context working unchanged.
 
 const queryClient = new QueryClient();
 
@@ -176,6 +164,28 @@ export default function RootLayout() {
       SplashScreen.hideAsync();
     }
   }, [fontsLoaded, fontError]);
+
+  // Initialise native-backed services AFTER first render so the JS
+  // bridge / TurboModule manager is fully wired before we call into
+  // PostHog or RevenueCat. Doing this at module-load time crashed
+  // Hermes on iOS startup (TestFlight build 6, EXC_BAD_ACCESS in
+  // `addOp_RJS`). Both initialisers are idempotent so this runs once
+  // for the lifetime of the app process.
+  useEffect(() => {
+    try {
+      initAnalytics();
+    } catch (err) {
+      console.warn("[analytics] deferred init failed:", err);
+    }
+    try {
+      initializeRevenueCat();
+    } catch (err) {
+      console.warn(
+        "[RevenueCat] deferred init failed — paywall and subscription features will be unavailable:",
+        err,
+      );
+    }
+  }, []);
 
   if (!fontsLoaded && !fontError) return null;
 
