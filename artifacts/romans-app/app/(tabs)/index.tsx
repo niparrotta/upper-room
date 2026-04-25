@@ -100,7 +100,7 @@ export default function LibraryScreen() {
   );
 
   // Tier indicator drives the small "Premium" pill and the Free upsell
-  // card just below the Start Listening card. Reads the server-stamped
+  // card just below the Play Today button. Reads the server-stamped
   // tier via `isPremiumUser` (with the email-allowlist mirror as a
   // defensive fallback for older payloads). Signed-out users see no
   // tier pill — the upsell only nudges authenticated free users since
@@ -144,11 +144,6 @@ export default function LibraryScreen() {
     return MEDITATIONS.find((m) => m.id === upgradePromptFor) ?? null;
   }, [upgradePromptFor]);
 
-  // Scroll target for the "Browse Library" affordance — jumps to the
-  // All Meditations section.
-  const scrollRef = React.useRef<ScrollView>(null);
-  const [allMeditationsY, setAllMeditationsY] = React.useState(0);
-
   const topPad = Platform.OS === "web" ? 67 + 16 : insets.top + 16;
   // Base padding clears the bottom tab bar with breathing room. When a
   // track is loaded the sticky mini player sits just above the tab bar,
@@ -173,14 +168,6 @@ export default function LibraryScreen() {
     // chosen-meditation-first ordering for users with a custom voice,
     // so this stays a single call.
     playAll();
-  };
-
-  const handleBrowseLibrary = () => {
-    Haptics.selectionAsync();
-    scrollRef.current?.scrollTo({
-      y: Math.max(0, allMeditationsY - 8),
-      animated: true,
-    });
   };
 
   const handleCreatePlaylist = () => {
@@ -315,9 +302,7 @@ export default function LibraryScreen() {
   // ─── Section JSX (declared once, reordered below) ────────────────
   // Three Library sections — All Meditations, Emotional Playlists, and
   // My Playlists — are declared as JSX constants so we can place them
-  // in different orders without duplicating their bodies. The All
-  // Meditations header keeps its `onLayout` so the "Browse Library"
-  // affordance still scrolls to it regardless of where it sits.
+  // in different orders without duplicating their bodies.
 
   // Flat Spotify-style track list. We iterate the full MEDITATIONS
   // catalogue (not just `playableMeditations`) so locked premium rows
@@ -327,10 +312,7 @@ export default function LibraryScreen() {
   // meditations again read as repetitive (see task-181).
   const allMeditationsSection = (
     <React.Fragment key="all-meditations">
-      <View
-        style={styles.sectionHeader}
-        onLayout={(e) => setAllMeditationsY(e.nativeEvent.layout.y)}
-      >
+      <View style={styles.sectionHeader}>
         <Text
           style={[
             styles.sectionTitle,
@@ -834,10 +816,10 @@ export default function LibraryScreen() {
     </React.Fragment>
   );
 
-  // Section order is fixed for everyone. The Start Listening hero is
+  // Section order is fixed for everyone. The Play Today button is
   // rendered separately above this block, so the full Library order
   // is:
-  //   Start Listening → Emotional Playlists → My Playlists →
+  //   Play Today → Emotional Playlists → My Playlists →
   //   All Meditations.
   // Playlists (curated + user-built) come first because they're the
   // primary browsing surface. Individual meditations sit at the
@@ -867,7 +849,6 @@ export default function LibraryScreen() {
       />
 
       <ScrollView
-        ref={scrollRef}
         contentContainerStyle={[
           styles.scroll,
           { paddingTop: topPad, paddingBottom: botPad },
@@ -932,84 +913,36 @@ export default function LibraryScreen() {
           </Text>
         </View>
 
-        {/* Start Listening — primary entry point */}
-        <View
-          style={[
-            styles.startCard,
+        {/* Play Today — primary entry point */}
+        <Pressable
+          onPress={handlePlayAll}
+          accessibilityRole="button"
+          accessibilityLabel="Play Today"
+          accessibilityState={{ selected: isPlayAllActive }}
+          style={({ pressed }) => [
+            styles.startBtnPrimary,
             {
-              backgroundColor: "rgba(255,255,255,0.025)",
-              borderColor: "rgba(212,175,55,0.28)",
+              backgroundColor: colors.gold,
+              opacity: pressed ? 0.85 : 1,
             },
           ]}
         >
+          <Feather
+            name={isPlayAllActive ? "pause" : "play"}
+            size={15}
+            color={colors.deepNavy}
+          />
           <Text
             style={[
-              styles.startTitle,
-              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+              styles.startBtnPrimaryText,
+              { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
             ]}
           >
-            Start Listening
+            Play Today
           </Text>
-          <Text
-            style={[
-              styles.startSubtitle,
-              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            Press play to begin
-          </Text>
-          <Pressable
-            onPress={handlePlayAll}
-            accessibilityRole="button"
-            accessibilityLabel="Play Today"
-            accessibilityState={{ selected: isPlayAllActive }}
-            style={({ pressed }) => [
-              styles.startBtnPrimary,
-              {
-                backgroundColor: colors.gold,
-                opacity: pressed ? 0.85 : 1,
-              },
-            ]}
-          >
-            <Feather
-              name={isPlayAllActive ? "pause" : "play"}
-              size={15}
-              color={colors.deepNavy}
-            />
-            <Text
-              style={[
-                styles.startBtnPrimaryText,
-                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              Play Today
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={handleBrowseLibrary}
-            accessibilityRole="button"
-            accessibilityLabel="Browse library"
-            hitSlop={8}
-            style={({ pressed }) => [
-              styles.browseBtn,
-              { opacity: pressed ? 0.6 : 1 },
-            ]}
-          >
-            <Text
-              style={[
-                styles.browseBtnText,
-                {
-                  color: colors.creamMuted,
-                  fontFamily: "Inter_600SemiBold",
-                },
-              ]}
-            >
-              Browse Library
-            </Text>
-          </Pressable>
-        </View>
+        </Pressable>
 
-        {/* Free upsell card — appears just below Start Listening for
+        {/* Free upsell card — appears just below the Play Today button for
             authenticated free users. Single, low-key entry point to
             /upgrade so we don't litter the Library with multiple
             upsells. Premium users (and signed-out users) see nothing
@@ -1087,9 +1020,7 @@ export default function LibraryScreen() {
         {/* ─── Library sections (fixed order — see task-175) ────────────
             Always: Emotional Playlists → All Meditations → My Playlists.
             The earlier engaged-vs-new conditional reorder was removed
-            in favor of a single predictable order. The All Meditations
-            header keeps its `onLayout` so the "Browse Library"
-            affordance still scrolls to it. */}
+            in favor of a single predictable order. */}
         {orderedSections}
 
       </ScrollView>
@@ -1210,24 +1141,6 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     marginTop: 2,
   },
-  startCard: {
-    borderRadius: 20,
-    borderWidth: 1,
-    paddingHorizontal: 18,
-    paddingVertical: 18,
-    gap: 12,
-    marginTop: 14,
-  },
-  startTitle: {
-    fontSize: 18,
-    lineHeight: 24,
-    letterSpacing: -0.2,
-  },
-  startSubtitle: {
-    fontSize: 13,
-    lineHeight: 18,
-    marginTop: -6,
-  },
   startBtnPrimary: {
     flexDirection: "row",
     alignItems: "center",
@@ -1235,19 +1148,9 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 13,
     borderRadius: 12,
-    marginTop: 4,
+    marginTop: 16,
   },
   startBtnPrimaryText: { fontSize: 14, letterSpacing: 0.2 },
-  browseBtn: {
-    alignSelf: "center",
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    marginTop: 2,
-  },
-  browseBtnText: {
-    fontSize: 12,
-    letterSpacing: 0.4,
-  },
   statusBar: {
     flexDirection: "row",
     alignItems: "center",
