@@ -2,6 +2,30 @@
 
 Expo mobile app for Bible-based audio meditations.
 
+## Production Deployment — What Runs (and What Doesn't)
+
+This Repl deploys to **autoscale**, and the only service that runs in
+production is the Express API (`artifacts/api-server`) at
+`https://mind-renewal-meditations.replit.app/api`. The mobile app itself
+ships to users as a real iOS / Android binary built through EAS — it is
+**not** served from the Repl in any form.
+
+For that reason, `artifacts/romans-app/.replit-artifact/artifact.toml`
+intentionally has **no `[services.production]` block**. The deploy
+pipeline therefore skips this package entirely and never invokes
+`scripts/build.js` (the Expo Go static bundler). Including a production
+block here used to break every publish — Metro would fail mid-bundle
+with `Download failed: HTTP 500` and `ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL`,
+taking the whole deploy down (see task #256). Local dev
+(`pnpm --filter @workspace/romans-app run dev`) is unaffected because
+`[services.development]` is still present.
+
+If you ever genuinely need to serve the Expo Go web bundle from the
+deployed Replit URL, do **not** simply re-add the production block —
+first harden `scripts/build.js` to retry the Metro `/bundle` and
+`/manifest` HTTP 5xx responses, otherwise the publish will start failing
+again the next time Metro hiccups.
+
 ## Meta (Facebook) Tracking — Required Env Vars
 
 Meta tracking is wired through `services/metaAnalytics.ts` (mobile App

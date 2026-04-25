@@ -18,9 +18,25 @@ localPort = 21225
 [services.development]
 run = "pnpm --filter @workspace/romans-app run dev"
 
-[services.production]
-build = [ "pnpm", "--filter", "@workspace/romans-app", "run", "build" ]
-run = [ "pnpm", "--filter", "@workspace/romans-app", "run", "serve" ]
+# NOTE: No [services.production] block on purpose.
+#
+# This Repl deploys to autoscale and only serves the Express API
+# (artifacts/api-server) at https://mind-renewal-meditations.replit.app/api.
+# The phone app is shipped to users as a real iOS / Android binary built
+# through EAS — the static Expo Go bundle that scripts/build.js produces
+# is NOT used by the autoscale deployment.
+#
+# Including a production block here causes the deploy pipeline to run
+# scripts/build.js, which spins up Metro and bundles iOS + Android. That
+# step is flaky in the deploy environment (Metro download HTTP 500s) and
+# was the cause of repeated publish failures (see task #256). With no
+# production block, the romans-app service is simply skipped in production
+# and api-server publishes cleanly.
+#
+# Local dev (`pnpm --filter @workspace/romans-app run dev`) and the manual
+# static bundle command (`pnpm --filter @workspace/romans-app run build`,
+# then `... run serve`) are unaffected — they live in package.json and can
+# still be run by hand if you ever need the Expo Go web bundle.
 
 [services.env]
 PORT = "21225"
