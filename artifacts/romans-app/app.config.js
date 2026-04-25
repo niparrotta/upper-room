@@ -2,33 +2,20 @@
  * Dynamic Expo config — extends `app.json` with plugins whose values
  * must be read from environment variables / secrets at prebuild time.
  *
- * Currently used to:
- *   - Register the `expo-tracking-transparency` plugin so iOS gets a
- *     proper `NSUserTrackingUsageDescription` for the ATT prompt.
+ * Currently a passthrough: no dynamic plugins are needed at this time.
  *
- * The Facebook SDK plugin (`react-native-fbsdk-next`) was REMOVED
- * because the native module crashed the iOS app on launch (SIGABRT)
- * when its required Info.plist keys (`FacebookAppID`,
- * `FacebookClientToken`) were missing. To re-enable Meta App Events
- * see the recovery steps in `services/metaAnalytics.ts`.
+ * REMOVED:
+ *  - `react-native-fbsdk-next` (Facebook SDK) — caused SIGABRT on
+ *    iOS launch when required Info.plist keys were missing.
+ *  - `expo-tracking-transparency@55.0.13` — version mismatched with
+ *    Expo SDK 54 (expected ~6.0.8). Loaded as a TurboModule at
+ *    startup, the version skew crashed the JS bridge with
+ *    EXC_BAD_ACCESS on `com.meta.react.turbomodulemanager.queue`.
+ *    The ATT prompt is no longer needed because the Facebook SDK is
+ *    gone and PostHog/RevenueCat do not use IDFA.
  *
  * The static config in `app.json` is loaded first and passed in as
- * `config`; this function only adds the dynamic plugins on top.
+ * `config`; this function only adds dynamic plugins on top.
  */
 
-const ATT_PERMISSION_TEXT =
-  "This identifier will be used to deliver personalized ads to you and to measure ad performance.";
-
-module.exports = ({ config }) => {
-  const plugins = Array.isArray(config.plugins) ? [...config.plugins] : [];
-
-  plugins.push([
-    "expo-tracking-transparency",
-    { userTrackingPermission: ATT_PERMISSION_TEXT },
-  ]);
-
-  return {
-    ...config,
-    plugins,
-  };
-};
+module.exports = ({ config }) => config;
