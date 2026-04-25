@@ -278,35 +278,80 @@ export async function countAvailableCustomAudio(
 
 // ─── Cloud rehydrate (free — pulls bytes saved on the server) ────────────
 
+/** Per-call summary of what the rehydrate did, for logging + UI banner. */
+export interface RehydrateSummary {
+  /** Total assets returned by the server's list endpoint. */
+  listed: number;
+  /** Eligible (matching voice + text hash) after grouping by meditation. */
+  eligible: number;
+  /** Newly downloaded + saved to local cache this call. */
+  downloaded: number;
+  /** Already present locally — skipped. */
+  skippedAlreadyCached: number;
+  /** Skipped because the asset's voiceId did not match the user's voice. */
+  skippedVoiceMismatch: number;
+  /** Skipped because the meditation script changed (text hash mismatch). */
+  skippedTextHashMismatch: number;
+  /** Skipped because the meditation id is unknown to this client build. */
+  skippedUnknownMeditation: number;
+  /** Per-asset download attempts that threw. */
+  fetchErrors: number;
+  /** True iff the top-level list call itself failed. */
+  listFailed: boolean;
+}
+
+function emptyRehydrateSummary(): RehydrateSummary {
+  return {
+    listed: 0,
+    eligible: 0,
+    downloaded: 0,
+    skippedAlreadyCached: 0,
+    skippedVoiceMismatch: 0,
+    skippedTextHashMismatch: 0,
+    skippedUnknownMeditation: 0,
+    fetchErrors: 0,
+    listFailed: false,
+  };
+}
+
 /**
  * Pull saved-on-server audio renders for the signed-in user down to this
  * device's local cache. This is the "new device sign-in" flow:
  *
  *   • Lists every render the API server has stored for this user.
- *   • Filters to ones that match the current `customVoiceId` and the
- *     current per-meditation text hash + render version (so stale
- *     entries on the server don't replace fresher local ones).
- *   • Downloads + saves only those not already on disk.
+ *   • Keeps assets matching the user's current `customVoiceId` and
+ *     each meditation's current text hash. Different `renderVersion`s
+ *     are NO LONGER a hard skip — instead, the highest renderVersion
+ *     per (meditationId) wins, so a user who was on an older version
+ *     of the app does not lose existing renders just because the
+ *     client bumped its compiled-in version.
+ *   • Downloads + saves under the client's CURRENT cache key so the
+ *     resolver finds the file. The next render-version bump will then
+ *     properly re-trigger a re-render via the existing cache-miss
+ *     flow on /generate.
  *
  * Crucially this never spends an ElevenLabs credit — the bytes were paid
  * for at original generation time. Errors are swallowed per-asset so one
  * bad row doesn't poison the whole rehydrate.
  *
- * Returns the count of newly-downloaded files (useful for tests + logs).
+ * Returns a structured summary so the caller (and logs) can see exactly
+ * what happened.
  */
 export async function rehydrateUserAudioFromServer(
   customVoiceId: string,
   token: string,
   meditations: { id: string; text: string }[],
-): Promise<number> {
-  let downloaded = 0;
+): Promise<RehydrateSummary> {
+  const summary = emptyRehydrateSummary();
   let assets: Awaited<ReturnType<typeof apiListUserAudio>> = [];
   try {
     assets = await apiListUserAudio(token);
   } catch (err) {
     console.warn("[AudioGen] rehydrate list failed:", err);
-    return 0;
+    summary.listFailed = true;
+    return summary;
   }
+  summary.listed = assets.length;
 
   // Build a quick "expected (meditationId → textHash)" map from the
   // currently-shipped meditation texts. The server stores the raw
@@ -316,12 +361,41 @@ export async function rehydrateUserAudioFromServer(
     expectedHashByMed[m.id] = hashText(m.text);
   }
 
+  // First pass: filter for voice + text-hash match, then keep only the
+  // highest renderVersion per meditationId. We group BEFORE downloading
+  // so we never download two versions of the same meditation in one
+  // rehydrate.
+  type Eligible = (typeof assets)[number];
+  const bestByMed = new Map<string, Eligible>();
   for (const asset of assets) {
-    if (asset.voiceId !== customVoiceId) continue;
-    if (asset.renderVersion !== AUDIO_RENDER_VERSION) continue;
+    if (asset.voiceId !== customVoiceId) {
+      summary.skippedVoiceMismatch++;
+      continue;
+    }
     const expectedHash = expectedHashByMed[asset.meditationId];
-    if (!expectedHash || asset.textHash !== expectedHash) continue;
+    if (!expectedHash) {
+      summary.skippedUnknownMeditation++;
+      continue;
+    }
+    if (asset.textHash !== expectedHash) {
+      summary.skippedTextHashMismatch++;
+      continue;
+    }
+    const prev = bestByMed.get(asset.meditationId);
+    if (!prev || asset.renderVersion > prev.renderVersion) {
+      bestByMed.set(asset.meditationId, asset);
+    }
+  }
+  summary.eligible = bestByMed.size;
 
+  for (const asset of bestByMed.values()) {
+    // Save under the CLIENT's current cache key so the resolver finds
+    // it without needing to know which renderVersion the cloud stored.
+    // This trades strict per-version invalidation for "the user always
+    // hears their previously-paid-for audio after sign-in" — the next
+    // version bump still re-triggers a fresh render when the file is
+    // missing under the new key.
+    const expectedHash = expectedHashByMed[asset.meditationId];
     const textVersion = `${expectedHash}_v${AUDIO_RENDER_VERSION}`;
     const cacheKey = audioCacheKey(
       asset.meditationId,
@@ -331,13 +405,17 @@ export async function rehydrateUserAudioFromServer(
     );
 
     const existing = await getSavedAudio(cacheKey).catch(() => null);
-    if (existing) continue;
+    if (existing) {
+      summary.skippedAlreadyCached++;
+      continue;
+    }
 
     try {
       const bytes = await apiFetchUserAudio(token, asset.meditationId);
       await saveGeneratedAudio(cacheKey, bytes);
-      downloaded++;
+      summary.downloaded++;
     } catch (err) {
+      summary.fetchErrors++;
       console.warn(
         `[AudioGen] rehydrate fetch failed for ${asset.meditationId}:`,
         err,
@@ -345,7 +423,45 @@ export async function rehydrateUserAudioFromServer(
     }
   }
 
-  return downloaded;
+  return summary;
+}
+
+/**
+ * Run `rehydrateUserAudioFromServer` with a small capped retry budget so
+ * a transient list failure or per-asset fetch error self-heals without
+ * the user having to relaunch the app. Returns the summary of the LAST
+ * attempt (or the first successful one) so callers can log a final
+ * outcome and decide whether to surface a UI indicator.
+ *
+ * Retry policy: at most `maxAttempts` tries, exponential backoff
+ * starting at `baseDelayMs`. We re-run when:
+ *   • the top-level list call failed entirely; OR
+ *   • at least one per-asset download threw.
+ * A run with `listFailed = false` and `fetchErrors === 0` is considered
+ * terminal — even if `downloaded === 0` (which is the steady-state for
+ * a user with nothing in the cloud or already fully cached locally).
+ */
+export async function rehydrateUserAudioFromServerWithRetry(
+  customVoiceId: string,
+  token: string,
+  meditations: { id: string; text: string }[],
+  opts: { maxAttempts?: number; baseDelayMs?: number } = {},
+): Promise<RehydrateSummary> {
+  const attempts = Math.max(1, opts.maxAttempts ?? 4);
+  const baseDelayMs = Math.max(1, opts.baseDelayMs ?? 750);
+  let last = emptyRehydrateSummary();
+  for (let i = 0; i < attempts; i++) {
+    last = await rehydrateUserAudioFromServer(
+      customVoiceId,
+      token,
+      meditations,
+    );
+    if (!last.listFailed && last.fetchErrors === 0) return last;
+    if (i < attempts - 1) {
+      await new Promise((r) => setTimeout(r, baseDelayMs * Math.pow(2, i)));
+    }
+  }
+  return last;
 }
 
 // ─── Stale custom-voice cache purge ───────────────────────────────────────

@@ -93,7 +93,14 @@ export default function LibraryScreen() {
     preparingTitle,
     loopAll,
     stopPlayback,
+    customAudioSyncing,
   } = useMeditation();
+  const [syncBannerDismissed, setSyncBannerDismissed] = React.useState(false);
+  // Re-arm the dismissal whenever a fresh sync starts (e.g. user signs
+  // out and back in, or AppState foreground re-runs the rehydrate).
+  React.useEffect(() => {
+    if (customAudioSyncing) setSyncBannerDismissed(false);
+  }, [customAudioSyncing]);
   const { playlists } = usePlaylists();
   const { user } = useAuth();
 
@@ -1120,6 +1127,42 @@ export default function LibraryScreen() {
             </Pressable>
           </View>
         ) : null}
+
+        {/* Cloud-rehydrate sync indicator (task-236 step 7).
+            Surfaces only on a fresh sign-in / cold start while the
+            rehydrate is actively pulling at least one previously-paid
+            track from the cloud, so the user understands why their
+            voice tracks may take a moment to appear. Dismissible. */}
+        {customAudioSyncing && !syncBannerDismissed && (
+          <View
+            style={[
+              styles.statusBar,
+              {
+                backgroundColor: colors.highlight,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <Feather name="cloud" size={14} color={colors.gold} />
+            <Text
+              style={[
+                styles.statusText,
+                { color: colors.gold, fontFamily: "Inter_400Regular" },
+              ]}
+            >
+              Syncing your meditations…
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss sync notice"
+              onPress={() => setSyncBannerDismissed(true)}
+              hitSlop={8}
+              style={{ marginLeft: "auto" }}
+            >
+              <Feather name="x" size={14} color={colors.gold} />
+            </Pressable>
+          </View>
+        )}
 
         {/* Preparing status */}
         {isPreparing && (

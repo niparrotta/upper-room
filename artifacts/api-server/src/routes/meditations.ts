@@ -16,8 +16,10 @@ import {
   deleteAllUserAudioAssets,
   downloadUserAudioAsset,
   findUserAudioAsset,
+  findLatestUserAudioAssetForMeditation,
   listUserAudioAssets,
   persistUserAudioAsset,
+  persistUserAudioAssetWithRetry,
 } from "../lib/userAudioStore";
 
 const router = Router();
@@ -526,28 +528,35 @@ router.post("/generate", requireAuth, async (req, res) => {
     textHash,
   );
 
-  // Layer 1 — disk cache. Backfill object storage in the background if the
-  // row is missing (one-time backfill on access, per the task spec) so
-  // legacy audio that pre-dates this feature also becomes durable.
+  // Layer 1 — disk cache. Before serving bytes, ensure the durable cloud
+  // row exists so any stream the user receives is matched by a permanent
+  // record. Idempotent: if the row already exists this is a single
+  // indexed read and we serve immediately; otherwise we upload first
+  // (with retries). If the backfill upload fails after retries we
+  // refuse to serve and return 502 — strict durability contract: any
+  // bytes leaving this endpoint are matched by a cloud row, no
+  // exceptions. The user simply retries; the next call will hit this
+  // same path and re-attempt the backfill.
   if (fs.existsSync(cachePath)) {
-    res.setHeader("Content-Type", "audio/mpeg");
-    res.setHeader("Cache-Control", "private, max-age=86400");
-    fs.createReadStream(cachePath).pipe(res);
-
-    void (async () => {
+    let existing: Awaited<ReturnType<typeof findUserAudioAsset>> = null;
+    try {
+      existing = await findUserAudioAsset({
+        userId: user.id,
+        voiceId: user.customVoiceId,
+        meditationId: meditation.id,
+        textHash: textHashRaw,
+        renderVersion: AUDIO_RENDER_VERSION,
+      });
+    } catch (err) {
+      req.log.warn({ err }, "Disk-hit cloud row lookup failed");
+    }
+    if (!existing) {
+      let backfilled: Awaited<ReturnType<typeof persistUserAudioAssetWithRetry>> = null;
       try {
-        const existing = await findUserAudioAsset({
-          userId: user.id,
-          voiceId: user.customVoiceId!,
-          meditationId: meditation.id,
-          textHash: textHashRaw,
-          renderVersion: AUDIO_RENDER_VERSION,
-        });
-        if (existing) return;
         const bytes = fs.readFileSync(cachePath);
-        await persistUserAudioAsset({
+        backfilled = await persistUserAudioAssetWithRetry({
           userId: user.id,
-          voiceId: user.customVoiceId!,
+          voiceId: user.customVoiceId,
           meditationId: meditation.id,
           textHash: textHashRaw,
           renderVersion: AUDIO_RENDER_VERSION,
@@ -555,9 +564,23 @@ router.post("/generate", requireAuth, async (req, res) => {
           log: req.log,
         });
       } catch (err) {
-        req.log.warn({ err }, "Backfill of disk-only audio to object storage failed");
+        req.log.error(
+          { err, userId: user.id, meditationId: meditation.id },
+          "[generate] disk-hit backfill threw — refusing to serve",
+        );
       }
-    })();
+      if (!backfilled) {
+        res.status(502).json({
+          error: "persist_failed",
+          message:
+            "We have your audio cached locally but could not save it to the cloud. Please try again.",
+        });
+        return;
+      }
+    }
+    res.setHeader("Content-Type", "audio/mpeg");
+    res.setHeader("Cache-Control", "private, max-age=86400");
+    fs.createReadStream(cachePath).pipe(res);
     return;
   }
 
@@ -612,11 +635,28 @@ router.post("/generate", requireAuth, async (req, res) => {
 
   // One-and-done lock: once a free user has had a successful generation,
   // no further generations are allowed — even for the same meditation.
-  // EXCEPTION: if the cache miss is for the user's already-chosen meditation,
-  // it means we bumped AUDIO_RENDER_VERSION (e.g. the pacing change in Task
-  // #66) and need to re-render the same meditation under the new key. Allow
-  // it through — the success path below will NOT advance any free-tier
-  // counters in this case, so the lock semantics are preserved.
+  //
+  // EXCEPTIONS (both for a locked user requesting their already-chosen
+  // meditation only — never another one):
+  //
+  //   (a) "renderVersion bump" recovery — server bumped
+  //       AUDIO_RENDER_VERSION since the user's last render, and the
+  //       client sees a cache miss. We re-render under the new key.
+  //       Detected by: at least one cloud row exists for this
+  //       (user, voice, meditation, textHash) but not at the current
+  //       renderVersion. Naturally one-shot per bump because the new
+  //       persist immediately upserts the current-version row.
+  //
+  //   (b) "legacy seed" self-heal — task-236 case: a user generated
+  //       audio before persist was reliable, so they are locked but
+  //       have ZERO cloud rows for this meditation AND no disk hit
+  //       (which would have backfilled at Layer 1 above). One safe
+  //       re-render seeds the missing row. Naturally one-shot because
+  //       the persist creates the row, so the next attempt would fall
+  //       under (a) or just download from cloud directly.
+  //
+  // Neither exception advances `meditationGeneratedAt` (the lock), so a
+  // user can never burn a second free credit through this path.
   const isLocked = hasUsedFreeGeneration(user);
   if (isLocked && user.chosenMeditationId !== meditation.id) {
     res.status(403).json({
@@ -624,6 +664,73 @@ router.post("/generate", requireAuth, async (req, res) => {
       message: ALREADY_GENERATED_MESSAGE,
     });
     return;
+  }
+  // Even when chosen-meditation matches, gate the broad re-render
+  // exception on actually needing recovery — either a renderVersion
+  // bump (cloud has older row) or the legacy-empty-cloud case. If the
+  // current-version row already exists, the client should be
+  // downloading via /api/meditations/audio/:meditationId, not
+  // re-rendering. Refuse here so we never silently re-bill ElevenLabs
+  // for audio the cloud already holds.
+  if (isLocked && user.chosenMeditationId === meditation.id) {
+    let currentVersionRow: Awaited<
+      ReturnType<typeof findUserAudioAsset>
+    > = null;
+    let anyVersionRow: Awaited<
+      ReturnType<typeof findLatestUserAudioAssetForMeditation>
+    > = null;
+    try {
+      currentVersionRow = await findUserAudioAsset({
+        userId: user.id,
+        voiceId: user.customVoiceId,
+        meditationId: meditation.id,
+        textHash: textHashRaw,
+        renderVersion: AUDIO_RENDER_VERSION,
+      });
+      anyVersionRow = await findLatestUserAudioAssetForMeditation({
+        userId: user.id,
+        voiceId: user.customVoiceId,
+        meditationId: meditation.id,
+        textHash: textHashRaw,
+      });
+    } catch (err) {
+      req.log.warn(
+        { err, userId: user.id },
+        "[generate] self-heal precondition lookup failed",
+      );
+    }
+    if (currentVersionRow) {
+      // Exception doesn't apply — user already has the current-version
+      // render in the cloud. Mobile should rehydrate, not regenerate.
+      res.status(403).json({
+        error: "already_generated",
+        message: ALREADY_GENERATED_MESSAGE,
+      });
+      return;
+    }
+    if (anyVersionRow) {
+      req.log.info(
+        {
+          userId: user.id,
+          email: user.email,
+          meditationId: meditation.id,
+          existingRenderVersion: anyVersionRow.renderVersion,
+          newRenderVersion: AUDIO_RENDER_VERSION,
+        },
+        "[generate] renderVersion-bump re-render for locked user",
+      );
+    } else {
+      req.log.info(
+        {
+          userId: user.id,
+          email: user.email,
+          meditationId: meditation.id,
+          voiceId: user.customVoiceId,
+          renderVersion: AUDIO_RENDER_VERSION,
+        },
+        "[generate] legacy self-heal seed for locked user with no cloud row",
+      );
+    }
   }
 
   // Enforce that we only generate for the user's chosen meditation (free flow = 1 meditation).
@@ -678,14 +785,50 @@ router.post("/generate", requireAuth, async (req, res) => {
       return;
     }
 
+    const audioBytes = result.bytes;
+
+    // Cloud persistence is non-optional now: only after the bytes are
+    // safely in object storage AND the asset row is upserted do we
+    // mark this generation as billed against the user. If persist
+    // fails after retries, we surface a 502 and leave the lock alone
+    // so the user can simply tap again — they do not lose their one
+    // free credit to a transient cloud blip.
+    const persistedRow = await persistUserAudioAssetWithRetry({
+      userId: user.id,
+      voiceId: user.customVoiceId,
+      meditationId: meditation.id,
+      textHash: textHashRaw,
+      renderVersion: AUDIO_RENDER_VERSION,
+      bytes: audioBytes,
+      log: req.log,
+    });
+    if (!persistedRow) {
+      req.log.error(
+        {
+          userId: user.id,
+          email: user.email,
+          meditationId: meditation.id,
+        },
+        "[generate] persist failed after retries — refusing to advance lock",
+      );
+      res.status(502).json({
+        error: "persist_failed",
+        message:
+          "We rendered your audio but could not save it. Please try again.",
+      });
+      return;
+    }
+
     // Persist chosen meditation (if not yet set) AND mark the free generation
-    // as used. Same transaction so a successful TTS response always locks
-    // the user — there is no path to a second free generation after this.
+    // as used. Runs ONLY after durable cloud persistence succeeded so a
+    // successful TTS response always locks the user — there is no path
+    // to a second free generation after this.
     //
     // EXCEPTION: when an already-locked user is re-rendering their existing
-    // chosen meditation (e.g. because we bumped AUDIO_RENDER_VERSION), we
-    // must NOT touch `meditationGeneratedAt` — they already spent their free
-    // generation on this meditation; this is a regenerate, not a new one.
+    // chosen meditation (e.g. because we bumped AUDIO_RENDER_VERSION OR the
+    // self-heal path above), we must NOT touch `meditationGeneratedAt` —
+    // they already spent their free generation on this meditation; this is
+    // a regenerate, not a new one.
     const now = new Date();
     const updates: Partial<typeof usersTable.$inferInsert> = {
       updatedAt: now,
@@ -699,31 +842,13 @@ router.post("/generate", requireAuth, async (req, res) => {
       .set(updates)
       .where(eq(usersTable.id, user.id));
 
-    const audioBytes = result.bytes;
-
-    // Persist server-side so a future reinstall / cache wipe can re-fetch
-    // this exact audio without re-billing ElevenLabs and without tripping
-    // the lock check above. Two layers:
-    //   • Local disk cache — fast subsequent reads on this server.
-    //   • Cloud object storage + asset row — durable across redeploys
-    //     and makes the audio available to other devices on sign-in.
+    // Local disk cache — fast subsequent reads on this server. Best-
+    // effort: the durable copy already lives in object storage above.
     try {
       fs.writeFileSync(cachePath, audioBytes);
     } catch (writeErr) {
       req.log.warn({ writeErr }, "Failed to write custom audio cache file");
     }
-
-    void persistUserAudioAsset({
-      userId: user.id,
-      voiceId: user.customVoiceId,
-      meditationId: meditation.id,
-      textHash: textHashRaw,
-      renderVersion: AUDIO_RENDER_VERSION,
-      bytes: audioBytes,
-      log: req.log,
-    }).catch((err) => {
-      req.log.warn({ err }, "Failed to persist generated audio to object storage");
-    });
 
     res.setHeader("Content-Type", "audio/mpeg");
     res.setHeader("Content-Length", audioBytes.length);
@@ -817,6 +942,14 @@ router.get("/audio", requireAuth, async (req, res) => {
   const user = req.user!;
   try {
     const rows = await listUserAudioAssets(user.id);
+    req.log.info(
+      {
+        userId: user.id,
+        email: user.email,
+        assetCount: rows.length,
+      },
+      "[audio] listUserAudioAssets",
+    );
     res.json({
       assets: rows.map((row) => ({
         meditationId: row.meditationId,
@@ -871,12 +1004,16 @@ router.get("/audio/:meditationId", requireAuth, async (req, res) => {
   }
 
   try {
-    const asset = await findUserAudioAsset({
+    // Mirror the mobile rehydrate's loosened policy (task-236 step 5):
+    // accept any renderVersion the user has paid for, picking the
+    // highest available. Without this, list returns assets that the
+    // download endpoint then 404s on after a server-side renderVersion
+    // bump — exactly the failure mode this task is fixing.
+    const asset = await findLatestUserAudioAssetForMeditation({
       userId: user.id,
       voiceId: user.customVoiceId,
       meditationId: meditation.id,
       textHash: textHashRaw,
-      renderVersion: AUDIO_RENDER_VERSION,
     });
     if (!asset) {
       res.status(404).json({ error: "not_found" });
@@ -892,6 +1029,16 @@ router.get("/audio/:meditationId", requireAuth, async (req, res) => {
     } catch (writeErr) {
       req.log.warn({ writeErr }, "Failed to re-warm disk cache from object storage");
     }
+    req.log.info(
+      {
+        userId: user.id,
+        meditationId: meditation.id,
+        voiceId: user.customVoiceId,
+        renderVersion: asset.renderVersion,
+        bytes: bytes.length,
+      },
+      "[audio] downloaded user audio asset",
+    );
     res.setHeader("Content-Type", asset.mimeType || "audio/mpeg");
     res.setHeader("Content-Length", bytes.length);
     res.setHeader("Cache-Control", "private, max-age=86400");

@@ -1,0 +1,662 @@
+/**
+ * End-to-end coverage for the rehydrate path (task-236).
+ *
+ * Exercises the full HTTP surface a fresh-device sign-in hits:
+ *   1. GET /api/meditations/audio        → list of cloud-stored assets
+ *   2. GET /api/meditations/audio/:id    → bytes for one meditation
+ *
+ * The most important regression this guards against is the renderVersion
+ * mismatch: list has to return an asset AND the per-meditation download
+ * has to be willing to serve that same row, even if the server has been
+ * bumped past the asset's renderVersion since it was generated. Before
+ * the task-236 fix, list would return assets the download then 404'd on,
+ * and the user would silently never receive their already-paid audio.
+ *
+ * All external dependencies (Postgres, GCS, ElevenLabs, RevenueCat) are
+ * mocked so the suite stays fast and offline.
+ */
+
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import * as os from "node:os";
+import * as path from "node:path";
+import * as fs from "node:fs";
+
+// Mirrors the (private) hashText in routes/meditations.ts. Kept in sync
+// here so the test can pre-compute the textHash a stored asset must
+// have to be matched by the route.
+function hashText(text: string): string {
+  let h = 0;
+  for (let i = 0; i < text.length; i++) {
+    h = (Math.imul(31, h) + text.charCodeAt(i)) | 0;
+  }
+  return (h >>> 0).toString(16);
+}
+
+// ─── In-memory state shared between mocks and the test body ───────────
+
+type AudioRow = {
+  id: string;
+  userId: string;
+  voiceId: string;
+  meditationId: string;
+  textHash: string;
+  renderVersion: number;
+  storageKey: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+const audioRows: AudioRow[] = [];
+const updateCalls: Record<string, unknown>[] = [];
+
+const TEST_USER = {
+  id: "user-test-1",
+  email: "test@example.com",
+  customVoiceId: "voice-test-1",
+  chosenMeditationId: null as string | null,
+  meditationGeneratedAt: null as Date | null,
+  customVoiceName: null,
+  passwordHash: "x",
+  expoPushToken: null,
+  pushTokenUpdatedAt: null,
+  createdAt: new Date(),
+  updatedAt: new Date(),
+};
+
+const TEST_TOKEN = "session-token-xyz";
+
+// ─── Mocks ─────────────────────────────────────────────────────────────
+
+const mockSave = vi.fn(async () => undefined);
+const mockExists = vi.fn(async () => [true]);
+const mockDownload = vi.fn(async () => [Buffer.from("cloud-bytes")]);
+const mockDelete = vi.fn(async () => undefined);
+
+vi.mock("@google-cloud/storage", () => ({
+  Storage: class {
+    bucket() {
+      return {
+        file: () => ({
+          save: mockSave,
+          exists: mockExists,
+          download: mockDownload,
+          delete: mockDelete,
+        }),
+      };
+    }
+  },
+}));
+
+vi.mock("./revenuecatClient", () => ({
+  getUncachableRevenueCatClient: vi.fn(async () => ({})),
+}));
+vi.mock("@replit/revenuecat-sdk", () => ({
+  listCustomerActiveEntitlements: vi.fn(async () => ({
+    data: { items: [] },
+    error: undefined,
+    response: undefined,
+  })),
+}));
+
+// access.isMeditationLockedForUser → never lock for our test user; we
+// only exercise audio reads/rehydrate, not generation gating.
+vi.mock("../lib/access", () => ({
+  isMeditationLockedForUser: vi.fn(async () => false),
+  isPremiumUser: vi.fn(async () => true),
+  getUserTier: vi.fn(async () => "premium"),
+  isUnlimitedEmail: vi.fn(() => false),
+  isTestAccountEmail: vi.fn(() => false),
+  TEST_ACCOUNT_EMAIL: "tester@romans122.app",
+  isMeditationVisibleToUser: vi.fn(async () => true),
+  _clearTierCache: vi.fn(),
+}));
+
+// drizzle-orm shims so the SUT's and(eq(col,val), …) calls produce
+// pattern-matchable predicates the mock db can introspect.
+vi.mock("drizzle-orm", () => {
+  return {
+    and: (...preds: Array<Record<string, unknown>>) => {
+      const merged: Record<string, unknown> = {};
+      for (const p of preds) Object.assign(merged, p);
+      return merged;
+    },
+    eq: (col: string, val: unknown) => ({ [col]: val }),
+    desc: (col: string) => ({ desc: col }),
+  };
+});
+
+vi.mock("@workspace/db", () => {
+  // Helpers that translate the SUT's drizzle query shape into mock data.
+  function selectUsersByToken(token: string) {
+    if (token !== TEST_TOKEN) return [];
+    return [{ user: TEST_USER }];
+  }
+
+  function selectAudioRowsForUser(userId: string) {
+    return audioRows
+      .filter((r) => r.userId === userId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  function selectAudioRow(predicate: Record<string, unknown>) {
+    return audioRows.filter((r) => {
+      if (predicate.userId && r.userId !== predicate.userId) return false;
+      if (predicate.voiceId && r.voiceId !== predicate.voiceId) return false;
+      if (
+        predicate.meditationId &&
+        r.meditationId !== predicate.meditationId
+      )
+        return false;
+      if (predicate.textHash && r.textHash !== predicate.textHash)
+        return false;
+      if (
+        predicate.renderVersion !== undefined &&
+        r.renderVersion !== predicate.renderVersion
+      )
+        return false;
+      return true;
+    });
+  }
+
+  // Build a chainable query builder. Different routes call different
+  // method shapes, so we expose just enough surface to satisfy them.
+  function buildSelect(_columns?: unknown) {
+    let table: string | null = null;
+    let predicate: Record<string, unknown> = {};
+    let joinUsers = false;
+    let isOrdered = false;
+    let isOrderedDesc = false;
+    const builder = {
+      from(t: { __tableName?: string }) {
+        table = t.__tableName ?? null;
+        return builder;
+      },
+      innerJoin(_t: unknown, _on: unknown) {
+        joinUsers = true;
+        return builder;
+      },
+      where(p: Record<string, unknown>) {
+        predicate = p;
+        return builder;
+      },
+      orderBy(o: { desc?: string } | unknown) {
+        isOrdered = true;
+        if (typeof o === "object" && o && "desc" in o) isOrderedDesc = true;
+        return builder;
+      },
+      limit(_n: number) {
+        return runQuery();
+      },
+      then(resolve: (rows: unknown[]) => void) {
+        resolve(runQuery());
+      },
+    } as unknown as Promise<unknown[]> & Record<string, unknown>;
+
+    function runQuery(): unknown[] {
+      if (table === "sessions" && joinUsers) {
+        return selectUsersByToken(predicate.token as string);
+      }
+      if (table === "user_audio_assets") {
+        let rows = selectAudioRow(predicate);
+        if (isOrdered && isOrderedDesc) {
+          rows = [...rows].sort(
+            (a, b) => b.renderVersion - a.renderVersion,
+          );
+        } else if (predicate.userId && !predicate.meditationId) {
+          rows = selectAudioRowsForUser(predicate.userId as string);
+        }
+        return rows;
+      }
+      return [];
+    }
+
+    return builder;
+  }
+
+  const dbStub = {
+    select: (cols?: unknown) => buildSelect(cols),
+    insert: (_t: unknown) => ({
+      values: (vals: AudioRow) => ({
+        onConflictDoUpdate: (_cfg: unknown) => ({
+          returning: async () => {
+            const row: AudioRow = {
+              ...vals,
+              id: `row-${audioRows.length + 1}`,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+            };
+            audioRows.push(row);
+            return [row];
+          },
+        }),
+      }),
+    }),
+    update: (_t: unknown) => ({
+      set: (vals: Record<string, unknown>) => ({
+        where: async (_p: unknown) => {
+          updateCalls.push({ ...vals });
+          return undefined;
+        },
+      }),
+    }),
+    delete: (_t: unknown) => ({
+      where: (_p: unknown) => ({
+        returning: async () => [],
+      }),
+    }),
+  };
+
+  return {
+    db: dbStub,
+    usersTable: {
+      __tableName: "users",
+      id: "id",
+      email: "email",
+    },
+    sessionsTable: {
+      __tableName: "sessions",
+      token: "token",
+      userId: "userId",
+    },
+    userAudioAssetsTable: {
+      __tableName: "user_audio_assets",
+      userId: "userId",
+      voiceId: "voiceId",
+      meditationId: "meditationId",
+      textHash: "textHash",
+      renderVersion: "renderVersion",
+      createdAt: "createdAt",
+    },
+  };
+});
+
+// ─── Test setup ────────────────────────────────────────────────────────
+
+const TMP_AUDIO_DIR = path.join(
+  os.tmpdir(),
+  `task-236-test-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+);
+
+beforeAll(() => {
+  process.env.PRIVATE_OBJECT_DIR = "/test-bucket/.private";
+  process.env.AUDIO_CACHE_DIR = TMP_AUDIO_DIR;
+  process.env.ELEVENLABS_API_KEY = "test-elevenlabs-key";
+  fs.mkdirSync(TMP_AUDIO_DIR, { recursive: true });
+});
+
+beforeEach(() => {
+  audioRows.length = 0;
+  updateCalls.length = 0;
+  TEST_USER.chosenMeditationId = null;
+  TEST_USER.meditationGeneratedAt = null;
+  mockSave.mockReset().mockResolvedValue(undefined);
+  mockExists.mockReset().mockResolvedValue([true]);
+  mockDownload.mockReset().mockResolvedValue([Buffer.from("cloud-bytes")]);
+  mockDelete.mockReset().mockResolvedValue(undefined);
+  // Wipe any disk cache files from previous tests.
+  for (const f of fs.readdirSync(TMP_AUDIO_DIR)) {
+    fs.rmSync(path.join(TMP_AUDIO_DIR, f), { recursive: true, force: true });
+  }
+  // The route's own SERVER_AUDIO_CACHE_DIR is `<cwd>/.audio_cache` and
+  // is a process-global sink that route handlers re-warm after a cloud
+  // download. Tests must wipe it between runs or a leftover file would
+  // short-circuit the cloud lookup we are exercising.
+  const realCacheDir = path.join(process.cwd(), ".audio_cache");
+  if (fs.existsSync(realCacheDir)) {
+    for (const f of fs.readdirSync(realCacheDir)) {
+      fs.rmSync(path.join(realCacheDir, f), { recursive: true, force: true });
+    }
+  }
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+// Lazy-import the app AFTER the mocks are wired so it picks them up.
+async function loadAppAndRequest() {
+  const { default: app } = await import("../app");
+  const supertest = (await import("supertest")).default;
+  return supertest(app);
+}
+
+describe("rehydrate happy path (task-236 step 4)", () => {
+  it("GET /api/meditations/audio returns the user's stored assets", async () => {
+    audioRows.push({
+      id: "row-seed",
+      userId: TEST_USER.id,
+      voiceId: TEST_USER.customVoiceId,
+      meditationId: "psalm-23",
+      textHash: "hash-psalm-23",
+      renderVersion: 3,
+      storageKey: "/objects/user-audio/seed.mp3",
+      mimeType: "audio/mpeg",
+      sizeBytes: 12,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const req = await loadAppAndRequest();
+    const res = await req
+      .get("/api/meditations/audio")
+      .set("Authorization", `Bearer ${TEST_TOKEN}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.assets).toHaveLength(1);
+    expect(res.body.assets[0].meditationId).toBe("psalm-23");
+    expect(res.body.assets[0].renderVersion).toBe(3);
+  });
+
+  it("GET /api/meditations/audio rejects requests without a session token", async () => {
+    const req = await loadAppAndRequest();
+    const res = await req.get("/api/meditations/audio");
+    expect(res.status).toBe(401);
+  });
+});
+
+describe("renderVersion-loosened download (task-236 review fix)", () => {
+  it("GET /api/meditations/audio/:meditationId serves an older renderVersion when the server has moved on", async () => {
+    // Pick a real meditation id from the catalogue so the route's
+    // MEDITATIONS lookup succeeds. We don't assume a specific id —
+    // we list and grab the first.
+    const req = await loadAppAndRequest();
+    const listRes = await req.get("/api/meditations");
+    const meditation = listRes.body.meditations[0];
+    expect(meditation?.id).toBeTruthy();
+
+    const textHashRaw = hashText(meditation.text);
+
+    // Seed an OLDER renderVersion than the current AUDIO_RENDER_VERSION.
+    // The old code path filtered strictly on renderVersion and would
+    // 404 here; the loosened lookup must serve the row.
+    audioRows.push({
+      id: "row-old",
+      userId: TEST_USER.id,
+      voiceId: TEST_USER.customVoiceId,
+      meditationId: meditation.id,
+      textHash: textHashRaw,
+      renderVersion: 1, // intentionally below the current version
+      storageKey: "/objects/user-audio/legacy.mp3",
+      mimeType: "audio/mpeg",
+      sizeBytes: 11,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const dlRes = await req
+      .get(`/api/meditations/audio/${meditation.id}`)
+      .set("Authorization", `Bearer ${TEST_TOKEN}`);
+
+    expect(dlRes.status).toBe(200);
+    expect(dlRes.headers["content-type"]).toMatch(/audio\/mpeg/);
+    expect(dlRes.body.toString()).toBe("cloud-bytes");
+  });
+
+  it("prefers the highest renderVersion when multiple exist for the same meditation", async () => {
+    const req = await loadAppAndRequest();
+    const listRes = await req.get("/api/meditations");
+    const meditation = listRes.body.meditations[0];
+    const textHashRaw = hashText(meditation.text);
+
+    audioRows.push(
+      {
+        id: "row-old",
+        userId: TEST_USER.id,
+        voiceId: TEST_USER.customVoiceId,
+        meditationId: meditation.id,
+        textHash: textHashRaw,
+        renderVersion: 1,
+        storageKey: "/objects/user-audio/v1.mp3",
+        mimeType: "audio/mpeg",
+        sizeBytes: 11,
+        createdAt: new Date(Date.now() - 10000),
+        updatedAt: new Date(Date.now() - 10000),
+      },
+      {
+        id: "row-new",
+        userId: TEST_USER.id,
+        voiceId: TEST_USER.customVoiceId,
+        meditationId: meditation.id,
+        textHash: textHashRaw,
+        renderVersion: 3,
+        storageKey: "/objects/user-audio/v3.mp3",
+        mimeType: "audio/mpeg",
+        sizeBytes: 11,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    );
+
+    // Have GCS return a recognizable byte payload so we can confirm
+    // the higher-version row was the one downloaded.
+    mockDownload.mockResolvedValue([Buffer.from("v3-bytes")]);
+
+    const dlRes = await req
+      .get(`/api/meditations/audio/${meditation.id}`)
+      .set("Authorization", `Bearer ${TEST_TOKEN}`);
+
+    expect(dlRes.status).toBe(200);
+    expect(dlRes.body.toString()).toBe("v3-bytes");
+  });
+
+  it("returns 404 when the user has no stored audio for the meditation", async () => {
+    const req = await loadAppAndRequest();
+    const listRes = await req.get("/api/meditations");
+    const meditation = listRes.body.meditations[0];
+
+    const dlRes = await req
+      .get(`/api/meditations/audio/${meditation.id}`)
+      .set("Authorization", `Bearer ${TEST_TOKEN}`);
+
+    expect(dlRes.status).toBe(404);
+  });
+});
+
+// ─── Self-heal flow: locked legacy user with no cloud row ──────────────
+//
+// This is the main task-236 acceptance test. A user who generated audio
+// before the persist-then-respond fix shipped will land in production
+// with `meditationGeneratedAt` set (they are LOCKED) but ZERO rows in
+// `user_audio_assets` (the table didn't exist when they generated).
+//
+// Step 5 of the plan demands that this user can re-render their chosen
+// meditation exactly once to seed the missing cloud row, WITHOUT
+// burning a second free credit (i.e. without `meditationGeneratedAt`
+// being advanced) and the resulting audio must be downloadable on a
+// fresh device via the same /audio/:meditationId endpoint the
+// rehydrate flow uses.
+describe("self-heal: legacy locked user re-render seeds cloud (task-236 step 5)", () => {
+  it("locked user with empty cloud + empty disk re-renders without burning a second credit, and the new row is downloadable", async () => {
+    const req = await loadAppAndRequest();
+    const listRes = await req.get("/api/meditations");
+    const meditation = listRes.body.meditations[0];
+    expect(meditation?.id).toBeTruthy();
+
+    // Lock the user as a legacy generation would have:
+    //   - meditationGeneratedAt set in the past (free credit "spent")
+    //   - chosenMeditationId set to this meditation
+    //   - no rows in user_audio_assets
+    //   - no on-disk cache
+    const ORIGINAL_LOCK = new Date("2025-01-01T00:00:00.000Z");
+    TEST_USER.chosenMeditationId = meditation.id;
+    TEST_USER.meditationGeneratedAt = ORIGINAL_LOCK;
+    expect(audioRows.length).toBe(0);
+
+    // Mock ElevenLabs TTS so the generate route gets bytes back without
+    // hitting the real network. Two-call tracking lets us assert no
+    // SECOND ElevenLabs render happens on the rehydrate path below.
+    const fetchSpy = vi.spyOn(global, "fetch").mockImplementation(
+      async (input: string | URL | Request) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.includes("/v1/text-to-speech/")) {
+          return new Response(Buffer.from("freshly-rendered-bytes"), {
+            status: 200,
+            headers: { "Content-Type": "audio/mpeg" },
+          });
+        }
+        return new Response("", { status: 404 });
+      },
+    );
+
+    try {
+      // 1) Generate request from a locked legacy user — must succeed
+      //    (self-heal exception fires, no second credit consumed).
+      const genRes = await req
+        .post("/api/meditations/generate")
+        .set("Authorization", `Bearer ${TEST_TOKEN}`)
+        .send({ meditationId: meditation.id });
+
+      expect(genRes.status).toBe(200);
+      expect(genRes.body.toString()).toBe("freshly-rendered-bytes");
+
+      // 2) ElevenLabs was called exactly once for the re-render.
+      const ttsCalls = fetchSpy.mock.calls.filter(([input]) => {
+        const url = typeof input === "string" ? input : (input as URL).toString();
+        return url.includes("/v1/text-to-speech/");
+      });
+      expect(ttsCalls).toHaveLength(1);
+
+      // 3) The cloud row was persisted before the response went out.
+      expect(audioRows).toHaveLength(1);
+      expect(audioRows[0].userId).toBe(TEST_USER.id);
+      expect(audioRows[0].meditationId).toBe(meditation.id);
+      expect(audioRows[0].voiceId).toBe(TEST_USER.customVoiceId);
+
+      // 4) GCS upload was attempted (mockSave) and succeeded.
+      expect(mockSave).toHaveBeenCalled();
+
+      // 5) Crucially: meditationGeneratedAt was NOT advanced. The user
+      //    keeps their original lock timestamp — no second free credit
+      //    was consumed for this self-heal re-render.
+      const advancedLock = updateCalls.some(
+        (call) => call.meditationGeneratedAt !== undefined,
+      );
+      expect(advancedLock).toBe(false);
+
+      // 6) Fresh-device rehydrate flow: the same row is now visible to
+      //    GET /audio (list) AND GET /audio/:meditationId (download)
+      //    WITHOUT triggering another ElevenLabs call.
+      mockDownload.mockResolvedValue([Buffer.from("freshly-rendered-bytes")]);
+      const ttsCallCountBefore = ttsCalls.length;
+
+      const listRes2 = await req
+        .get("/api/meditations/audio")
+        .set("Authorization", `Bearer ${TEST_TOKEN}`);
+      expect(listRes2.status).toBe(200);
+      expect(listRes2.body.assets).toHaveLength(1);
+      expect(listRes2.body.assets[0].meditationId).toBe(meditation.id);
+
+      const dlRes = await req
+        .get(`/api/meditations/audio/${meditation.id}`)
+        .set("Authorization", `Bearer ${TEST_TOKEN}`);
+      expect(dlRes.status).toBe(200);
+      expect(dlRes.body.toString()).toBe("freshly-rendered-bytes");
+
+      const ttsCallsAfter = fetchSpy.mock.calls.filter(([input]) => {
+        const url =
+          typeof input === "string" ? input : (input as URL).toString();
+        return url.includes("/v1/text-to-speech/");
+      });
+      expect(ttsCallsAfter.length).toBe(ttsCallCountBefore);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it("locked user requesting a different meditation than their chosen one is refused (no exception)", async () => {
+    const req = await loadAppAndRequest();
+    const listRes = await req.get("/api/meditations");
+    const chosen = listRes.body.meditations[0];
+    const other = listRes.body.meditations[1];
+    expect(other?.id).toBeTruthy();
+
+    TEST_USER.chosenMeditationId = chosen.id;
+    TEST_USER.meditationGeneratedAt = new Date("2025-01-01T00:00:00.000Z");
+
+    const fetchSpy = vi.spyOn(global, "fetch").mockResolvedValue(
+      new Response(Buffer.from("should-never-be-rendered"), { status: 200 }),
+    );
+
+    try {
+      const genRes = await req
+        .post("/api/meditations/generate")
+        .set("Authorization", `Bearer ${TEST_TOKEN}`)
+        .send({ meditationId: other.id });
+
+      expect(genRes.status).toBe(403);
+      expect(genRes.body.error).toBe("already_generated");
+      // No ElevenLabs call should have been made.
+      const ttsCalls = fetchSpy.mock.calls.filter(([input]) => {
+        const url =
+          typeof input === "string" ? input : (input as URL).toString();
+        return url.includes("/v1/text-to-speech/");
+      });
+      expect(ttsCalls).toHaveLength(0);
+      // No row persisted.
+      expect(audioRows).toHaveLength(0);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it("locked user with an existing current-version cloud row gets served from cloud — no re-render, no double-billing", async () => {
+    const req = await loadAppAndRequest();
+    const listRes = await req.get("/api/meditations");
+    const meditation = listRes.body.meditations[0];
+    const textHashRaw = hashText(meditation.text);
+
+    TEST_USER.chosenMeditationId = meditation.id;
+    TEST_USER.meditationGeneratedAt = new Date("2025-01-01T00:00:00.000Z");
+
+    // Seed a row at the CURRENT renderVersion (3). The /generate route's
+    // Layer 2 (cloud lookup) runs BEFORE any lock check and serves
+    // directly from object storage — that is itself the protection
+    // against double-billing in this scenario. We just assert the user
+    // gets their already-paid bytes without another ElevenLabs call.
+    audioRows.push({
+      id: "row-current",
+      userId: TEST_USER.id,
+      voiceId: TEST_USER.customVoiceId,
+      meditationId: meditation.id,
+      textHash: textHashRaw,
+      renderVersion: 3,
+      storageKey: "/objects/user-audio/current.mp3",
+      mimeType: "audio/mpeg",
+      sizeBytes: 12,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    mockDownload.mockResolvedValue([Buffer.from("cloud-current-bytes")]);
+
+    const fetchSpy = vi.spyOn(global, "fetch").mockResolvedValue(
+      new Response(Buffer.from("should-never-be-rendered"), { status: 200 }),
+    );
+
+    try {
+      const genRes = await req
+        .post("/api/meditations/generate")
+        .set("Authorization", `Bearer ${TEST_TOKEN}`)
+        .send({ meditationId: meditation.id });
+
+      expect(genRes.status).toBe(200);
+      expect(genRes.body.toString()).toBe("cloud-current-bytes");
+      const ttsCalls = fetchSpy.mock.calls.filter(([input]) => {
+        const url =
+          typeof input === "string" ? input : (input as URL).toString();
+        return url.includes("/v1/text-to-speech/");
+      });
+      expect(ttsCalls).toHaveLength(0);
+      // Still only the original seeded row — no second persist.
+      expect(audioRows).toHaveLength(1);
+      // And the lock was never advanced.
+      const advancedLock = updateCalls.some(
+        (call) => call.meditationGeneratedAt !== undefined,
+      );
+      expect(advancedLock).toBe(false);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+});

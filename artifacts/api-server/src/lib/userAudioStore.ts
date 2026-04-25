@@ -53,6 +53,7 @@ const storageClient = new Storage({
 });
 
 type Logger = {
+  info?: (...args: unknown[]) => void;
   warn: (...args: unknown[]) => void;
   error?: (...args: unknown[]) => void;
 };
@@ -149,6 +150,39 @@ export async function findUserAudioAsset(args: {
   return row ?? null;
 }
 
+/**
+ * Look up the user's most-recent render for (voice, meditation, textHash)
+ * regardless of `renderVersion`. The mobile rehydrate intentionally
+ * accepts older renderVersions so that a server bump doesn't strand
+ * already-paid audio on the client; the per-meditation download endpoint
+ * has to honor the same policy or the rehydrate would list assets it
+ * cannot then fetch (the failure mode flagged in task-236 review).
+ *
+ * `renderVersion` ordering is "highest first" so we always serve the
+ * latest available render the user has paid for.
+ */
+export async function findLatestUserAudioAssetForMeditation(args: {
+  userId: string;
+  voiceId: string;
+  meditationId: string;
+  textHash: string;
+}): Promise<UserAudioAsset | null> {
+  const [row] = await db
+    .select()
+    .from(userAudioAssetsTable)
+    .where(
+      and(
+        eq(userAudioAssetsTable.userId, args.userId),
+        eq(userAudioAssetsTable.voiceId, args.voiceId),
+        eq(userAudioAssetsTable.meditationId, args.meditationId),
+        eq(userAudioAssetsTable.textHash, args.textHash),
+      ),
+    )
+    .orderBy(desc(userAudioAssetsTable.renderVersion))
+    .limit(1);
+  return row ?? null;
+}
+
 /** Every audio asset belonging to a user, newest first. */
 export async function listUserAudioAssets(
   userId: string,
@@ -197,7 +231,21 @@ export async function persistUserAudioAsset(args: {
   // (This is the steady-state "regenerate same text" case where the cache-
   // first path was bypassed for some reason.)
   const existing = await findUserAudioAsset(args);
-  if (existing) return existing;
+  if (existing) {
+    args.log?.info?.(
+      {
+        userId: args.userId,
+        meditationId: args.meditationId,
+        voiceId: args.voiceId,
+        renderVersion: args.renderVersion,
+        storageKey: existing.storageKey,
+        bytes: args.bytes.length,
+        outcome: "noop_existing",
+      },
+      "[userAudioStore] persist noop — row already exists",
+    );
+    return existing;
+  }
 
   const fullGcsPath = buildStorageGcsPath(
     args.userId,
@@ -253,6 +301,20 @@ export async function persistUserAudioAsset(args: {
         },
       })
       .returning();
+    if (row) {
+      args.log?.info?.(
+        {
+          userId: args.userId,
+          meditationId: args.meditationId,
+          voiceId: args.voiceId,
+          renderVersion: args.renderVersion,
+          storageKey: row.storageKey,
+          bytes: args.bytes.length,
+          outcome: "persisted",
+        },
+        "[userAudioStore] persisted user audio asset",
+      );
+    }
     return row ?? null;
   } catch (err) {
     args.log?.warn?.(
@@ -261,6 +323,48 @@ export async function persistUserAudioAsset(args: {
     );
     return null;
   }
+}
+
+/**
+ * Persist with capped exponential backoff. Used by the generation
+ * success path where a transient GCS or DB blip must NOT silently leave
+ * the user with playable audio that lives nowhere durable. If every
+ * attempt fails the function returns `null`; the caller is expected to
+ * surface an error to the client and not advance any user-state markers
+ * (e.g. the free-tier lock) so the user gets to retry.
+ */
+export async function persistUserAudioAssetWithRetry(
+  args: Parameters<typeof persistUserAudioAsset>[0] & {
+    /** Defaults to 3. */
+    attempts?: number;
+    /** First sleep in ms; doubles per attempt. Defaults to 250ms. */
+    baseDelayMs?: number;
+  },
+): Promise<UserAudioAsset | null> {
+  const attempts = Math.max(1, args.attempts ?? 3);
+  const baseDelayMs = Math.max(1, args.baseDelayMs ?? 250);
+  let lastErr: unknown = null;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const row = await persistUserAudioAsset(args);
+      if (row) return row;
+    } catch (err) {
+      lastErr = err;
+    }
+    if (i < attempts - 1) {
+      await new Promise((r) => setTimeout(r, baseDelayMs * Math.pow(2, i)));
+    }
+  }
+  args.log?.warn?.(
+    {
+      lastErr,
+      userId: args.userId,
+      meditationId: args.meditationId,
+      attempts,
+    },
+    "[userAudioStore] persist retries exhausted",
+  );
+  return null;
 }
 
 /**

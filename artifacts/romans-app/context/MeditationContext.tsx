@@ -46,7 +46,7 @@ import {
   listServerAudioForVoice,
   meditationVersion,
   purgeOldCustomAudio,
-  rehydrateUserAudioFromServer,
+  rehydrateUserAudioFromServerWithRetry,
   _memCache,
 } from "@/services/audioGenerationService";
 import { preloadBundledAudio, type DefaultVoice } from "@/services/bundledAudio";
@@ -181,6 +181,15 @@ interface MeditationContextType {
    * silent failure from a true "already up to date" state.
    */
   refreshVoiceLibrary: () => Promise<RefreshVoiceLibraryResult>;
+  /**
+   * True while the on-sign-in cloud rehydrate is actively pulling at
+   * least one previously-generated track down to this device. The
+   * Library uses this to show a small "Syncing your meditations…"
+   * banner so the user understands why tracks may be appearing a
+   * moment after sign-in. Goes back to false the moment the rehydrate
+   * is finished (success or failure).
+   */
+  customAudioSyncing: boolean;
 }
 
 /**
@@ -725,6 +734,21 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   // depending on state in their `useCallback` deps.
   const availableCustomIdsRef = useRef<Set<string>>(new Set());
 
+  // ─── Cloud rehydrate of the user's previously-paid custom-voice audio ───
+  //
+  // Trigger contract (task-236 step 3): this MUST run once per
+  // (user.id, app session) when (a) auth transitions to signed-in AND
+  // (b) on every cold start while signed in. The previous implementation
+  // gated on `customVoiceId / chosenMeditationId / token` change, which
+  // meant a cold start where those values were already populated from a
+  // prior session would NOT re-fire the rehydrate — the failure mode the
+  // affected user hit. We now key strictly on `user?.id + token` and
+  // dedupe with a session-scoped Set so we are guaranteed to attempt the
+  // rehydrate exactly once per sign-in event AND every cold start.
+  //
+  // We deliberately DO NOT short-circuit on a populated local cache —
+  // a partial cache from a previous failure heals on the next launch.
+  //
   // Custom-voice cache lifecycle:
   //   • If the signed-in user has a customVoiceId, drop any other custom
   //     voices we still have on disk (different account / re-recorded voice)
@@ -734,27 +758,70 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   //   • If we have no customVoiceId (signed out, or never recorded), keep
   //     existing custom files on disk so signing back in to the same
   //     account immediately restores the user voice.
+  const rehydratedUsersRef = useRef<Set<string>>(new Set());
+  const [customAudioSyncing, setCustomAudioSyncing] = useState(false);
+  // Monotonic counter used as a dependency on the rehydrate effect.
+  // Bumping this guarantees React re-runs the effect even if user/
+  // token references are unchanged — used by the AppState foreground
+  // listener below to retry without relying on a fragile no-op state
+  // update (which React may bail on for identical state).
+  const [rehydrateRetryTick, setRehydrateRetryTick] = useState(0);
   useEffect(() => {
+    const userId = user?.id ?? null;
     const customVoiceId = user?.customVoiceId ?? null;
     const chosenId = user?.chosenMeditationId ?? null;
-    if (!customVoiceId) return;
+    if (!userId || !token) return;
+    if (rehydratedUsersRef.current.has(userId)) return;
+    // Mark BEFORE awaiting so a fast re-render (e.g. /me refresh that
+    // returns a new user object reference) cannot double-fire it.
+    rehydratedUsersRef.current.add(userId);
 
     let cancelled = false;
     (async () => {
+      // Drop stale custom-voice files from other accounts / re-records.
+      // Safe to run even with no customVoiceId — it just leaves the
+      // cache untouched. We still purge here (rather than in a separate
+      // effect) so the order is deterministic with the rehydrate below.
       await purgeOldCustomAudio(customVoiceId).catch(() => {});
-      if (cancelled || !token) return;
+      if (cancelled) return;
+
+      if (!customVoiceId) {
+        // Signed in but no voice recorded yet — nothing to rehydrate.
+        // Leave dedupe entry in place; next sign-in for THIS user this
+        // session won't re-poll, which is fine: the post-clone-voice
+        // flow updates `user.customVoiceId` and the generate path
+        // writes the cloud row inline.
+        return;
+      }
 
       // 1) Free, fast path: pull anything the server already has stored
       //    for this user (saved at original generation time). This is
-      //    what makes a sign-in on a brand-new device "just work" without
-      //    re-billing ElevenLabs for previously-rendered tracks.
-      await rehydrateUserAudioFromServer(
-        customVoiceId,
-        token,
-        MEDITATIONS.map((m) => ({ id: m.id, text: m.text })),
-      ).catch((err) => {
-        console.warn("[Audio] server rehydrate failed:", err);
-      });
+      //    what makes a sign-in on a brand-new device "just work"
+      //    without re-billing ElevenLabs. Retries with capped backoff
+      //    cover transient server cold starts / network blips so the
+      //    user does not have to relaunch the app to recover.
+      setCustomAudioSyncing(true);
+      try {
+        const summary = await rehydrateUserAudioFromServerWithRetry(
+          customVoiceId,
+          token,
+          MEDITATIONS.map((m) => ({ id: m.id, text: m.text })),
+        );
+        console.log(
+          `[Audio] rehydrate summary userId=${userId} listed=${summary.listed} ` +
+            `eligible=${summary.eligible} downloaded=${summary.downloaded} ` +
+            `cached=${summary.skippedAlreadyCached} ` +
+            `voiceMismatch=${summary.skippedVoiceMismatch} ` +
+            `textHashMismatch=${summary.skippedTextHashMismatch} ` +
+            `unknownMed=${summary.skippedUnknownMeditation} ` +
+            `fetchErrors=${summary.fetchErrors} ` +
+            `listFailed=${summary.listFailed}`,
+        );
+      } catch (err) {
+        console.warn("[Audio] server rehydrate threw:", err);
+      } finally {
+        if (!cancelled) setCustomAudioSyncing(false);
+      }
       if (cancelled) return;
       // Refresh the Profile-visible "X of Y in your voice on this device"
       // count after the cloud pull completes — without this, a returning
@@ -785,8 +852,12 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
 
       // 2) Last-resort: if the chosen meditation still isn't on disk
       //    after the server pull (e.g. the user recorded their voice
-      //    but never generated this one), regenerate it. This is the
-      //    only path that may incur an ElevenLabs charge.
+      //    but never generated this one, or the cloud row was lost
+      //    pre-task-236 and we are about to self-heal), regenerate it.
+      //    This is the only path here that may incur an ElevenLabs
+      //    charge; the server's lock exception covers a re-render of
+      //    the user's already-chosen meditation without burning their
+      //    free credit again.
       const meditation = MEDITATIONS.find((m) => m.id === chosenId);
       if (!meditation) return;
       const existing = await getCustomVoiceUri(
@@ -808,7 +879,51 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     return () => {
       cancelled = true;
     };
-  }, [user?.customVoiceId, user?.chosenMeditationId, token]);
+  }, [user?.id, user?.customVoiceId, user?.chosenMeditationId, token, rehydrateRetryTick]);
+
+  // Forget the dedupe entry on sign-out so the next sign-in re-runs the
+  // rehydrate. We key on (user.id || token) becoming null — both go null
+  // together in `signOut`. Without this, switching accounts on the same
+  // app session would not re-rehydrate.
+  useEffect(() => {
+    if (user?.id || token) return;
+    rehydratedUsersRef.current.clear();
+  }, [user?.id, token]);
+
+  // AppState foreground retry: if the rehydrate left transient errors
+  // behind (server cold start, network drop) the user shouldn't have to
+  // relaunch the app. When the app returns to foreground, allow the
+  // rehydrate to fire again for the current user by clearing their
+  // dedupe entry. The effect above will then re-run on its next render.
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    let active = true;
+    let sub: { remove: () => void } | null = null;
+    (async () => {
+      const { AppState } = await import("react-native");
+      if (!active) return;
+      sub = AppState.addEventListener("change", (state) => {
+        if (state !== "active") return;
+        const id = user?.id;
+        if (!id) return;
+        // Only re-arm the rehydrate if last run was incomplete — i.e.
+        // we still have a customVoiceId but local cache is empty for
+        // the chosen meditation. Cheap heuristic: just clear the
+        // dedupe entry; the effect's own logic decides whether work
+        // is actually needed.
+        rehydratedUsersRef.current.delete(id);
+        // Bump a monotonic counter so the rehydrate effect re-runs
+        // deterministically — React always re-runs an effect when one
+        // of its dependencies changes, and an integer tick is
+        // guaranteed-distinct across foregrounds.
+        setRehydrateRetryTick((t) => t + 1);
+      });
+    })();
+    return () => {
+      active = false;
+      sub?.remove();
+    };
+  }, [user?.id]);
 
   useEffect(() => {
     return () => {
@@ -2036,6 +2151,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         retryFailedBulkGenerate,
         voiceLibraryStatus,
         refreshVoiceLibrary,
+        customAudioSyncing,
       }}
     >
       <View style={styles.flex}>
