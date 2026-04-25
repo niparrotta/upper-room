@@ -1,0 +1,113 @@
+Improve the Profile screen conversion and clarity WITHOUT breaking any existing logic or features.
+
+CRITICAL:
+- Do NOT change auth logic
+- Do NOT change voice generation limits
+- Do NOT break navigation
+- Do NOT remove any features
+- Only adjust layout, hierarchy, and text
+
+GOAL:
+Make the “record your voice” action the primary focus, and make sign in feel like a natural step, not a blocker.
+
+CHANGES:
+
+1. REORDER SECTIONS (NON SIGNED IN ONLY):
+
+Move “Your Voice” section ABOVE the “Account” section.
+
+New order:
+1. Header
+2. Your Voice (primary)
+3. Account (secondary)
+4. Default Voice
+
+Do NOT change this order for signed in users.
+
+---
+
+2. UPDATE “YOUR VOICE” SECTION COPY:
+
+Replace text with:
+
+Title:
+“Your Voice”
+
+Subtitle:
+“Hear a meditation in your own voice”
+
+Body:
+“What you repeatedly hear shapes your mind. When you hear truth in your own voice, it goes deeper.”
+
+Button:
+“Try Your Voice”
+
+Small text below button:
+“1 free meditation included”
+
+---
+
+3. BUTTON BEHAVIOR:
+
+If NOT signed in:
+- Tapping “Try Your Voice” → routes to sign in screen
+- After sign in → continue directly to voice upload flow
+
+If signed in:
+- Go directly to voice upload flow
+
+Do NOT change backend logic, only routing flow.
+
+---
+
+4. ACCOUNT SECTION (SIMPLIFY):
+
+Keep the sign in card, but reduce visual priority.
+
+Update text to:
+
+Title:
+“Save your voice and progress”
+
+Body:
+“Sign in to access your voice and continue your journey”
+
+Button:
+“Sign in”
+
+---
+
+5. REMOVE CTA CONFLICT:
+
+Ensure there is ONLY ONE primary gold button visible on screen at a time.
+
+“Try Your Voice” should be the primary button.
+
+“Sign in” should be secondary visually.
+
+---
+
+6. DO NOT CHANGE:
+
+- Default voice toggle behavior
+- Voice recording logic
+- Free generation limits
+- Premium logic
+- Signed in user layout (except ordering if needed for consistency)
+
+---
+
+TESTING:
+
+1. Logged out user:
+- Sees “Try Your Voice” first
+- Taps → goes to sign in → continues to upload
+
+2. Signed in free user:
+- Sees same voice CTA
+- Can generate if available
+
+3. Premium user:
+- No changes to functionality
+
+4. No broken navigation or playback
