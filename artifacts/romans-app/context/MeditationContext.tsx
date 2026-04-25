@@ -1584,6 +1584,12 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         // useEffect to fire.
         customVoiceIdRef.current = customVoiceId;
         chosenMeditationIdRef.current = meditation.id;
+        // Record the just-saved render in the in-memory available-IDs map
+        // so resolveAudioUri picks the custom file on the very first play
+        // after generation. Without this, the resolver doesn't yet know
+        // the file exists and falls back to the default narrator until
+        // the background restore populates the map after the fact.
+        availableCustomIdsRef.current.set(meditation.id, customVoiceId);
         return uri;
       } catch (err) {
         console.warn("[Audio] generateCustomAudioForChosen failed:", err);
