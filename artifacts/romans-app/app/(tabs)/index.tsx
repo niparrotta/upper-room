@@ -151,6 +151,14 @@ export default function LibraryScreen() {
   // onboarding flow already covers brand-new users.
   const isPremium = !!user && isPremiumUser(user);
   const showFreeUpsell = !!user && !isPremium;
+  // Signed-out visitors get a voice-first reframe of the Library: the
+  // "Create in My Voice" CTA is promoted above the loop button, the
+  // header copy switches to lead with the voice promise, and the
+  // create-playlist tile is swapped for a sign-in tile. Signed-in
+  // users (free or premium) see the existing Library exactly as it is
+  // today — see task-215. Single derived flag so each conditional
+  // below reads as a clean signed-out branch.
+  const isSignedOut = !user;
 
   // Add-to-playlist sheet (per meditation)
   const [addToPlaylistFor, setAddToPlaylistFor] = React.useState<string | null>(
@@ -252,6 +260,25 @@ export default function LibraryScreen() {
     router.push("/paywall");
   };
 
+  // Signed-out hero CTA → routes into the existing voice-generation
+  // entry point. The /upgrade screen itself handles the
+  // "sign-in-then-continue" hand-off (picking a meditation pushes to
+  // /upgrade/auth when no user is present), so this CTA reuses all of
+  // that wiring instead of forking a parallel flow.
+  const handleCreateInMyVoice = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    router.push("/upgrade");
+  };
+
+  // Standalone sign-in entry — same target the Profile tab uses for
+  // its "Sign in" tile so the screen treats this as a non-upgrade
+  // sign-in (closes the modal back to the originating tab on success
+  // rather than continuing into the record-your-voice flow).
+  const handleOpenSignIn = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    router.push("/upgrade/auth?entry=profile");
+  };
+
   // Slice the catalogue down to the first 5 rows when collapsed. We
   // iterate the full MEDITATIONS list (locked premium rows included)
   // so the visible 5 stay stable for free / premium users alike — the
@@ -289,12 +316,27 @@ export default function LibraryScreen() {
   // meditations again read as repetitive (see task-181).
   const allMeditationsSection = (
     <React.Fragment key="all-meditations">
-      <View style={styles.sectionHeader}>
+      <View
+        style={[
+          styles.sectionHeader,
+          // For signed-out users, de-emphasize the All Meditations
+          // section so it doesn't compete with the voice CTA above
+          // (see task-215). Tighter top margin + softer, smaller
+          // title; behavior is unchanged — the section still
+          // collapses to the first 5 rows by default and supports
+          // the same expand/collapse toggle.
+          isSignedOut && styles.sectionHeaderQuiet,
+        ]}
+      >
         <View style={styles.allMeditationsHeaderRow}>
           <Text
             style={[
               styles.sectionTitle,
-              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+              isSignedOut && styles.sectionTitleQuiet,
+              {
+                color: isSignedOut ? colors.creamMuted : colors.cream,
+                fontFamily: "Inter_600SemiBold",
+              },
             ]}
           >
             All Meditations
@@ -333,6 +375,7 @@ export default function LibraryScreen() {
         <Text
           style={[
             styles.sectionSubtitle,
+            isSignedOut && styles.sectionSubtitleQuiet,
             { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
           ]}
         >
@@ -522,63 +565,138 @@ export default function LibraryScreen() {
           );
         })}
 
-        {/* Final "Create your own playlist" block — always the last
-            tile in the grid. Shares the moodCard footprint so it
-            wraps cleanly with the others, but uses a muted gold-tinted
-            gradient + solid gold border + centred plus icon to read
-            as a distinct call-to-action rather than a playlist. Tapping
-            anywhere on the card triggers the existing create-playlist
-            flow. */}
-        <Pressable
-          onPress={handleCreatePlaylist}
-          accessibilityRole="button"
-          accessibilityLabel="Create your own playlist"
-          style={({ pressed }) => [
-            styles.moodCard,
-            styles.createPlaylistCard,
-            {
-              borderColor: colors.gold,
-              opacity: pressed ? 0.85 : 1,
-            },
-          ]}
-        >
-          <LinearGradient
-            colors={["rgba(212,175,55,0.16)", "rgba(212,175,55,0.04)"]}
-            style={StyleSheet.absoluteFillObject}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-          />
-          <View
-            style={[
-              styles.createPlaylistIcon,
+        {/* Final tile in the playlist grid. Signed-in users get the
+            "Create your own playlist" CTA — the standard entry point
+            into the playlist builder. Signed-out visitors get a
+            "Save your voice and progress" sign-in tile in the same
+            slot (see task-215) so the grid framing stays consistent
+            but the call-to-action matches what they need first.
+            Both share the moodCard footprint so they wrap cleanly
+            with the rest of the grid. */}
+        {isSignedOut ? (
+          <Pressable
+            onPress={handleOpenSignIn}
+            accessibilityRole="button"
+            accessibilityLabel="Sign in to save your voice and progress"
+            style={({ pressed }) => [
+              styles.moodCard,
+              styles.createPlaylistCard,
               {
-                backgroundColor: "rgba(212,175,55,0.18)",
                 borderColor: colors.gold,
+                opacity: pressed ? 0.85 : 1,
               },
             ]}
           >
-            <Feather name="plus" size={22} color={colors.gold} />
-          </View>
-          <Text
-            style={[
-              styles.createPlaylistTitle,
-              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            Create your own playlist
-          </Text>
-          <Text
-            style={[
-              styles.createPlaylistSubtitle,
+            <LinearGradient
+              colors={["rgba(212,175,55,0.16)", "rgba(212,175,55,0.04)"]}
+              style={StyleSheet.absoluteFillObject}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+            />
+            <View
+              style={[
+                styles.createPlaylistIcon,
+                {
+                  backgroundColor: "rgba(212,175,55,0.18)",
+                  borderColor: colors.gold,
+                },
+              ]}
+            >
+              <Feather name="log-in" size={20} color={colors.gold} />
+            </View>
+            <Text
+              style={[
+                styles.createPlaylistTitle,
+                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Save your voice and progress
+            </Text>
+            <Text
+              style={[
+                styles.createPlaylistSubtitle,
+                {
+                  color: colors.creamMuted,
+                  fontFamily: "Inter_400Regular",
+                },
+              ]}
+            >
+              Unlock playlists and unlimited access
+            </Text>
+            <View
+              style={[
+                styles.signInTilePill,
+                {
+                  backgroundColor: colors.gold,
+                  borderColor: colors.gold,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.signInTilePillText,
+                  {
+                    color: colors.deepNavy,
+                    fontFamily: "Inter_600SemiBold",
+                  },
+                ]}
+              >
+                Sign in to continue
+              </Text>
+            </View>
+          </Pressable>
+        ) : (
+          <Pressable
+            onPress={handleCreatePlaylist}
+            accessibilityRole="button"
+            accessibilityLabel="Create your own playlist"
+            style={({ pressed }) => [
+              styles.moodCard,
+              styles.createPlaylistCard,
               {
-                color: colors.creamMuted,
-                fontFamily: "Inter_400Regular",
+                borderColor: colors.gold,
+                opacity: pressed ? 0.85 : 1,
               },
             ]}
           >
-            Build your own meditation sequence
-          </Text>
-        </Pressable>
+            <LinearGradient
+              colors={["rgba(212,175,55,0.16)", "rgba(212,175,55,0.04)"]}
+              style={StyleSheet.absoluteFillObject}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+            />
+            <View
+              style={[
+                styles.createPlaylistIcon,
+                {
+                  backgroundColor: "rgba(212,175,55,0.18)",
+                  borderColor: colors.gold,
+                },
+              ]}
+            >
+              <Feather name="plus" size={22} color={colors.gold} />
+            </View>
+            <Text
+              style={[
+                styles.createPlaylistTitle,
+                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Create your own playlist
+            </Text>
+            <Text
+              style={[
+                styles.createPlaylistSubtitle,
+                {
+                  color: colors.creamMuted,
+                  fontFamily: "Inter_400Regular",
+                },
+              ]}
+            >
+              Build your own meditation sequence
+            </Text>
+          </Pressable>
+        )}
       </View>
     </React.Fragment>
   );
@@ -634,7 +752,9 @@ export default function LibraryScreen() {
             {/* Tier pill — shown only for signed-in Premium users so the
                 Library header surfaces "you're on the paid plan" without
                 making free users feel labeled. Free users see the upsell
-                card below instead. */}
+                card below instead. Signed-out visitors get a "Try your
+                voice free" badge in this slot instead (see task-215) so
+                the very first thing they see hints at the voice promise. */}
             {isPremium ? (
               <View
                 style={[
@@ -658,6 +778,29 @@ export default function LibraryScreen() {
                   PREMIUM
                 </Text>
               </View>
+            ) : isSignedOut ? (
+              <View
+                style={[
+                  styles.tryVoicePill,
+                  {
+                    backgroundColor: "rgba(212,175,55,0.14)",
+                    borderColor: "rgba(212,175,55,0.55)",
+                  },
+                ]}
+              >
+                <Feather name="mic" size={10} color={colors.gold} />
+                <Text
+                  style={[
+                    styles.tryVoicePillText,
+                    {
+                      color: colors.gold,
+                      fontFamily: "Inter_600SemiBold",
+                    },
+                  ]}
+                >
+                  TRY YOUR VOICE FREE
+                </Text>
+              </View>
             ) : null}
           </View>
           <Text
@@ -674,20 +817,91 @@ export default function LibraryScreen() {
               { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
             ]}
           >
-            Press play or choose a meditation
+            {isSignedOut
+              ? "Hear a meditation in your own voice"
+              : "Press play or choose a meditation"}
           </Text>
+          {isSignedOut ? (
+            <Text
+              style={[
+                styles.headerSupportLine,
+                { color: colors.gold, fontFamily: "Inter_500Medium" },
+              ]}
+            >
+              Try it free in seconds
+            </Text>
+          ) : null}
         </View>
 
-        {/* Loop All Meditations — primary entry point. Starts the full
-            playable catalogue with queue-loop enabled so playback wraps
-            indefinitely until the user taps again to stop. The trailing
-            repeat icon and the caption underneath signal the looping
-            behavior so new users aren't surprised when playback wraps
-            past the last meditation (see task-197). */}
+        {/* "Create in My Voice" — primary CTA for signed-out visitors
+            only (see task-215). Sits above the loop button so the very
+            first action a new user sees is the voice-cloning promise.
+            Routes into the existing /upgrade entry point, which itself
+            handles the auth-then-continue hand-off when no user is
+            present, so we reuse all of the existing flow. Signed-in
+            users (free or premium) never see this — their primary
+            action stays the loop button below. */}
+        {isSignedOut ? (
+          <>
+            <Pressable
+              onPress={handleCreateInMyVoice}
+              accessibilityRole="button"
+              accessibilityLabel="Create in My Voice"
+              accessibilityHint="Generate a meditation in your own voice. Free for your first generation."
+              style={({ pressed }) => [
+                styles.startBtnPrimary,
+                {
+                  backgroundColor: colors.gold,
+                  opacity: pressed ? 0.85 : 1,
+                },
+              ]}
+            >
+              <Feather name="mic" size={15} color={colors.deepNavy} />
+              <Text
+                style={[
+                  styles.startBtnPrimaryText,
+                  { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                Create in My Voice
+              </Text>
+            </Pressable>
+            <View
+              style={styles.loopAllCaption}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            >
+              <Feather name="gift" size={11} color={colors.creamMuted} />
+              <Text
+                style={[
+                  styles.loopAllCaptionText,
+                  {
+                    color: colors.creamMuted,
+                    fontFamily: "Inter_400Regular",
+                  },
+                ]}
+              >
+                1 free generation included
+              </Text>
+            </View>
+          </>
+        ) : null}
+
+        {/* Loop All Meditations — primary entry point for signed-in
+            users; demoted to a secondary action for signed-out
+            visitors (see task-215) where the voice CTA above takes
+            the primary slot. Starts the full playable catalogue with
+            queue-loop enabled so playback wraps indefinitely until
+            the user taps again to stop. The trailing repeat icon and
+            the caption underneath signal the looping behavior so new
+            users aren't surprised when playback wraps past the last
+            meditation (see task-197). */}
         <Pressable
           onPress={handleLoopAll}
           accessibilityRole="button"
-          accessibilityLabel="Loop All Meditations"
+          accessibilityLabel={
+            isSignedOut ? "Start Listening Instead" : "Loop All Meditations"
+          }
           accessibilityHint={
             isLoopAllActive
               ? "Looping all meditations. Tap to stop."
@@ -695,30 +909,49 @@ export default function LibraryScreen() {
           }
           accessibilityState={{ selected: isLoopAllActive }}
           style={({ pressed }) => [
-            styles.startBtnPrimary,
-            {
-              backgroundColor: colors.gold,
-              opacity: pressed ? 0.85 : 1,
-            },
+            // Signed-in users keep the existing solid-gold primary
+            // styling. Signed-out users get an outlined / lower-emphasis
+            // treatment so the voice CTA above reads as the primary
+            // action and this reads clearly as a secondary "if you'd
+            // rather just listen" option. Behavior is identical in
+            // both cases — same handler, same loop semantics.
+            isSignedOut ? styles.startBtnSecondary : styles.startBtnPrimary,
+            isSignedOut
+              ? {
+                  backgroundColor: "transparent",
+                  borderColor: "rgba(212,175,55,0.55)",
+                  opacity: pressed ? 0.7 : 1,
+                }
+              : {
+                  backgroundColor: colors.gold,
+                  opacity: pressed ? 0.85 : 1,
+                },
           ]}
         >
           <Feather
             name={isLoopAllActive ? "pause" : "play"}
             size={15}
-            color={colors.deepNavy}
+            color={isSignedOut ? colors.gold : colors.deepNavy}
           />
           <Text
             style={[
               styles.startBtnPrimaryText,
-              { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+              {
+                color: isSignedOut ? colors.gold : colors.deepNavy,
+                fontFamily: "Inter_600SemiBold",
+              },
             ]}
           >
-            Loop All Meditations
+            {isSignedOut ? "Start Listening Instead" : "Loop All Meditations"}
           </Text>
           {/* Trailing repeat glyph reinforces the looping behavior at a
               glance — the word "Loop" alone reads as a one-shot action
               to many users. */}
-          <Feather name="repeat" size={13} color={colors.deepNavy} />
+          <Feather
+            name="repeat"
+            size={13}
+            color={isSignedOut ? colors.gold : colors.deepNavy}
+          />
         </Pressable>
         <View
           style={styles.loopAllCaption}
@@ -897,6 +1130,32 @@ const styles = StyleSheet.create({
     fontSize: 10,
     letterSpacing: 1.4,
   },
+  // "Try your voice free" pill shown in the eyebrow row for signed-out
+  // visitors only (see task-215). Outlined gold rather than filled so
+  // it reads as an inviting hint rather than an entitlement label like
+  // the PREMIUM pill.
+  tryVoicePill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  tryVoicePillText: {
+    fontSize: 10,
+    letterSpacing: 1.4,
+  },
+  // Small supporting line that sits directly under the header subtitle
+  // for signed-out visitors. Pairs with the "Hear a meditation in your
+  // own voice" subtitle to nudge new users into the voice CTA.
+  headerSupportLine: {
+    fontSize: 12,
+    lineHeight: 16,
+    letterSpacing: 0.2,
+    marginTop: 2,
+  },
   upsellCard: {
     flexDirection: "row",
     alignItems: "center",
@@ -947,6 +1206,22 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     marginTop: 16,
   },
+  // Outlined / lower-emphasis variant of the primary button used for
+  // the "Start Listening Instead" loop CTA when a signed-out visitor
+  // is on the Library (see task-215). Same footprint as the primary
+  // so it slots into the same vertical rhythm, but transparent
+  // background + gold border + gold text so it reads clearly as
+  // secondary to the gold "Create in My Voice" button above it.
+  startBtnSecondary: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 13,
+    borderRadius: 12,
+    marginTop: 12,
+    borderWidth: 1,
+  },
   startBtnPrimaryText: { fontSize: 14, letterSpacing: 0.2 },
   // Caption sitting just under the Loop All Meditations button. Pairs a
   // small repeat/refresh glyph with a short line of helper copy so users
@@ -980,12 +1255,34 @@ const styles = StyleSheet.create({
     marginTop: 32,
     marginBottom: 16,
   },
+  // Tighter top spacing for the All Meditations section header when
+  // signed-out (see task-215) so it sits closer to the Playlists grid
+  // and reads as a quieter subsection rather than a full-weight peer
+  // of the voice CTA above. Bottom margin stays the same so the row
+  // list itself is unchanged.
+  sectionHeaderQuiet: {
+    marginTop: 24,
+    marginBottom: 10,
+  },
   sectionTitle: {
     fontSize: 18,
     lineHeight: 24,
     letterSpacing: -0.2,
   },
+  // Smaller, softer All Meditations title for signed-out users so it
+  // doesn't compete with the voice CTA for visual weight.
+  sectionTitleQuiet: {
+    fontSize: 14,
+    lineHeight: 20,
+    letterSpacing: 0,
+  },
   sectionSubtitle: { fontSize: 12, lineHeight: 16 },
+  // Slightly smaller subtitle to match the quieter title above when
+  // signed-out.
+  sectionSubtitleQuiet: {
+    fontSize: 11,
+    lineHeight: 15,
+  },
   // Row that pairs the All Meditations title with an inline "Show
   // less" control on the right when the list is expanded. Lets users
   // collapse from the top of the section instead of scrolling all the
@@ -1062,6 +1359,20 @@ const styles = StyleSheet.create({
     lineHeight: 15,
     textAlign: "center",
     paddingHorizontal: 8,
+  },
+  // Filled gold pill that sits inside the signed-out "Sign in to
+  // continue" tile (see task-215). Reads as the actionable element on
+  // the card so the whole tile clearly invites a tap.
+  signInTilePill: {
+    marginTop: 4,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  signInTilePillText: {
+    fontSize: 11,
+    letterSpacing: 0.4,
   },
   list: { gap: 16 },
   flatTrackList: {
