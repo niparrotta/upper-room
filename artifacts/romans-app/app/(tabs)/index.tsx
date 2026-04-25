@@ -5,11 +5,13 @@ import { useRouter } from "expo-router";
 import React from "react";
 import {
   Image,
+  LayoutAnimation,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  UIManager,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -37,6 +39,22 @@ import { AnalyticsEvents, track } from "@/services/analytics";
 import { isMeditationLockedForUser } from "@/services/meditationAccess";
 
 const CATEGORIES: MeditationCategory[] = ["Peace", "Anxiety", "Grief", "Confidence"];
+
+// All Meditations is collapsed by default to keep the page short and
+// preserve scroll context to the rest of the Library — see task-188.
+// Five rows comfortably preview the catalogue without dominating the
+// page; the rest are one tap away via the chevron control below.
+const COLLAPSED_MEDITATION_COUNT = 5;
+
+// LayoutAnimation needs to be opted in on Android. Calling enable
+// repeatedly is a no-op so it's safe at module scope; on iOS this
+// helper isn't required but the call is harmless when guarded.
+if (
+  Platform.OS === "android" &&
+  UIManager.setLayoutAnimationEnabledExperimental
+) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
 // Gradient palette for user playlist blocks in the playlist grid.
 // Distinct from the curated four (Peace/Anxiety/Grief/Confidence) but
@@ -125,6 +143,11 @@ export default function LibraryScreen() {
   const [addToPlaylistFor, setAddToPlaylistFor] = React.useState<string | null>(
     null,
   );
+  // All Meditations expand/collapse — collapsed by default so the list
+  // shows just the first 5 rows. Session-only state (intentionally not
+  // persisted across app launches per task-188).
+  const [allMeditationsExpanded, setAllMeditationsExpanded] =
+    React.useState(false);
   // "More" actions sheet for a meditation in the All Meditations
   // grouped sections — opened from the row's 3-dot affordance or a
   // long-press. Routes Add-to-Playlist back through the same sheet
@@ -302,6 +325,30 @@ export default function LibraryScreen() {
     router.push("/upgrade");
   };
 
+  // Slice the catalogue down to the first 5 rows when collapsed. We
+  // iterate the full MEDITATIONS list (locked premium rows included)
+  // so the visible 5 stay stable for free / premium users alike — the
+  // collapse behavior is purely visual and doesn't reshape the list
+  // around access tier (see task-188).
+  const canExpandMeditations =
+    MEDITATIONS.length > COLLAPSED_MEDITATION_COUNT;
+  const visibleMeditations = React.useMemo(() => {
+    if (!canExpandMeditations || allMeditationsExpanded) return MEDITATIONS;
+    return MEDITATIONS.slice(0, COLLAPSED_MEDITATION_COUNT);
+  }, [allMeditationsExpanded, canExpandMeditations]);
+
+  const handleToggleMeditationsExpanded = () => {
+    Haptics.selectionAsync();
+    // LayoutAnimation gives a smooth height/fade transition on iOS and
+    // Android; on web it's a no-op which is acceptable — the toggle
+    // still works, it just snaps. Configure before the state update so
+    // the animation is queued for the next layout pass.
+    if (Platform.OS !== "web") {
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    }
+    setAllMeditationsExpanded((prev) => !prev);
+  };
+
   // ─── Section JSX (declared once, reordered below) ────────────────
   // Three Library sections — All Meditations, Emotional Playlists, and
   // My Playlists — are declared as JSX constants so we can place them
@@ -335,7 +382,7 @@ export default function LibraryScreen() {
       </View>
 
       <View style={styles.flatTrackList}>
-        {MEDITATIONS.map((meditation, idx) => (
+        {visibleMeditations.map((meditation, idx) => (
           <React.Fragment key={meditation.id}>
             {idx > 0 && (
               <View
@@ -356,6 +403,39 @@ export default function LibraryScreen() {
           </React.Fragment>
         ))}
       </View>
+
+      {canExpandMeditations && (
+        <Pressable
+          onPress={handleToggleMeditationsExpanded}
+          accessibilityRole="button"
+          accessibilityLabel={
+            allMeditationsExpanded
+              ? "Show fewer meditations"
+              : `Show all ${MEDITATIONS.length} meditations`
+          }
+          accessibilityState={{ expanded: allMeditationsExpanded }}
+          style={({ pressed }) => [
+            styles.expandToggle,
+            { opacity: pressed ? 0.6 : 1 },
+          ]}
+        >
+          <Text
+            style={[
+              styles.expandToggleText,
+              { color: colors.creamMuted, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            {allMeditationsExpanded
+              ? "Show less"
+              : `Show all (${MEDITATIONS.length})`}
+          </Text>
+          <Feather
+            name={allMeditationsExpanded ? "chevron-up" : "chevron-down"}
+            size={16}
+            color={colors.creamMuted}
+          />
+        </Pressable>
+      )}
     </React.Fragment>
   );
 
@@ -1153,5 +1233,21 @@ const styles = StyleSheet.create({
   rowSeparator: {
     height: StyleSheet.hairlineWidth,
     marginHorizontal: 4,
+  },
+  // Expand / collapse control that lives directly under the All
+  // Meditations list. Centered, low-key chrome — a subtle row that
+  // reads as continuation of the list rather than a competing CTA.
+  expandToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 14,
+    marginTop: 4,
+  },
+  expandToggleText: {
+    fontSize: 12,
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
   },
 });
