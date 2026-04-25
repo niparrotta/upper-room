@@ -633,7 +633,12 @@ const MeditationContext = createContext<MeditationContextType | null>(null);
 
 export function MeditationProvider({ children }: { children: React.ReactNode }) {
   const { user, token } = useAuth();
-  const { defaultNarrator, voicePreference } = useOnboarding();
+  const {
+    defaultNarrator,
+    voicePreference,
+    ready: onboardingReady,
+    ensureVoicePreference,
+  } = useOnboarding();
   const defaultVoice: DefaultVoice = defaultNarrator;
 
   const [currentMeditationIndex, setCurrentMeditationIndex] = useState(-1);
@@ -767,11 +772,24 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   // both so previously-paid renders survive a re-record (task-246).
   const availableCustomIdsRef = useRef<Map<string, string>>(new Map());
 
-  // Set of meditation ids for which we've kicked off a server-side
-  // background restore (apiFetchUserAudio) this session. Prevents a
+  // Per-meditation in-flight background restore promises. Prevents a
   // tap-storm from issuing duplicate server fetches for the same
-  // meditation while the first download is still in flight.
-  const pendingBackgroundRestoreRef = useRef<Set<string>>(new Set());
+  // meditation while the first download is still in flight, AND
+  // exposes the promise itself so the playback resolver can briefly
+  // await it (with a bounded timeout) before falling back to the
+  // bundled narrator. The promise resolves to `true` when the restore
+  // succeeded and the local cache was updated; `false` on failure.
+  const pendingBackgroundRestoreRef = useRef<Map<string, Promise<boolean>>>(
+    new Map(),
+  );
+
+  // Set of meditation ids the SERVER has at least one custom-voice
+  // render for under the current user. Populated as soon as the
+  // post-sign-in cloud-asset list call succeeds (BEFORE per-asset
+  // downloads finish) so the resolver can identify "expected custom"
+  // for any meditation the user previously generated — not just the
+  // single `chosenMeditationId`. Cleared on sign-out.
+  const cloudCustomMeditationIdsRef = useRef<Set<string>>(new Set());
 
   // ─── Cloud rehydrate of the user's previously-paid custom-voice audio ───
   //
@@ -827,6 +845,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         // `user.customVoiceId` and the generate path writes the cloud
         // row inline.
         await purgeOldCustomAudio(null).catch(() => {});
+        cloudCustomMeditationIdsRef.current = new Set();
         return;
       }
 
@@ -842,6 +861,18 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           customVoiceId,
           token,
           MEDITATIONS.map((m) => ({ id: m.id, text: m.text })),
+          {
+            // Populate the resolver-visible cloud inventory the moment
+            // the server's asset list comes back — well before all the
+            // per-asset downloads finish. This is what lets a Play tap
+            // immediately after sign-in identify "expected custom" for
+            // any meditation the user previously generated, not just
+            // the chosen one.
+            onAssetsListed: (ids) => {
+              if (cancelled) return;
+              cloudCustomMeditationIdsRef.current = new Set(ids);
+            },
+          },
         );
         console.log(
           `[Audio] rehydrate summary userId=${userId} listed=${summary.listed} ` +
@@ -929,10 +960,41 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   // rehydrate. We key on (user.id || token) becoming null — both go null
   // together in `signOut`. Without this, switching accounts on the same
   // app session would not re-rehydrate.
+  //
+  // Also wipe the resolver-visible cloud inventory and any in-flight
+  // background-restore promises — both belonged to the previous account
+  // and would otherwise mislead the resolver after a different user
+  // signs in next.
   useEffect(() => {
     if (user?.id || token) return;
     rehydratedUsersRef.current.clear();
+    cloudCustomMeditationIdsRef.current = new Set();
+    pendingBackgroundRestoreRef.current = new Map();
   }, [user?.id, token]);
+
+  // Default the voice preference to "original" on sign-in for accounts
+  // that already own a custom voice on the server, when this device
+  // has no explicit prior pick stored (task-278 step 3).
+  //
+  // This fixes the previous behaviour where, after signing in on a
+  // fresh device, every meditation played the bundled narrator until
+  // the user manually flipped Profile → Voice → Original — even
+  // though the server already had the user's voice for them.
+  //
+  // `ensureVoicePreference` is a no-op when the user has explicitly
+  // chosen Female / Male / Original on this device, so it never
+  // overrides an intentional pick.
+  useEffect(() => {
+    if (!onboardingReady) return;
+    if (!user?.customVoiceId) return;
+    if (voicePreference !== null) return;
+    void ensureVoicePreference("original");
+  }, [
+    onboardingReady,
+    user?.customVoiceId,
+    voicePreference,
+    ensureVoicePreference,
+  ]);
 
   // AppState foreground retry: if the rehydrate left transient errors
   // behind (server cold start, network drop) the user shouldn't have to
@@ -1105,22 +1167,25 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     [],
   );
 
-  // Fire-and-forget background restore: when the user expected their
-  // voice but no local file is available, ask the server for the
-  // bytes (it picks the best render across the user's voices) and
-  // save under the current customVoiceId. The next play of this
-  // meditation will then use the user's voice. Deduped per meditation
-  // for the lifetime of the session — a tap-storm cannot stack
-  // duplicate fetches. Errors are swallowed so playback (which has
-  // already moved on with the default narrator) never visibly fails.
+  // Background restore: when the user expected their voice but no
+  // local file is available, ask the server for the bytes (it picks
+  // the best render across the user's voices) and save under the
+  // current customVoiceId. The next play of this meditation will then
+  // use the user's voice.
+  //
+  // Returns a promise that resolves to `true` on success / `false` on
+  // failure so the playback resolver can briefly await an in-flight
+  // restore before falling back to the bundled narrator. Concurrent
+  // calls for the same meditation share the same in-flight promise via
+  // the dedupe map — a tap-storm cannot stack duplicate fetches.
   const triggerBackgroundCustomRestore = useCallback(
-    (meditation: Meditation) => {
+    (meditation: Meditation): Promise<boolean> => {
       const customVoiceId = customVoiceIdRef.current;
       const token = tokenRef.current;
-      if (!customVoiceId || !token) return;
-      if (pendingBackgroundRestoreRef.current.has(meditation.id)) return;
-      pendingBackgroundRestoreRef.current.add(meditation.id);
-      void (async () => {
+      if (!customVoiceId || !token) return Promise.resolve(false);
+      const existing = pendingBackgroundRestoreRef.current.get(meditation.id);
+      if (existing) return existing;
+      const promise: Promise<boolean> = (async () => {
         try {
           await downloadAndSaveCustomAudio(
             meditation.id,
@@ -1131,6 +1196,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           // Refresh the in-memory map so the next resolver call picks
           // up the freshly-saved render under the current voiceId.
           availableCustomIdsRef.current.set(meditation.id, customVoiceId);
+          return true;
         } catch (err) {
           // Server has nothing (or fetch failed) — silently leave the
           // meditation on the default narrator. Subsequent plays may
@@ -1139,13 +1205,23 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
             `[Audio] background custom restore failed for ${meditation.id}:`,
             err,
           );
+          return false;
         } finally {
           pendingBackgroundRestoreRef.current.delete(meditation.id);
         }
       })();
+      pendingBackgroundRestoreRef.current.set(meditation.id, promise);
+      return promise;
     },
     [],
   );
+
+  // Bounded wait used by the playback resolver. Resolves `true` if the
+  // restore finishes within the budget, `false` on timeout / failure.
+  // Kept short on purpose — the user is waiting on Play, so a longer
+  // wait would feel laggy. The common cached case never reaches this
+  // path (resolveAudioUri returns early when the local file exists).
+  const PLAY_WAIT_FOR_RESTORE_MS = 5000;
 
   // ─── URI resolver — never auto-generates on the playback path. ───────────
   //
@@ -1193,22 +1269,57 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           ).catch(() => null);
           if (customUri) return { kind: "ready", uri: customUri };
           // Map said we had it but the file vanished (cache eviction /
-          // disk error). Fall through to the bundled narrator +
-          // background restore so the user still hears something.
+          // disk error). Fall through to the restore path so the user
+          // still hears their voice on this play if at all possible.
           availableCustomIdsRef.current.delete(meditation.id);
         }
 
-        // User expected their voice for this meditation but we don't
-        // have local bytes — kick off a server-side restore in the
-        // background. The current play falls back to the bundled
-        // narrator; subsequent plays will pick up the user's voice
-        // once the restore completes.
+        // "Expected custom" — the user's voice should be playing for
+        // this meditation, but we don't have local bytes yet. Three
+        // cases qualify:
+        //   • the user's currently-chosen meditation (legacy seed),
+        //   • owner-allowlist accounts (full catalogue badge), and
+        //   • any meditation in the post-sign-in cloud inventory
+        //     (i.e. the user has previously generated this exact
+        //     meditation in their voice on the server, even if this
+        //     device hasn't downloaded it yet — task-278).
+        //
+        // For these we kick off a server-side restore AND briefly
+        // await it (bounded timeout). If the bytes land in time we
+        // play the user's voice on this very tap; otherwise we fall
+        // through to the bundled narrator below, while the restore
+        // continues in the background so subsequent plays pick up
+        // the user's voice.
         const expectedCustom =
           !!customVoiceId &&
           (chosenMeditationIdRef.current === meditation.id ||
-            isOwnerRef.current);
+            isOwnerRef.current ||
+            cloudCustomMeditationIdsRef.current.has(meditation.id));
         if (expectedCustom) {
-          triggerBackgroundCustomRestore(meditation);
+          const restorePromise = triggerBackgroundCustomRestore(meditation);
+          let timer: ReturnType<typeof setTimeout> | null = null;
+          const won = await Promise.race<boolean>([
+            restorePromise,
+            new Promise<boolean>((resolve) => {
+              timer = setTimeout(
+                () => resolve(false),
+                PLAY_WAIT_FOR_RESTORE_MS,
+              );
+            }),
+          ]);
+          if (timer) clearTimeout(timer);
+          if (won) {
+            const restoredVoiceId =
+              availableCustomIdsRef.current.get(meditation.id) ?? null;
+            if (restoredVoiceId) {
+              const customUri = await getCustomVoiceUri(
+                meditation.id,
+                restoredVoiceId,
+                meditation.textVersion,
+              ).catch(() => null);
+              if (customUri) return { kind: "ready", uri: customUri };
+            }
+          }
         }
       }
 
@@ -1591,6 +1702,15 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           customVoiceId,
           token,
           MEDITATIONS.map((m) => ({ id: m.id, text: m.text })),
+          {
+            // Keep the resolver-visible cloud inventory in sync with
+            // anything the user generated on another device since the
+            // last rehydrate ran. Same callback contract as the
+            // post-sign-in rehydrate above.
+            onAssetsListed: (ids) => {
+              cloudCustomMeditationIdsRef.current = new Set(ids);
+            },
+          },
         );
         // Keep on-disk cache in sync with the server's voice library —
         // this is the same purge the cold-start rehydrate runs.

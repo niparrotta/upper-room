@@ -442,10 +442,25 @@ function emptyRehydrateSummary(): RehydrateSummary {
  * Returns a structured summary so the caller (and logs) can see exactly
  * what happened.
  */
+export interface RehydrateOptions {
+  /**
+   * Fired AFTER the server's asset list has been fetched and grouped
+   * by (meditationId, voiceId), with the set of meditation IDs the
+   * server has at least one eligible (matching text hash) custom
+   * render for. Called BEFORE per-asset downloads start so the caller
+   * can immediately treat those meditations as "expected custom" in
+   * the playback resolver — even while the bytes are still being
+   * pulled down. Always called (even with an empty set) on a
+   * successful list call so the caller can clear stale state.
+   */
+  onAssetsListed?: (meditationIds: Set<string>) => void;
+}
+
 export async function rehydrateUserAudioFromServer(
   customVoiceId: string,
   token: string,
   meditations: { id: string; text: string }[],
+  opts: RehydrateOptions = {},
 ): Promise<RehydrateSummary> {
   const summary = emptyRehydrateSummary();
   let assets: Awaited<ReturnType<typeof apiListUserAudio>> = [];
@@ -490,8 +505,25 @@ export async function rehydrateUserAudioFromServer(
   }
   summary.eligible = bestByGroup.size;
   const voiceIdSet = new Set<string>();
-  for (const asset of bestByGroup.values()) voiceIdSet.add(asset.voiceId);
+  const eligibleMedIds = new Set<string>();
+  for (const asset of bestByGroup.values()) {
+    voiceIdSet.add(asset.voiceId);
+    eligibleMedIds.add(asset.meditationId);
+  }
   summary.voiceIds = Array.from(voiceIdSet);
+
+  // Notify the caller of the server-confirmed inventory of meditations
+  // BEFORE we start downloading bytes. This lets the playback resolver
+  // know which meditations to expect a custom render for as early as
+  // possible — important for the post-sign-in race where the user taps
+  // play before the per-asset downloads finish.
+  if (opts.onAssetsListed) {
+    try {
+      opts.onAssetsListed(eligibleMedIds);
+    } catch (err) {
+      console.warn("[AudioGen] onAssetsListed callback threw:", err);
+    }
+  }
 
   for (const asset of bestByGroup.values()) {
     // Save under the asset's OWN voiceId so the resolver can prefer the
@@ -553,7 +585,11 @@ export async function rehydrateUserAudioFromServerWithRetry(
   customVoiceId: string,
   token: string,
   meditations: { id: string; text: string }[],
-  opts: { maxAttempts?: number; baseDelayMs?: number } = {},
+  opts: {
+    maxAttempts?: number;
+    baseDelayMs?: number;
+    onAssetsListed?: RehydrateOptions["onAssetsListed"];
+  } = {},
 ): Promise<RehydrateSummary> {
   const attempts = Math.max(1, opts.maxAttempts ?? 4);
   const baseDelayMs = Math.max(1, opts.baseDelayMs ?? 750);
@@ -563,6 +599,7 @@ export async function rehydrateUserAudioFromServerWithRetry(
       customVoiceId,
       token,
       meditations,
+      { onAssetsListed: opts.onAssetsListed },
     );
     if (!last.listFailed && last.fetchErrors === 0) return last;
     if (i < attempts - 1) {

@@ -56,6 +56,14 @@ interface OnboardingContextValue {
    */
   setVoicePreference: (v: VoicePreference) => Promise<void>;
   /**
+   * Apply a default preference ONLY when the user has never explicitly
+   * picked one on this device (i.e. `voicePreference` is currently
+   * `null`). Used by sign-in to default to "original" when the account
+   * has a custom voice — without overwriting an explicit prior pick.
+   * No-op when a preference is already stored.
+   */
+  ensureVoicePreference: (v: VoicePreference) => Promise<void>;
+  /**
    * Legacy alias. Equivalent to `setVoicePreference(v)` for v in
    * "female" | "male". Kept so older callers (e.g. the disabled
    * onboarding voice-picker screen) keep working.
@@ -188,6 +196,20 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     [setVoicePreference],
   );
 
+  // Set the preference only when nothing is stored yet. Used by the
+  // sign-in flow to default to "original" on accounts that have a
+  // custom voice — without ever overriding a user's explicit Female /
+  // Male pick on this device. Reads `voicePreference` directly from
+  // state (not from a ref) since this only runs from effects that are
+  // already keyed on its identity.
+  const ensureVoicePreference = useCallback(
+    async (v: VoicePreference) => {
+      if (voicePreference !== null) return;
+      await setVoicePreference(v);
+    },
+    [voicePreference, setVoicePreference],
+  );
+
   const reset = useCallback(async () => {
     setVoicePreferenceState(null);
     setDefaultNarratorRaw(null);
@@ -207,6 +229,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
       selectedDefaultVoice: defaultNarrator,
       ready,
       setVoicePreference,
+      ensureVoicePreference,
       setDefaultVoice,
       reset,
     }),
@@ -216,6 +239,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
       hasStoredPreference,
       ready,
       setVoicePreference,
+      ensureVoicePreference,
       setDefaultVoice,
       reset,
     ],
