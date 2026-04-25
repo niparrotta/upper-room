@@ -18,6 +18,7 @@ import { AddToPlaylistSheet } from "@/components/AddToPlaylistSheet";
 import { MeditationActionsMenu } from "@/components/MeditationActionsMenu";
 import { MeditationRow } from "@/components/MeditationRow";
 import { MINI_PLAYER_HEIGHT, MiniPlayer } from "@/components/MiniPlayer";
+import { UpgradePromptSheet } from "@/components/UpgradePromptSheet";
 import { MOOD_GRADIENTS } from "@/constants/moods";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -29,7 +30,7 @@ import {
   useMeditation,
 } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
-import { isMeditationVisibleToUser } from "@/services/meditationAccess";
+import { isMeditationLockedForUser } from "@/services/meditationAccess";
 
 const VALID_MOODS: MeditationCategory[] = [
   "Peace",
@@ -57,36 +58,49 @@ export default function MoodPlaylistScreen() {
 
   const [addingFor, setAddingFor] = useState<string | null>(null);
   const [moreFor, setMoreFor] = useState<string | null>(null);
+  const [upgradePromptFor, setUpgradePromptFor] = useState<string | null>(
+    null,
+  );
 
-  // Filter to the meditations this user is entitled to see (mirrors
-  // server-side gating). Premium-only meditations are hidden for
-  // free / signed-out users so the mood detail view never lists,
-  // plays, or loops a locked track. Premium users see the full mood.
+  // The mood detail screen now shows every meditation in the mood —
+  // including premium ones — so free / signed-out users can browse the
+  // full library and see what's locked. Locked rows render in the
+  // dimmed/locked style (see MeditationRow) and tap the upgrade prompt.
+  // Premium users see the full mood as before.
   const items = useMemo(
-    () =>
-      mood
-        ? MEDITATIONS.filter(
-            (m) =>
-              m.category === mood && isMeditationVisibleToUser(m, user),
-          )
-        : [],
-    [mood, user],
+    () => (mood ? MEDITATIONS.filter((m) => m.category === mood) : []),
+    [mood],
   );
 
-  const moodIndices = useMemo(
-    () => items.map((m) => meditationIndexById(m.id)),
-    [items],
+  // The active-state highlight on the Loop button compares the live
+  // queue against what `loopCategory` will actually queue. The context
+  // helper drops locked meditations, so we mirror that here — otherwise
+  // the highlight wouldn't flip on for free users (their queue is
+  // shorter than the full mood list).
+  const playableMoodIndices = useMemo(
+    () =>
+      items
+        .filter((m) => !isMeditationLockedForUser(m, user))
+        .map((m) => meditationIndexById(m.id)),
+    [items, user],
   );
+
+  const upgradePromptTitle = useMemo(() => {
+    if (!upgradePromptFor) return null;
+    return MEDITATIONS.find((m) => m.id === upgradePromptFor)?.title ?? null;
+  }, [upgradePromptFor]);
 
   const queuesMatch = (a: number[], b: number[]) =>
     a.length === b.length && a.every((v, i) => v === b[i]);
 
   // Loop button still reflects whether THIS playlist is currently looping,
   // so the active-state highlight reads correctly. Play button intentionally
-  // never flips its label — it always reads "Play Playlist".
+  // never flips its label — it always reads "Play Playlist". Comparison
+  // uses the playable subset because `loopCategory` drops locked items.
   const loopMoodActive =
     mood !== null &&
-    queuesMatch(currentQueue, moodIndices) &&
+    playableMoodIndices.length > 0 &&
+    queuesMatch(currentQueue, playableMoodIndices) &&
     loopMode === "queue";
 
   const isSingleItem = items.length === 1;
@@ -127,10 +141,10 @@ export default function MoodPlaylistScreen() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     // Always (re-)start the playlist. The label never flips to "Pause" on
     // this screen — pausing is done from the mini-player at the bottom.
-    // `playCategory` already drops meditations the current user isn't
-    // entitled to play (see `filterVisibleIndices` in MeditationContext)
-    // and preserves the chosen-meditation-first ordering for users with
-    // a custom voice.
+    // `playCategory` already drops meditations the current user can't
+    // play (locked premium tracks for non-premium users — see
+    // `filterPlayableIndices` in MeditationContext) and preserves the
+    // chosen-meditation-first ordering for users with a custom voice.
     playCategory(mood);
   };
 
@@ -138,8 +152,12 @@ export default function MoodPlaylistScreen() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     // Toggle loop on/off for this playlist. The label stays "Loop Playlist";
     // only the visual active state changes. `loopCategory` self-filters
-    // by entitlement and applies chosen-first ordering.
+    // out locked items and applies chosen-first ordering.
     loopCategory(mood);
+  };
+
+  const handleLockedTap = (meditationId: string) => {
+    setUpgradePromptFor(meditationId);
   };
 
   return (
@@ -297,6 +315,7 @@ export default function MoodPlaylistScreen() {
               showMoodBadge={false}
               onAddToPlaylist={(mid) => setAddingFor(mid)}
               onMore={(mid) => setMoreFor(mid)}
+              onLocked={handleLockedTap}
             />
           ))}
         </View>
@@ -319,6 +338,12 @@ export default function MoodPlaylistScreen() {
         meditationIndex={moreFor !== null ? meditationIndexById(moreFor) : null}
         onClose={() => setMoreFor(null)}
         onAddToPlaylist={(mid) => setAddingFor(mid)}
+      />
+
+      <UpgradePromptSheet
+        visible={upgradePromptFor !== null}
+        meditationTitle={upgradePromptTitle}
+        onClose={() => setUpgradePromptFor(null)}
       />
     </View>
   );

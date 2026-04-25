@@ -1,0 +1,247 @@
+import { Feather } from "@expo/vector-icons";
+import * as Haptics from "expo-haptics";
+import { useRouter } from "expo-router";
+import React from "react";
+import {
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { useColors } from "@/hooks/useColors";
+
+type Props = {
+  visible: boolean;
+  /**
+   * Optional title of the locked meditation that triggered this sheet.
+   * Used to personalise the message — falls back to a generic line when
+   * absent.
+   */
+  meditationTitle?: string | null;
+  onClose: () => void;
+};
+
+/**
+ * UpgradePromptSheet
+ * ──────────────────
+ * Persistent (no auto-dismiss) bottom-sheet shown when a free /
+ * signed-out user taps a locked premium meditation row anywhere in
+ * the app — Library, mood playlist, user playlist. The "Upgrade" CTA
+ * routes into the existing `/upgrade` flow; the secondary control
+ * just dismisses the sheet so users can keep browsing.
+ *
+ * Design language matches `AddToPlaylistSheet` / `MeditationActionsMenu`
+ * so the prompt feels native to the app rather than a one-off
+ * paywall pop-up.
+ */
+export function UpgradePromptSheet({
+  visible,
+  meditationTitle,
+  onClose,
+}: Props) {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+
+  const handleUpgrade = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    onClose();
+    router.push("/upgrade");
+  };
+
+  const handleClose = () => {
+    Haptics.selectionAsync();
+    onClose();
+  };
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+    >
+      {/* Backdrop tap dismisses — same affordance as the other sheets.
+          The sheet itself stops the press from propagating so taps on
+          buttons inside don't accidentally close it. */}
+      <Pressable style={styles.backdrop} onPress={onClose}>
+        <Pressable
+          onPress={() => {}}
+          style={[
+            styles.sheet,
+            {
+              backgroundColor: colors.midNavy,
+              borderColor: "rgba(212,175,55,0.40)",
+              paddingBottom: Platform.OS === "web" ? 24 : insets.bottom + 16,
+            },
+          ]}
+        >
+          <View style={styles.handleWrap}>
+            <View
+              style={[styles.handle, { backgroundColor: colors.creamMuted }]}
+            />
+          </View>
+
+          <View
+            style={[
+              styles.lockBadge,
+              {
+                backgroundColor: "rgba(212,175,55,0.18)",
+                borderColor: "rgba(212,175,55,0.55)",
+              },
+            ]}
+          >
+            <Feather name="lock" size={18} color={colors.gold} />
+          </View>
+
+          <Text
+            style={[
+              styles.eyebrow,
+              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            PREMIUM MEDITATION
+          </Text>
+
+          <Text
+            style={[
+              styles.title,
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            Want to hear these in your voice?
+          </Text>
+          <Text
+            style={[
+              styles.body,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            {meditationTitle
+              ? `“${meditationTitle}” is a Premium meditation. Upgrade to Premium to unlock the full library and hear every meditation in your own voice.`
+              : "Upgrade to Premium to unlock the full library and hear every meditation in your own voice."}
+          </Text>
+
+          <Pressable
+            onPress={handleUpgrade}
+            accessibilityRole="button"
+            accessibilityLabel="Upgrade to Premium"
+            style={({ pressed }) => [
+              styles.cta,
+              { backgroundColor: colors.gold, opacity: pressed ? 0.85 : 1 },
+            ]}
+          >
+            <Feather name="star" size={16} color={colors.deepNavy} />
+            <Text
+              style={[
+                styles.ctaText,
+                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Upgrade
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={handleClose}
+            accessibilityRole="button"
+            accessibilityLabel="Maybe later"
+            hitSlop={6}
+            style={({ pressed }) => [
+              styles.dismiss,
+              { opacity: pressed ? 0.6 : 1 },
+            ]}
+          >
+            <Text
+              style={[
+                styles.dismissText,
+                { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
+              ]}
+            >
+              Maybe later
+            </Text>
+          </Pressable>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    justifyContent: "flex-end",
+  },
+  sheet: {
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    paddingHorizontal: 22,
+    paddingTop: 8,
+    gap: 10,
+  },
+  handleWrap: {
+    alignItems: "center",
+    paddingVertical: 8,
+  },
+  handle: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    opacity: 0.4,
+  },
+  lockBadge: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 4,
+  },
+  eyebrow: {
+    fontSize: 11,
+    letterSpacing: 1.6,
+    textTransform: "uppercase",
+  },
+  title: {
+    fontSize: 22,
+    lineHeight: 28,
+    letterSpacing: -0.3,
+  },
+  body: {
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: 2,
+    marginBottom: 8,
+  },
+  cta: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 14,
+  },
+  ctaText: {
+    fontSize: 15,
+    letterSpacing: 0.2,
+  },
+  dismiss: {
+    alignSelf: "center",
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    marginTop: 2,
+  },
+  dismissText: {
+    fontSize: 13,
+    letterSpacing: 0.2,
+  },
+});

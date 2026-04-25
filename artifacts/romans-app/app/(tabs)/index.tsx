@@ -18,6 +18,7 @@ import { AddToPlaylistSheet } from "@/components/AddToPlaylistSheet";
 import { MeditationRow } from "@/components/MeditationRow";
 import { MINI_PLAYER_HEIGHT } from "@/components/MiniPlayer";
 import { PlaylistCardMenu } from "@/components/PlaylistCardMenu";
+import { UpgradePromptSheet } from "@/components/UpgradePromptSheet";
 import { MOOD_GRADIENTS } from "@/constants/moods";
 import {
   CATEGORY_LABEL,
@@ -31,7 +32,7 @@ import { useAuth } from "@/context/AuthContext";
 import { usePlaylists } from "@/context/PlaylistsContext";
 import { useColors } from "@/hooks/useColors";
 import { isPremiumUser, isUnlimitedEmail } from "@/services/access";
-import { isMeditationVisibleToUser } from "@/services/meditationAccess";
+import { isMeditationLockedForUser } from "@/services/meditationAccess";
 
 const CATEGORIES: MeditationCategory[] = ["Peace", "Anxiety", "Grief", "Confidence"];
 
@@ -58,33 +59,41 @@ export default function LibraryScreen() {
   const { playlists } = usePlaylists();
   const { user } = useAuth();
 
-  // Single source of truth for which meditations this user can see.
-  // Mirrors the server-side gate via `isMeditationVisibleToUser`: free
-  // (and signed-out) users see only the bundled `isFree` four; premium
-  // users see every active meditation. Every Library list — All
-  // Meditations rows, "Play Today", mood card play/loop ids, and the
-  // active-state checks that compare the live queue back to those lists
-  // — flows through this filtered array so premium items never leak
-  // into a non-premium experience and the active highlights stay
-  // consistent. Add-to-playlist surfaces are filtered transitively
-  // because their entry point (the "+" on a row) only renders for rows
-  // that are themselves in this list.
-  const visibleMeditations = React.useMemo(
-    () => MEDITATIONS.filter((m) => isMeditationVisibleToUser(m, user)),
+  // The Library now shows the full catalogue to every user — including
+  // free / signed-out — so a premium meditation appears as a locked row
+  // (see `MeditationRow`) rather than disappearing entirely. Visibility
+  // is universal; entitlement is enforced via the lock state on each
+  // row and the playable subset below.
+  //
+  // `playableMeditations` is the subset that this user can actually
+  // queue — it drives Play All / Play Today, mood card Play & Loop
+  // payloads, and the active-state checks that compare the live queue
+  // back to those lists. Building active-state lists against
+  // `playableMeditations` (rather than the full `MEDITATIONS`) is
+  // important so the play/loop highlights flip correctly: the
+  // MeditationContext's queue helpers also drop locked indices, so the
+  // queues we compare against here must match.
+  //
+  // Server-side, `/api/meditations/generate` still refuses to render
+  // premium audio for free users — see
+  // artifacts/api-server/src/lib/access.ts. The client lock cannot be
+  // bypassed by hitting the API directly.
+  const playableMeditations = React.useMemo(
+    () => MEDITATIONS.filter((m) => !isMeditationLockedForUser(m, user)),
     [user],
   );
 
-  const visibleCategoryIndices = React.useCallback(
+  const playableCategoryIndices = React.useCallback(
     (category: MeditationCategory) =>
-      visibleMeditations
+      playableMeditations
         .filter((m) => m.category === category)
         .map((m) => MEDITATIONS.indexOf(m)),
-    [visibleMeditations],
+    [playableMeditations],
   );
 
-  const visibleAllIndices = React.useMemo(
-    () => visibleMeditations.map((m) => MEDITATIONS.indexOf(m)),
-    [visibleMeditations],
+  const playableAllIndices = React.useMemo(
+    () => playableMeditations.map((m) => MEDITATIONS.indexOf(m)),
+    [playableMeditations],
   );
 
   // "Engaged" users are signed in AND show at least one signal that they
@@ -117,6 +126,21 @@ export default function LibraryScreen() {
   const [editPlaylistId, setEditPlaylistId] = React.useState<string | null>(
     null,
   );
+  // Upgrade prompt sheet — shown when a free / signed-out user taps
+  // a locked premium meditation row. Stores the meditation id so the
+  // sheet can personalise its message; cleared on dismiss.
+  const [upgradePromptFor, setUpgradePromptFor] = React.useState<
+    string | null
+  >(null);
+
+  const handleLockedTap = React.useCallback((meditationId: string) => {
+    setUpgradePromptFor(meditationId);
+  }, []);
+
+  const upgradePromptTitle = React.useMemo(() => {
+    if (!upgradePromptFor) return null;
+    return MEDITATIONS.find((m) => m.id === upgradePromptFor)?.title ?? null;
+  }, [upgradePromptFor]);
 
   // Scroll target for the "Browse Library" affordance — jumps to the
   // All Meditations section.
@@ -132,7 +156,7 @@ export default function LibraryScreen() {
 
   const isPlayAllActive =
     isPlaying &&
-    queuesMatch(currentQueue, visibleAllIndices) &&
+    queuesMatch(currentQueue, playableAllIndices) &&
     loopMode !== "queue";
 
   const handlePlayAll = () => {
@@ -141,10 +165,11 @@ export default function LibraryScreen() {
       stopPlayback();
       return;
     }
-    // `playAll` already drops meditations the current user isn't
-    // entitled to play (see `filterVisibleIndices` in MeditationContext)
-    // and preserves the chosen-meditation-first ordering for users with
-    // a custom voice, so this stays a single call.
+    // `playAll` already drops meditations the current user can't play
+    // (locked premium tracks for non-premium users — see
+    // `filterPlayableIndices` in MeditationContext) and preserves the
+    // chosen-meditation-first ordering for users with a custom voice,
+    // so this stays a single call.
     playAll();
   };
 
@@ -173,12 +198,12 @@ export default function LibraryScreen() {
 
   const isMoodPlayActive = (category: MeditationCategory) =>
     isPlaying &&
-    queuesMatch(currentQueue, visibleCategoryIndices(category)) &&
+    queuesMatch(currentQueue, playableCategoryIndices(category)) &&
     loopMode !== "queue";
 
   const isMoodLoopActive = (category: MeditationCategory) =>
     isPlaying &&
-    queuesMatch(currentQueue, visibleCategoryIndices(category)) &&
+    queuesMatch(currentQueue, playableCategoryIndices(category)) &&
     loopMode === "queue";
 
   const handlePlayMood = (category: MeditationCategory) => {
@@ -187,7 +212,7 @@ export default function LibraryScreen() {
       stopPlayback();
       return;
     }
-    const ids = visibleMeditations
+    const ids = playableMeditations
       .filter((m) => m.category === category)
       .map((m) => m.id);
     playMeditationsByIds(ids);
@@ -199,15 +224,32 @@ export default function LibraryScreen() {
       stopPlayback();
       return;
     }
-    const ids = visibleMeditations
+    const ids = playableMeditations
       .filter((m) => m.category === category)
       .map((m) => m.id);
     loopMeditationsByIds(ids);
   };
 
+  // Custom playlists may contain ids the current user can't play (e.g.
+  // a free user who saved a playlist when they were premium). The
+  // queue helpers in MeditationContext silently drop those locked ids,
+  // so the active-state comparison must do the same — otherwise the
+  // play/loop highlight on a Library playlist card would never light
+  // up for free users with mixed-tier playlists. We resolve ids to
+  // indices, then strip locked ones, mirroring `playMeditationsByIds`.
+  const playablePlaylistIndices = React.useCallback(
+    (ids: string[]): number[] =>
+      meditationIndicesByIds(ids).filter((i) => {
+        const m = MEDITATIONS[i];
+        return m ? !isMeditationLockedForUser(m, user) : false;
+      }),
+    [user],
+  );
+
   const isPlaylistPlayActive = (ids: string[]) => {
     if (ids.length === 0) return false;
-    const indices = meditationIndicesByIds(ids);
+    const indices = playablePlaylistIndices(ids);
+    if (indices.length === 0) return false;
     return (
       isPlaying &&
       queuesMatch(currentQueue, indices) &&
@@ -217,7 +259,8 @@ export default function LibraryScreen() {
 
   const isPlaylistLoopActive = (ids: string[]) => {
     if (ids.length === 0) return false;
-    const indices = meditationIndicesByIds(ids);
+    const indices = playablePlaylistIndices(ids);
+    if (indices.length === 0) return false;
     return (
       isPlaying &&
       queuesMatch(currentQueue, indices) &&
@@ -292,12 +335,13 @@ export default function LibraryScreen() {
       </View>
 
       <View style={styles.list}>
-        {visibleMeditations.map((meditation) => (
+        {MEDITATIONS.map((meditation) => (
           <MeditationRow
             key={meditation.id}
             meditation={meditation}
             showMoodBadge
             onAddToPlaylist={handleAddToPlaylist}
+            onLocked={handleLockedTap}
           />
         ))}
       </View>
@@ -976,7 +1020,7 @@ export default function LibraryScreen() {
                   { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
                 ]}
               >
-                Unlimited voice generations and Premium meditations
+                Unlock all 25 meditations in your voice
               </Text>
             </View>
             <Feather name="chevron-right" size={18} color={colors.gold} />
@@ -1029,6 +1073,17 @@ export default function LibraryScreen() {
         visible={editPlaylistId !== null}
         playlistId={editPlaylistId}
         onClose={() => setEditPlaylistId(null)}
+      />
+
+      {/* Upgrade prompt — opens when a free / signed-out user taps a
+          locked premium meditation row anywhere on the Library. The
+          sheet is persistent: dismiss is explicit (Maybe later or
+          backdrop tap), there is no auto-close, and the primary CTA
+          routes into /upgrade. */}
+      <UpgradePromptSheet
+        visible={upgradePromptFor !== null}
+        meditationTitle={upgradePromptTitle}
+        onClose={() => setUpgradePromptFor(null)}
       />
     </View>
   );

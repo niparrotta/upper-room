@@ -34,7 +34,7 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { isUnlimitedEmail } from "@/services/access";
-import { isMeditationVisibleToUser } from "@/services/meditationAccess";
+import { isMeditationLockedForUser } from "@/services/meditationAccess";
 import {
   audioCacheKey,
   generateAndSaveCustomAudio,
@@ -1186,73 +1186,81 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     return [chosenIdx, ...indices.filter((i) => i !== chosenIdx)];
   }, []);
 
-  // Drop meditations the current user isn't entitled to see/play. This
-  // mirrors `isMeditationVisibleToUser` (and the server's same gate) so
-  // a free / signed-out user can never queue a premium meditation
-  // through Play Today / Loop All / mood-category playback. For premium
-  // users this is a no-op since every active meditation is visible.
-  const filterVisibleIndices = useCallback(
+  // Drop meditations the current user can't actually play (locked
+  // premium meditations for non-premium users). Free users now SEE the
+  // full catalogue (locked rows are visible in lists), but the queue
+  // engine must never enqueue a locked meditation — Play Today, Loop
+  // All, mood Play/Loop, and user-playlist play all funnel through this
+  // helper. The server's generate endpoint enforces the same rule, so
+  // this is a defense-in-depth check that also keeps the playback
+  // engine from spinning on a track it can never resolve audio for.
+  // For premium users this is a no-op since nothing is locked.
+  const filterPlayableIndices = useCallback(
     (indices: number[]): number[] =>
       indices.filter((i) => {
         const m = MEDITATIONS[i];
-        return m ? isMeditationVisibleToUser(m, user) : false;
+        return m ? !isMeditationLockedForUser(m, user) : false;
       }),
     [user],
   );
 
   const playAll = useCallback(() => {
-    const indices = filterVisibleIndices(MEDITATIONS.map((_, i) => i));
+    const indices = filterPlayableIndices(MEDITATIONS.map((_, i) => i));
     startQueue(orderForFullQueue(indices), false);
-  }, [startQueue, orderForFullQueue, filterVisibleIndices]);
+  }, [startQueue, orderForFullQueue, filterPlayableIndices]);
 
   const loopAll = useCallback(() => {
-    const indices = filterVisibleIndices(MEDITATIONS.map((_, i) => i));
+    const indices = filterPlayableIndices(MEDITATIONS.map((_, i) => i));
     startQueue(orderForFullQueue(indices), true);
-  }, [startQueue, orderForFullQueue, filterVisibleIndices]);
+  }, [startQueue, orderForFullQueue, filterPlayableIndices]);
 
   const playCategory = useCallback(
     (category: MeditationCategory) => {
-      const indices = filterVisibleIndices(
+      const indices = filterPlayableIndices(
         MEDITATIONS.map((m, i) => (m.category === category ? i : -1)).filter(
           (i) => i !== -1,
         ),
       );
       startQueue(orderForFullQueue(indices), false);
     },
-    [startQueue, orderForFullQueue, filterVisibleIndices],
+    [startQueue, orderForFullQueue, filterPlayableIndices],
   );
 
   const loopCategory = useCallback(
     (category: MeditationCategory) => {
-      const indices = filterVisibleIndices(
+      const indices = filterPlayableIndices(
         MEDITATIONS.map((m, i) => (m.category === category ? i : -1)).filter(
           (i) => i !== -1,
         ),
       );
       startQueue(orderForFullQueue(indices), true);
     },
-    [startQueue, orderForFullQueue, filterVisibleIndices],
+    [startQueue, orderForFullQueue, filterPlayableIndices],
   );
 
   // Generic playback for an arbitrary list of meditation ids (used by
   // user-created playlists). We DO NOT apply `orderForFullQueue` here —
   // user-built playlists must play in the exact order the user arranged.
+  // We DO drop locked meditations so a free user who saved a playlist
+  // containing premium ids (e.g. created earlier as premium then
+  // downgraded) silently skips those tracks instead of stalling the
+  // engine on audio it can never fetch.
   const playMeditationsByIds = useCallback(
     (ids: string[]) => {
-      const indices = meditationIndicesByIds(ids);
+      const indices = filterPlayableIndices(meditationIndicesByIds(ids));
       if (indices.length === 0) return;
       startQueue(indices, false);
     },
-    [startQueue],
+    [startQueue, filterPlayableIndices],
   );
 
   const loopMeditationsByIds = useCallback(
     (ids: string[]) => {
-      const indices = meditationIndicesByIds(ids);
+      const indices = filterPlayableIndices(meditationIndicesByIds(ids));
       if (indices.length === 0) return;
       startQueue(indices, true);
     },
-    [startQueue],
+    [startQueue, filterPlayableIndices],
   );
 
   // ─── Derived values ───────────────────────────────────────────────────────

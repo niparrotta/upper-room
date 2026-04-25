@@ -25,6 +25,8 @@ import { AddToPlaylistSheet } from "@/components/AddToPlaylistSheet";
 import { MeditationActionsMenu } from "@/components/MeditationActionsMenu";
 import { MeditationRow } from "@/components/MeditationRow";
 import { MINI_PLAYER_HEIGHT, MiniPlayer } from "@/components/MiniPlayer";
+import { UpgradePromptSheet } from "@/components/UpgradePromptSheet";
+import { useAuth } from "@/context/AuthContext";
 import {
   MEDITATIONS,
   Meditation,
@@ -34,6 +36,7 @@ import {
 } from "@/context/MeditationContext";
 import { usePlaylists } from "@/context/PlaylistsContext";
 import { useColors } from "@/hooks/useColors";
+import { isMeditationLockedForUser } from "@/services/meditationAccess";
 
 function queuesMatch(a: number[], b: number[]) {
   return a.length === b.length && a.every((v, i) => v === b[i]);
@@ -60,6 +63,7 @@ export default function UserPlaylistScreen() {
     playMeditationsByIds,
     loopMeditationsByIds,
   } = useMeditation();
+  const { user } = useAuth();
 
   const playlist = useMemo(
     () => playlists.find((p) => p.id === id) ?? null,
@@ -70,6 +74,18 @@ export default function UserPlaylistScreen() {
   const [name, setName] = useState(playlist?.name ?? "");
   const [addingFor, setAddingFor] = useState<string | null>(null);
   const [moreFor, setMoreFor] = useState<string | null>(null);
+  const [upgradePromptFor, setUpgradePromptFor] = useState<string | null>(
+    null,
+  );
+
+  const upgradePromptTitle = useMemo(() => {
+    if (!upgradePromptFor) return null;
+    return MEDITATIONS.find((m) => m.id === upgradePromptFor)?.title ?? null;
+  }, [upgradePromptFor]);
+
+  const handleLockedTap = useCallback((meditationId: string) => {
+    setUpgradePromptFor(meditationId);
+  }, []);
 
   React.useEffect(() => {
     if (playlist) setName(playlist.name);
@@ -216,12 +232,20 @@ export default function UserPlaylistScreen() {
                     }
               }
               onRemove={(mid) => void handleRemove(mid)}
+              onLocked={handleLockedTap}
             />
           </View>
         </ShadowDecorator>
       </ScaleDecorator>
     ),
-    [handleMoveDown, handleMoveUp, handleRemove, isSingleItem, items.length],
+    [
+      handleLockedTap,
+      handleMoveDown,
+      handleMoveUp,
+      handleRemove,
+      isSingleItem,
+      items.length,
+    ],
   );
 
   if (!playlist) {
@@ -273,14 +297,21 @@ export default function UserPlaylistScreen() {
     );
   }
 
-  const playlistIndices = meditationIndicesByIds(playlist.meditationIds);
   // Loop button still reflects whether THIS playlist is currently looping,
   // so the active-state highlight reads correctly. Play button intentionally
   // never flips its label — it always reads "Play Playlist", matching the
-  // emotional playlist screens.
+  // emotional playlist screens. Comparison uses the playable subset
+  // because `loopMeditationsByIds` drops locked items, so the live queue
+  // for a free user with mixed-tier playlists won't include premium ids.
+  const playablePlaylistIndices = meditationIndicesByIds(
+    playlist.meditationIds,
+  ).filter((i) => {
+    const m = MEDITATIONS[i];
+    return m ? !isMeditationLockedForUser(m, user) : false;
+  });
   const loopActive =
-    playlistIndices.length > 0 &&
-    queuesMatch(currentQueue, playlistIndices) &&
+    playablePlaylistIndices.length > 0 &&
+    queuesMatch(currentQueue, playablePlaylistIndices) &&
     loopMode === "queue";
 
   const header = (
@@ -614,6 +645,12 @@ export default function UserPlaylistScreen() {
         meditationIndex={moreFor !== null ? meditationIndexById(moreFor) : null}
         onClose={() => setMoreFor(null)}
         onAddToPlaylist={(mid) => setAddingFor(mid)}
+      />
+
+      <UpgradePromptSheet
+        visible={upgradePromptFor !== null}
+        meditationTitle={upgradePromptTitle}
+        onClose={() => setUpgradePromptFor(null)}
       />
     </View>
   );

@@ -13,12 +13,14 @@ import {
 } from "react-native";
 
 import { MOOD_TILE_GRADIENTS } from "@/constants/moods";
+import { useAuth } from "@/context/AuthContext";
 import {
   Meditation,
   MeditationCategory,
   useMeditation,
 } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
+import { isMeditationLockedForUser } from "@/services/meditationAccess";
 
 type ReorderProps = {
   isFirst: boolean;
@@ -63,6 +65,14 @@ type Props = {
    * of the row. Used inside user-built playlists.
    */
   onRemove?: (meditationId: string) => void;
+  /**
+   * Called when a locked premium meditation row is tapped by a non-
+   * premium user. The parent should open the upgrade-prompt sheet.
+   * When omitted, locked rows still render in the dimmed/locked style
+   * and tap is a no-op — but every screen that renders meditation rows
+   * is expected to wire this up so free users always get the prompt.
+   */
+  onLocked?: (meditationId: string) => void;
 };
 
 // Subtle Feather symbol layered on top of each mood gradient tile.
@@ -147,8 +157,10 @@ export function MeditationRow({
   onMore,
   reorder,
   onRemove,
+  onLocked,
 }: Props) {
   const colors = useColors();
+  const { user } = useAuth();
   const {
     currentMeditationIndex,
     isPlaying,
@@ -159,12 +171,26 @@ export function MeditationRow({
     meditations,
   } = useMeditation();
 
+  // Locked rows (premium meditations for non-premium users) are
+  // visible-but-non-playable — tap opens the upgrade prompt instead of
+  // starting playback. Active-state visuals are suppressed so the row
+  // never reads as "now playing" when it can't actually be queued.
+  const isLocked = isMeditationLockedForUser(meditation, user);
+
   const myIndex = meditations.findIndex((m) => m.id === meditation.id);
   const isActive =
-    myIndex >= 0 && currentMeditationIndex === myIndex && isPlaying;
+    !isLocked &&
+    myIndex >= 0 &&
+    currentMeditationIndex === myIndex &&
+    isPlaying;
   const showingPaused = isActive && isPaused;
 
   const handlePlay = () => {
+    if (isLocked) {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      onLocked?.(meditation.id);
+      return;
+    }
     if (myIndex < 0) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     if (isActive && !isPaused) {
@@ -215,10 +241,15 @@ export function MeditationRow({
   const isBeingDragged = reorder?.isDragging === true;
 
   const playIconName = isActive && !showingPaused ? "pause" : "play";
-  const accessibilityHint =
-    isActive && !showingPaused
-      ? `Pause ${meditation.title}`
-      : `Play ${meditation.title}`;
+  const accessibilityHint = isLocked
+    ? `${meditation.title}. Premium meditation, tap to upgrade.`
+    : isActive && !showingPaused
+    ? `Pause ${meditation.title}`
+    : `Play ${meditation.title}`;
+
+  // Locked rows are dimmed visually so the contrast with playable rows
+  // is unmistakable, and the artwork / text fade together as a unit.
+  const lockedDimOpacity = 0.5;
 
   // Screen-reader-friendly reorder. Drag gestures are unusable for assistive
   // tech, so when reorder is enabled we expose "Move up" / "Move down" as
@@ -239,7 +270,11 @@ export function MeditationRow({
     <Pressable
       onPress={handlePlay}
       accessibilityLabel={accessibilityHint}
-      accessibilityHint="Tap to play or pause this meditation"
+      accessibilityHint={
+        isLocked
+          ? "Tap to see upgrade options"
+          : "Tap to play or pause this meditation"
+      }
       accessibilityActions={accessibilityActions}
       onAccessibilityAction={
         reorder
@@ -267,8 +302,14 @@ export function MeditationRow({
       ]}
     >
       {/* Left: mood-gradient artwork tile — visual anchor that carries
-          mood identity in place of the old inline badge. */}
-      <View style={styles.artworkWrap}>
+          mood identity in place of the old inline badge. Dimmed on
+          locked rows so the whole left edge reads as "gated". */}
+      <View
+        style={[
+          styles.artworkWrap,
+          isLocked && { opacity: lockedDimOpacity },
+        ]}
+      >
         <LinearGradient
           colors={MOOD_TILE_GRADIENTS[meditation.category]}
           start={{ x: 0, y: 0 }}
@@ -285,7 +326,13 @@ export function MeditationRow({
 
       {/* Middle: title + scripture only. pointerEvents:"none" lets taps
           fall through to the row press. */}
-      <View style={[styles.info, styles.infoNoPointer]}>
+      <View
+        style={[
+          styles.info,
+          styles.infoNoPointer,
+          isLocked && { opacity: lockedDimOpacity },
+        ]}
+      >
         <View style={styles.titleRow}>
           <Text
             numberOfLines={1}
@@ -317,9 +364,11 @@ export function MeditationRow({
       </View>
 
       {/* Right: secondary controls (visually quiet) followed by the
-          dominant play / pause affordance on the outer edge. */}
+          dominant play / pause affordance on the outer edge. The
+          Add-to-Playlist button is hidden on locked rows since the
+          meditation can't enter any queue or playlist anyway. */}
       <View style={styles.actions}>
-        {onAddToPlaylist && (
+        {onAddToPlaylist && !isLocked && (
           <Pressable
             onPress={handleAdd}
             hitSlop={8}
@@ -421,7 +470,7 @@ export function MeditationRow({
             />
           </Pressable>
         )}
-        {onMore && (
+        {onMore && !isLocked && (
           <Pressable
             onPress={handleMore}
             hitSlop={8}
@@ -441,25 +490,38 @@ export function MeditationRow({
         )}
 
         {/* Primary action — visual only. The row press handles play /
-            pause, so this stays a View to avoid nested-press conflicts. */}
+            pause (or upgrade-prompt for locked rows), so this stays a
+            View to avoid nested-press conflicts. Locked rows swap the
+            play glyph for a lock and use a muted neutral chrome so the
+            row reads as gated, not "ready to play". */}
         <View
           style={[
             styles.playPrimary,
             {
-              backgroundColor: isActive
+              backgroundColor: isLocked
+                ? "rgba(255,255,255,0.05)"
+                : isActive
                 ? colors.gold
                 : "rgba(212,175,55,0.14)",
-              borderColor: isActive
+              borderColor: isLocked
+                ? "rgba(245,230,211,0.20)"
+                : isActive
                 ? "rgba(212,175,55,0.85)"
                 : "rgba(212,175,55,0.45)",
             },
-            isActive && styles.playPrimaryGlow,
+            isActive && !isLocked && styles.playPrimaryGlow,
           ]}
         >
           <Feather
-            name={playIconName}
-            size={18}
-            color={isActive ? colors.deepNavy : colors.gold}
+            name={isLocked ? "lock" : playIconName}
+            size={isLocked ? 16 : 18}
+            color={
+              isLocked
+                ? colors.creamMuted
+                : isActive
+                ? colors.deepNavy
+                : colors.gold
+            }
           />
         </View>
       </View>
