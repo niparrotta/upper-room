@@ -33,7 +33,7 @@ import {
 
 import { useAuth } from "@/context/AuthContext";
 import { useOnboarding } from "@/context/OnboardingContext";
-import { isUnlimitedEmail } from "@/services/access";
+import { isPremiumUser, isUnlimitedEmail } from "@/services/access";
 import { isMeditationLockedForUser } from "@/services/meditationAccess";
 import {
   audioCacheKey,
@@ -135,7 +135,54 @@ interface MeditationContextType {
   voiceForMeditation: (meditationId: string) => "default" | "custom";
 
   playbackError: string;
+
+  /**
+   * Background bulk-generation status for "Generate all meditations in
+   * my voice" (Profile screen action). Survives navigation so the user
+   * can leave Profile and come back to live progress.
+   */
+  bulkGenStatus: BulkGenStatus;
+  /**
+   * Start bulk-generating custom-voice audio for every meditation the
+   * user is allowed to generate. Skips items already cached for the
+   * current customVoiceId. No-op if a run is already in progress, the
+   * user has no custom voice, or the user is not entitled
+   * (premium / unlimited owner).
+   */
+  startBulkGenerate: () => void;
+  /** Cancel an in-progress bulk run after the current item completes. */
+  cancelBulkGenerate: () => void;
+  /** Re-run bulk generation for just the meditations that failed. */
+  retryFailedBulkGenerate: () => void;
 }
+
+/**
+ * Public progress shape for the bulk generate-in-my-voice action.
+ *   • idle       — no run has started, or the last completion summary
+ *                  was dismissed.
+ *   • running    — a run is in progress; `currentIndex` is 1-based and
+ *                  reflects the meditation being generated right now.
+ *   • completed  — a run finished (cancelled, all-success, or partial).
+ *                  `failedIds` is the list of meditation ids that the
+ *                  Profile UI surfaces behind a "Retry failed" affordance.
+ */
+export type BulkGenStatus =
+  | { state: "idle" }
+  | {
+      state: "running";
+      currentIndex: number;
+      total: number;
+      succeeded: number;
+      failed: number;
+    }
+  | {
+      state: "completed";
+      total: number;
+      succeeded: number;
+      failed: number;
+      failedIds: string[];
+      cancelled: boolean;
+    };
 
 // ─── Meditation data (single source of truth) ──────────────────────────────
 
@@ -746,6 +793,186 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
 
   // ─── Custom voice generation (called from the upgrade flow only) ─────────
 
+  // ─── Bulk "generate all in my voice" ─────────────────────────────────────
+  // Iterates the catalogue one-at-a-time, skipping items that already
+  // have a cached file for the current customVoiceId. Survives Profile
+  // navigation away/back because the state lives on the provider, not
+  // on the screen. A single ref-based cancellation flag interrupts the
+  // loop after the in-flight item resolves so we never abandon an
+  // ElevenLabs request mid-flight.
+
+  const [bulkGenStatus, setBulkGenStatus] = useState<BulkGenStatus>({
+    state: "idle",
+  });
+  const bulkRunningRef = useRef(false);
+  const bulkCancelRef = useRef(false);
+
+  const runBulkGenerate = useCallback(
+    async (idsToGenerate: string[]) => {
+      // Synchronous mutex — set the flag *before* awaiting anything so a
+      // double-tap during the cache scan cannot launch a second run.
+      // Cleared in `finally` no matter what so we never wedge in "running".
+      if (bulkRunningRef.current) return;
+      bulkRunningRef.current = true;
+      bulkCancelRef.current = false;
+
+      // Snapshot identity at run start so the loop can detect mid-run
+      // changes (sign-out, voice re-record, account switch) and abort
+      // cleanly instead of writing audio under the wrong cache key or
+      // hammering the API with a stale token.
+      const startToken = token;
+      const startVoiceId = customVoiceIdRef.current;
+      const startUserId = user?.id ?? null;
+
+      try {
+        if (!startToken || !startVoiceId) {
+          showPlaybackError("Sign in and record your voice first.");
+          setBulkGenStatus({ state: "idle" });
+          return;
+        }
+
+        // Resolve to actual meditations and skip already-cached items.
+        // We do this before announcing "running" so the progress total
+        // reflects the real amount of network work.
+        const queue: Meditation[] = [];
+        for (const id of idsToGenerate) {
+          const meditation = MEDITATIONS.find((m) => m.id === id);
+          if (!meditation) continue;
+          const cached = await getCustomVoiceUri(
+            meditation.id,
+            startVoiceId,
+            meditation.textVersion,
+          ).catch(() => null);
+          if (!cached) queue.push(meditation);
+        }
+
+        if (queue.length === 0) {
+          // Nothing to do — surface a "completed all-success" so the
+          // Profile UI shows a brief "Already up to date" confirmation.
+          setBulkGenStatus({
+            state: "completed",
+            total: 0,
+            succeeded: 0,
+            failed: 0,
+            failedIds: [],
+            cancelled: false,
+          });
+          return;
+        }
+
+        let succeeded = 0;
+        let failed = 0;
+        const failedIds: string[] = [];
+
+        setBulkGenStatus({
+          state: "running",
+          currentIndex: 1,
+          total: queue.length,
+          succeeded: 0,
+          failed: 0,
+        });
+
+        for (let i = 0; i < queue.length; i++) {
+          if (bulkCancelRef.current) break;
+
+          // Identity invariant: if the user signed out, switched
+          // accounts, or re-recorded their voice mid-run, abort the
+          // whole run. Treating this as a cancellation gives the UI
+          // a single consistent "stopped early" surface, and the
+          // remaining items become "failed" so the user can retry.
+          if (
+            !token ||
+            token !== startToken ||
+            (user?.id ?? null) !== startUserId ||
+            customVoiceIdRef.current !== startVoiceId
+          ) {
+            bulkCancelRef.current = true;
+            break;
+          }
+
+          const meditation = queue[i];
+
+          setBulkGenStatus({
+            state: "running",
+            currentIndex: i + 1,
+            total: queue.length,
+            succeeded,
+            failed,
+          });
+
+          try {
+            await generateAndSaveCustomAudio(
+              meditation.id,
+              startVoiceId,
+              meditation.textVersion,
+              startToken,
+            );
+            succeeded += 1;
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            console.warn(`[BulkGen] failed for ${meditation.id}:`, msg);
+            // 401 / 403 = our token or entitlement is no longer
+            // valid; no point hammering ElevenLabs for the rest.
+            if (/\b(401|403)\b/.test(msg)) {
+              failed += 1;
+              failedIds.push(meditation.id);
+              bulkCancelRef.current = true;
+              break;
+            }
+            failed += 1;
+            failedIds.push(meditation.id);
+          }
+        }
+
+        const cancelled = bulkCancelRef.current;
+        setBulkGenStatus({
+          state: "completed",
+          total: queue.length,
+          succeeded,
+          failed,
+          failedIds,
+          cancelled,
+        });
+      } finally {
+        bulkRunningRef.current = false;
+        bulkCancelRef.current = false;
+      }
+    },
+    [token, user, showPlaybackError],
+  );
+
+  const startBulkGenerate = useCallback(() => {
+    // Entitlement guard mirrors the server: only premium / unlimited
+    // users may generate beyond their one free meditation. Free users
+    // who managed to call this anyway just no-op with a clear toast.
+    if (!user || !user.customVoiceId) {
+      showPlaybackError("Record your voice first.");
+      return;
+    }
+    if (!isPremiumUser(user)) {
+      showPlaybackError("Premium required to generate every meditation.");
+      return;
+    }
+    if (bulkRunningRef.current) return;
+    void runBulkGenerate(MEDITATIONS.map((m) => m.id));
+  }, [user, runBulkGenerate, showPlaybackError]);
+
+  const cancelBulkGenerate = useCallback(() => {
+    if (!bulkRunningRef.current) {
+      // If we're sitting on a "completed" summary, dismissing it
+      // returns to idle so the button can be pressed again later.
+      setBulkGenStatus({ state: "idle" });
+      return;
+    }
+    bulkCancelRef.current = true;
+  }, []);
+
+  const retryFailedBulkGenerate = useCallback(() => {
+    if (bulkGenStatus.state !== "completed") return;
+    if (bulkGenStatus.failedIds.length === 0) return;
+    void runBulkGenerate(bulkGenStatus.failedIds);
+  }, [bulkGenStatus, runBulkGenerate]);
+
   const generateCustomAudioForChosen = useCallback(
     async (
       meditationId: string,
@@ -1321,6 +1548,10 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         generateCustomAudioForChosen,
         voiceForMeditation,
         playbackError,
+        bulkGenStatus,
+        startBulkGenerate,
+        cancelBulkGenerate,
+        retryFailedBulkGenerate,
       }}
     >
       <View style={styles.flex}>

@@ -551,17 +551,6 @@ export default function LibraryScreen() {
                 end={{ x: 1, y: 1 }}
               />
               <Text
-                style={[
-                  styles.moodCardEyebrow,
-                  {
-                    color: "rgba(255,255,255,0.78)",
-                    fontFamily: "Inter_600SemiBold",
-                  },
-                ]}
-              >
-                PLAYLIST
-              </Text>
-              <Text
                 numberOfLines={2}
                 style={[
                   styles.moodCardLabel,

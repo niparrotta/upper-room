@@ -28,12 +28,254 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { MINI_PLAYER_HEIGHT } from "@/components/MiniPlayer";
 import { useAuth } from "@/context/AuthContext";
-import { MEDITATIONS, useMeditation } from "@/context/MeditationContext";
+import {
+  MEDITATIONS,
+  useMeditation,
+  type BulkGenStatus,
+} from "@/context/MeditationContext";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { useColors } from "@/hooks/useColors";
 import { isPremiumUser } from "@/services/access";
 import { apiDeleteVoice, hasUsedFreeGeneration } from "@/services/api";
 import type { DefaultVoice } from "@/services/bundledAudio";
+
+// ─── Bulk-generate sub-component ──────────────────────────────────────────
+// Lives in this file (kept colocated with the only screen that renders it)
+// because it only consumes state already passed in via props — no extra
+// context plumbing — and stays small enough to read inline. State for the
+// run itself lives on MeditationContext so leaving Profile and coming back
+// keeps the live progress visible.
+
+interface BulkGenerateBlockProps {
+  colors: ReturnType<typeof useColors>;
+  status: BulkGenStatus;
+  onStart: () => void;
+  onCancel: () => void;
+  onRetry: () => void;
+  onDismiss: () => void;
+}
+
+function BulkGenerateBlock({
+  colors,
+  status,
+  onStart,
+  onCancel,
+  onRetry,
+  onDismiss,
+}: BulkGenerateBlockProps) {
+  if (status.state === "running") {
+    const pct =
+      status.total > 0
+        ? Math.min(100, Math.round((status.currentIndex / status.total) * 100))
+        : 0;
+    return (
+      <View
+        style={[
+          styles.bulkGenBlock,
+          {
+            backgroundColor: "rgba(212,175,55,0.06)",
+            borderColor: "rgba(212,175,55,0.40)",
+          },
+        ]}
+      >
+        <View style={styles.bulkGenHeader}>
+          <ActivityIndicator size="small" color={colors.gold} />
+          <Text
+            style={[
+              styles.bulkGenTitle,
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            Generating {status.currentIndex} of {status.total} in your voice…
+          </Text>
+        </View>
+        <View
+          style={[
+            styles.bulkGenProgressTrack,
+            { backgroundColor: "rgba(255,255,255,0.08)" },
+          ]}
+        >
+          <View
+            style={[
+              styles.bulkGenProgressFill,
+              { width: `${pct}%`, backgroundColor: colors.gold },
+            ]}
+          />
+        </View>
+        <Text
+          style={[
+            styles.bulkGenSubtle,
+            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+          ]}
+        >
+          You can leave this screen — generation keeps running.
+        </Text>
+        <Pressable
+          onPress={onCancel}
+          accessibilityRole="button"
+          accessibilityLabel="Cancel bulk generation"
+          style={({ pressed }) => [
+            styles.btnSecondary,
+            {
+              backgroundColor: "rgba(255,255,255,0.04)",
+              borderColor: "rgba(255,255,255,0.18)",
+              opacity: pressed ? 0.85 : 1,
+            },
+          ]}
+        >
+          <Feather name="x" size={14} color={colors.cream} />
+          <Text
+            style={[
+              styles.btnSecondaryText,
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            Cancel
+          </Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  if (status.state === "completed") {
+    // Three completion shapes, all rendered in the same block:
+    //   • All-success (or nothing-to-do) → success row + Dismiss
+    //   • Partial failure                → success+failure counts + Retry
+    //   • Cancelled                      → cancelled note + Dismiss
+    const allSuccess = status.failed === 0 && !status.cancelled;
+    const upToDate = status.total === 0;
+    return (
+      <View
+        style={[
+          styles.bulkGenBlock,
+          {
+            backgroundColor: allSuccess
+              ? "rgba(80, 200, 120, 0.07)"
+              : status.cancelled
+                ? "rgba(255,255,255,0.04)"
+                : "rgba(220, 80, 60, 0.07)",
+            borderColor: allSuccess
+              ? "rgba(80, 200, 120, 0.40)"
+              : status.cancelled
+                ? "rgba(255,255,255,0.20)"
+                : "rgba(220, 80, 60, 0.40)",
+          },
+        ]}
+      >
+        <View style={styles.bulkGenHeader}>
+          <Feather
+            name={
+              allSuccess
+                ? "check-circle"
+                : status.cancelled
+                  ? "pause-circle"
+                  : "alert-circle"
+            }
+            size={18}
+            color={
+              allSuccess
+                ? "rgb(80, 200, 120)"
+                : status.cancelled
+                  ? colors.creamMuted
+                  : colors.destructive
+            }
+          />
+          <Text
+            style={[
+              styles.bulkGenTitle,
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            {upToDate
+              ? "All meditations already in your voice"
+              : status.cancelled
+                ? `Cancelled — ${status.succeeded} generated, ${status.failed} failed`
+                : allSuccess
+                  ? `${status.succeeded} meditation${status.succeeded === 1 ? "" : "s"} generated in your voice`
+                  : `${status.succeeded} succeeded, ${status.failed} failed`}
+          </Text>
+        </View>
+        <View style={styles.bulkGenActions}>
+          {status.failed > 0 ? (
+            <Pressable
+              onPress={onRetry}
+              accessibilityRole="button"
+              accessibilityLabel={`Retry ${status.failed} failed meditation${status.failed === 1 ? "" : "s"}`}
+              style={({ pressed }) => [
+                styles.btnSecondary,
+                {
+                  flex: 1,
+                  backgroundColor: "rgba(212,175,55,0.10)",
+                  borderColor: "rgba(212,175,55,0.45)",
+                  opacity: pressed ? 0.85 : 1,
+                },
+              ]}
+            >
+              <Feather name="refresh-ccw" size={14} color={colors.gold} />
+              <Text
+                style={[
+                  styles.btnSecondaryText,
+                  { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                Retry failed
+              </Text>
+            </Pressable>
+          ) : null}
+          <Pressable
+            onPress={onDismiss}
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss generation summary"
+            style={({ pressed }) => [
+              styles.btnSecondary,
+              {
+                flex: 1,
+                backgroundColor: "rgba(255,255,255,0.04)",
+                borderColor: "rgba(255,255,255,0.18)",
+                opacity: pressed ? 0.85 : 1,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.btnSecondaryText,
+                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Dismiss
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+
+  // idle
+  return (
+    <Pressable
+      onPress={onStart}
+      accessibilityRole="button"
+      accessibilityLabel="Generate every meditation in your voice"
+      style={({ pressed }) => [
+        styles.btnPrimary,
+        {
+          backgroundColor: colors.gold,
+          opacity: pressed ? 0.9 : 1,
+        },
+      ]}
+    >
+      <Feather name="zap" size={16} color={colors.deepNavy} />
+      <Text
+        style={[
+          styles.btnPrimaryText,
+          { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+        ]}
+      >
+        Generate all in my voice
+      </Text>
+    </Pressable>
+  );
+}
 
 export default function ProfileScreen() {
   const colors = useColors();
@@ -41,7 +283,13 @@ export default function ProfileScreen() {
   const router = useRouter();
   const { user, token, signOut, refresh } = useAuth();
   const { selectedDefaultVoice, setDefaultVoice } = useOnboarding();
-  const { currentTrack } = useMeditation();
+  const {
+    currentTrack,
+    bulkGenStatus,
+    startBulkGenerate,
+    cancelBulkGenerate,
+    retryFailedBulkGenerate,
+  } = useMeditation();
 
   const [voiceBusy, setVoiceBusy] = useState<DefaultVoice | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -552,6 +800,21 @@ export default function ProfileScreen() {
                 </Text>
               </View>
             ) : null}
+            {/* Bulk "generate all in my voice" — premium / unlimited only.
+                Free users (whose entitlement covers exactly one meditation)
+                don't see the button at all so we never tease an action they
+                can't take. The progress + retry UI lives in the meditation
+                context so it survives navigation away from Profile. */}
+            {isPremium ? (
+              <BulkGenerateBlock
+                colors={colors}
+                status={bulkGenStatus}
+                onStart={startBulkGenerate}
+                onCancel={cancelBulkGenerate}
+                onRetry={retryFailedBulkGenerate}
+                onDismiss={cancelBulkGenerate}
+              />
+            ) : null}
             <View style={styles.voiceStatusActions}>
               {isLocked ? null : (
                 <Pressable
@@ -980,6 +1243,36 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   lockedBannerText: { flex: 1, fontSize: 12, lineHeight: 17 },
+
+  // Bulk "generate all in my voice"
+  bulkGenBlock: {
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    gap: 10,
+    marginTop: 4,
+  },
+  bulkGenHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  bulkGenTitle: { flex: 1, fontSize: 13, lineHeight: 18 },
+  bulkGenSubtle: { fontSize: 11, lineHeight: 15 },
+  bulkGenProgressTrack: {
+    height: 6,
+    borderRadius: 999,
+    overflow: "hidden",
+  },
+  bulkGenProgressFill: {
+    height: "100%",
+    borderRadius: 999,
+  },
+  bulkGenActions: {
+    flexDirection: "row",
+    gap: 10,
+  },
 
   // Plan / tier
   planHeader: {
