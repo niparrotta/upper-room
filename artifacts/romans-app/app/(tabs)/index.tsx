@@ -33,7 +33,7 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { usePlaylists } from "@/context/PlaylistsContext";
 import { useColors } from "@/hooks/useColors";
-import { isPremiumUser, isUnlimitedEmail } from "@/services/access";
+import { isPremiumUser } from "@/services/access";
 import { AnalyticsEvents, track } from "@/services/analytics";
 import { isMeditationLockedForUser } from "@/services/meditationAccess";
 
@@ -98,18 +98,6 @@ export default function LibraryScreen() {
     () => playableMeditations.map((m) => MEDITATIONS.indexOf(m)),
     [playableMeditations],
   );
-
-  // "Engaged" users are signed in AND show at least one signal that they
-  // already know the app — a recorded custom voice, at least one custom
-  // playlist, or an unlimited-access account. For them, playlists become
-  // the primary entry point so the Library leads with Emotional Playlists
-  // and My Playlists. New / signed-out / free users instead see the
-  // shorter All Meditations list first so they can press play and scan.
-  const isEngagedUser =
-    !!user &&
-    (!!user.customVoiceId ||
-      playlists.length > 0 ||
-      isUnlimitedEmail(user.email));
 
   // Tier indicator drives the small "Premium" pill and the Free upsell
   // card just below the Start Listening card. Reads the server-stamped
@@ -521,16 +509,25 @@ export default function LibraryScreen() {
               </View>
 
               <View style={styles.categoryRows}>
-                {visibleRows.map((meditation) => (
-                  <MeditationRow
-                    key={meditation.id}
-                    meditation={meditation}
-                    showMoodBadge
-                    compact
-                    onAddToPlaylist={handleAddToPlaylist}
-                    onMore={handleOpenMore}
-                    onLocked={handleLockedTap}
-                  />
+                {visibleRows.map((meditation, idx) => (
+                  <React.Fragment key={meditation.id}>
+                    {idx > 0 && (
+                      <View
+                        style={[
+                          styles.rowSeparator,
+                          { backgroundColor: "rgba(255,255,255,0.06)" },
+                        ]}
+                      />
+                    )}
+                    <MeditationRow
+                      meditation={meditation}
+                      showMoodBadge
+                      compact
+                      onAddToPlaylist={handleAddToPlaylist}
+                      onMore={handleOpenMore}
+                      onLocked={handleLockedTap}
+                    />
+                  </React.Fragment>
                 ))}
               </View>
 
@@ -1041,13 +1038,20 @@ export default function LibraryScreen() {
     </React.Fragment>
   );
 
-  // Engaged users lead with playlists (Emotional → My Playlists →
-  // All Meditations); everyone else sees the shorter All Meditations
-  // list first so they can press play and scan without playlists in
-  // the way. See task-151.
-  const orderedSections = isEngagedUser
-    ? [emotionalPlaylistsSection, myPlaylistsSection, allMeditationsSection]
-    : [allMeditationsSection, emotionalPlaylistsSection, myPlaylistsSection];
+  // Section order is fixed for everyone (see task-175). The Start
+  // Listening hero is rendered separately above this block, so the
+  // full Library order is:
+  //   Start Listening → Emotional Playlists → All Meditations →
+  //   My Playlists.
+  // The mandated "Start Listening → Emotional Playlists → Meditation
+  // list" sequence is preserved intact; My Playlists sits after the
+  // meditation list so it doesn't break that scan path. The earlier
+  // engaged-vs-new conditional reorder was removed.
+  const orderedSections = [
+    emotionalPlaylistsSection,
+    allMeditationsSection,
+    myPlaylistsSection,
+  ];
 
   return (
     <View style={[styles.container, { backgroundColor: colors.deepNavy }]}>
@@ -1283,13 +1287,12 @@ export default function LibraryScreen() {
           </View>
         )}
 
-        {/* ─── Reorderable sections (see task-151) ───────────────────────
-            Order depends on `isEngagedUser`:
-              • Engaged: Emotional Playlists → My Playlists → All Meditations.
-              • Otherwise: All Meditations → Emotional Playlists → My Playlists.
-            The All Meditations header keeps its `onLayout` so the
-            "Browse Library" affordance still scrolls to it regardless
-            of which slot it sits in. */}
+        {/* ─── Library sections (fixed order — see task-175) ────────────
+            Always: Emotional Playlists → All Meditations → My Playlists.
+            The earlier engaged-vs-new conditional reorder was removed
+            in favor of a single predictable order. The All Meditations
+            header keeps its `onLayout` so the "Browse Library"
+            affordance still scrolls to it. */}
         {orderedSections}
 
       </ScrollView>
@@ -1600,8 +1603,14 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   categoryRows: {
-    gap: 8,
+    // Spotify-style continuous list — no gap between rows; a hairline
+    // separator <View> is rendered between each one in the loop above.
+    gap: 0,
     marginTop: 4,
+  },
+  rowSeparator: {
+    height: StyleSheet.hairlineWidth,
+    marginHorizontal: 4,
   },
   categoryViewAllBtn: {
     flexDirection: "row",

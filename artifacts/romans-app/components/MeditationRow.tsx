@@ -252,6 +252,13 @@ export function MeditationRow({
 
   const isBeingDragged = reorder?.isDragging === true;
 
+  // Long-press in compact mode opens the more-sheet. On some platforms
+  // (notably react-native-web) Pressable can fire `onPress` after
+  // `onLongPress`, which would toggle playback right after the user
+  // already saw the menu. We flip this ref true on long-press and
+  // ignore the next `onPress` so long-press cleanly replaces tap.
+  const longPressFiredRef = useRef(false);
+
   const playIconName = isActive && !showingPaused ? "pause" : "play";
   const accessibilityHint = isLocked
     ? `${meditation.title}. Premium meditation, tap to upgrade.`
@@ -285,15 +292,35 @@ export function MeditationRow({
   const handleRowLongPress =
     compact && onMore
       ? () => {
+          longPressFiredRef.current = true;
           Haptics.selectionAsync();
           onMore(meditation.id);
         }
       : undefined;
 
+  // Wraps the play handler so a long-press that opened the more-sheet
+  // doesn't also fire a tap (and toggle playback / show the upgrade
+  // prompt) when the press is released. The flag is consumed on the
+  // first call and reset for the next gesture.
+  const handleRowPress = () => {
+    if (longPressFiredRef.current) {
+      longPressFiredRef.current = false;
+      return;
+    }
+    handlePlay();
+  };
+
   return (
     <Pressable
-      onPress={handlePlay}
+      onPress={handleRowPress}
       onLongPress={handleRowLongPress}
+      onPressOut={() => {
+        // Safety net: clear the flag a tick after press release so a
+        // stale "true" can't suppress the next legitimate tap.
+        setTimeout(() => {
+          longPressFiredRef.current = false;
+        }, 0);
+      }}
       accessibilityLabel={accessibilityHint}
       accessibilityHint={
         isLocked
@@ -315,16 +342,27 @@ export function MeditationRow({
       style={({ pressed }) => [
         styles.row,
         compact && styles.rowCompact,
-        {
-          backgroundColor: isActive
-            ? "rgba(212,175,55,0.09)"
-            : colors.card,
-          borderColor: isActive
-            ? "rgba(212,175,55,0.50)"
-            : "rgba(255,255,255,0.10)",
-          opacity: isBeingDragged ? 0.4 : pressed ? 0.94 : 1,
-        },
-        isActive && styles.rowActiveGlow,
+        compact
+          ? {
+              // Spotify-style track row: no card chrome, no border, just
+              // a transparent surface that picks up a soft gold tint when
+              // active. Keeps the list reading as one continuous column.
+              backgroundColor: isActive
+                ? "rgba(212,175,55,0.08)"
+                : "transparent",
+              borderColor: "transparent",
+              opacity: isBeingDragged ? 0.4 : pressed ? 0.7 : 1,
+            }
+          : {
+              backgroundColor: isActive
+                ? "rgba(212,175,55,0.09)"
+                : colors.card,
+              borderColor: isActive
+                ? "rgba(212,175,55,0.50)"
+                : "rgba(255,255,255,0.10)",
+              opacity: isBeingDragged ? 0.4 : pressed ? 0.94 : 1,
+            },
+        isActive && !compact && styles.rowActiveGlow,
       ]}
     >
       {/* Left: mood-gradient artwork tile — visual anchor that carries
@@ -505,7 +543,10 @@ export function MeditationRow({
             />
           </Pressable>
         )}
-        {onMore && !isLocked && (
+        {/* Compact rows hide the visible 3-dot affordance — long-press
+            on the row opens the same `onMore` sheet (wired above), so
+            no functionality is lost. Non-compact usages keep the dot. */}
+        {onMore && !isLocked && !compact && (
           <Pressable
             onPress={handleMore}
             hitSlop={8}
@@ -577,11 +618,15 @@ const styles = StyleSheet.create({
     minHeight: 80,
   },
   rowCompact: {
-    gap: 10,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 14,
-    minHeight: 60,
+    // Tight Spotify-style track row. Horizontal padding stays small so
+    // the artwork hugs the left rail; vertical padding shrinks so the
+    // row lands ~48px tall and 6–8 rows fit on a phone screen at once.
+    gap: 12,
+    paddingVertical: 4,
+    paddingHorizontal: 4,
+    borderRadius: 0,
+    borderWidth: 0,
+    minHeight: 48,
   },
   rowActiveGlow: Platform.select({
     ios: {
@@ -602,9 +647,9 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   artworkWrapCompact: {
-    width: 46,
-    height: 46,
-    borderRadius: 10,
+    width: 44,
+    height: 44,
+    borderRadius: 8,
   },
   artwork: {
     flex: 1,
@@ -690,9 +735,9 @@ const styles = StyleSheet.create({
     marginLeft: 4,
   },
   playPrimaryCompact: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     marginLeft: 2,
   },
   playPrimaryGlow: Platform.select({
