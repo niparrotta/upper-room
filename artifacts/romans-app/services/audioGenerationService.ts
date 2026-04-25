@@ -255,25 +255,120 @@ export async function listServerAudioForVoice(
   return ids;
 }
 
-// ─── Local availability count (for "X of Y in your voice on this device") ─
+// ─── Local availability scan (for "X of Y in your voice on this device") ─
 
 /**
- * Count the meditations whose custom-voice render is already saved on
- * THIS device for the given voice. Walks the standard cache-key lookup
- * path so it stays in lockstep with the resolver / rehydrate logic.
+ * Walk the local cache and return, for every meditation that has a
+ * custom-voice render on this device, the voiceId the render is keyed
+ * under. Prefers the user's CURRENT `customVoiceId` when multiple voice
+ * versions exist for the same meditation, but otherwise falls back to
+ * any prior voiceId so a re-recorded user's previously-paid renders
+ * remain playable until the new voice catches up (task-246).
+ *
+ * Walks the platform-appropriate store directly (filesystem on native,
+ * `localStorage` keys on web) so it sees files keyed under EVERY voice,
+ * not just the current one.
+ */
+export async function scanLocalCustomAudio(
+  currentCustomVoiceId: string | null,
+  meditations: { id: string; text: string }[],
+): Promise<Map<string, string>> {
+  // Build expected (medId → textVersion) so we only count files whose
+  // textVersion still matches the script the app currently ships. A
+  // script edit is correctly a cache miss even if a file exists on disk.
+  const expectedByMed = new Map<string, string>();
+  for (const m of meditations) {
+    expectedByMed.set(m.id, `${hashText(m.text)}_v${AUDIO_RENDER_VERSION}`);
+  }
+
+  // Per-meditation candidates: { voiceId, isCurrent }. We assemble the
+  // full list first then pick a winner per meditation (current voice
+  // beats any prior voice).
+  const candidates = new Map<string, { voiceId: string; isCurrent: boolean }[]>();
+  const recordCandidate = (medId: string, voiceId: string) => {
+    if (!expectedByMed.has(medId)) return;
+    if (voiceId === "female" || voiceId === "male") return;
+    const list = candidates.get(medId) ?? [];
+    list.push({ voiceId, isCurrent: voiceId === currentCustomVoiceId });
+    candidates.set(medId, list);
+  };
+
+  if (Platform.OS === "web") {
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key || !key.startsWith(WEB_AUDIO_PREFIX)) continue;
+        const cacheKey = key.slice(WEB_AUDIO_PREFIX.length);
+        const parsed = parseCacheKey(cacheKey, expectedByMed);
+        if (parsed) recordCandidate(parsed.medId, parsed.voiceId);
+      }
+    } catch {}
+  } else {
+    try {
+      const dir = (FS.documentDirectory ?? "") + "romans_audio/";
+      const info = await FS.getInfoAsync(dir);
+      if (info.exists) {
+        const files = await FS.readDirectoryAsync(dir);
+        for (const file of files) {
+          if (!file.endsWith(".mp3")) continue;
+          const cacheKey = file.slice(0, -4);
+          const parsed = parseCacheKey(cacheKey, expectedByMed);
+          if (parsed) recordCandidate(parsed.medId, parsed.voiceId);
+        }
+      }
+    } catch {}
+  }
+
+  const result = new Map<string, string>();
+  for (const [medId, list] of candidates) {
+    const current = list.find((c) => c.isCurrent);
+    result.set(medId, (current ?? list[0]).voiceId);
+  }
+  return result;
+}
+
+/**
+ * Parse a cache-key string into its `(medId, voiceId, textVersion)`
+ * components, validating that the parsed `(medId, textVersion)` matches
+ * an entry in `expectedByMed`. Returns `null` if the key is malformed
+ * or doesn't correspond to a known/current meditation.
+ *
+ * Cache-key format: `<medId>_<voiceKey>_<hash>_v<N>` — the textVersion
+ * is the last two underscore-separated parts. Meditation ids may
+ * themselves contain hyphens but currently never underscores; we still
+ * defensively reconstruct the medId by anchoring on the known
+ * textVersion suffix so a future id with underscores wouldn't silently
+ * misparse.
+ */
+function parseCacheKey(
+  cacheKey: string,
+  expectedByMed: Map<string, string>,
+): { medId: string; voiceId: string; textVersion: string } | null {
+  for (const [medId, expectedVersion] of expectedByMed) {
+    const prefix = `${medId}_`;
+    const suffix = `_${expectedVersion}`;
+    if (!cacheKey.startsWith(prefix) || !cacheKey.endsWith(suffix)) continue;
+    const voiceId = cacheKey.slice(prefix.length, cacheKey.length - suffix.length);
+    if (!voiceId) continue;
+    return { medId, voiceId, textVersion: expectedVersion };
+  }
+  return null;
+}
+
+/**
+ * Backwards-compatible "X of Y in your voice on this device" snapshot.
+ * Wraps `scanLocalCustomAudio` so callers keep the same shape; the count
+ * now includes any meditation with ANY voice render — current or prior.
  */
 export async function countAvailableCustomAudio(
   customVoiceId: string,
   meditations: { id: string; text: string }[],
-): Promise<{ count: number; availableIds: string[] }> {
-  const availableIds: string[] = [];
-  for (const m of meditations) {
-    const textVersion = `${hashText(m.text)}_v${AUDIO_RENDER_VERSION}`;
-    const cacheKey = audioCacheKey(m.id, "custom", textVersion, customVoiceId);
-    const existing = await getSavedAudio(cacheKey).catch(() => null);
-    if (existing) availableIds.push(m.id);
-  }
-  return { count: availableIds.length, availableIds };
+): Promise<{ count: number; availableIds: string[]; voiceByMedId: Record<string, string> }> {
+  const map = await scanLocalCustomAudio(customVoiceId, meditations);
+  const availableIds = Array.from(map.keys());
+  const voiceByMedId: Record<string, string> = {};
+  for (const [medId, voiceId] of map) voiceByMedId[medId] = voiceId;
+  return { count: availableIds.length, availableIds, voiceByMedId };
 }
 
 // ─── Cloud rehydrate (free — pulls bytes saved on the server) ────────────
@@ -298,6 +393,13 @@ export interface RehydrateSummary {
   fetchErrors: number;
   /** True iff the top-level list call itself failed. */
   listFailed: boolean;
+  /**
+   * Every distinct voiceId observed across the eligible (matching text
+   * hash) assets — i.e. the user's full voice library on the server.
+   * Used by the caller to drive a `purgeOldCustomAudio` keep-set so a
+   * re-recorded user's prior-voice renders are preserved (task-246).
+   */
+  voiceIds: string[];
 }
 
 function emptyRehydrateSummary(): RehydrateSummary {
@@ -311,6 +413,7 @@ function emptyRehydrateSummary(): RehydrateSummary {
     skippedUnknownMeditation: 0,
     fetchErrors: 0,
     listFailed: false,
+    voiceIds: [],
   };
 }
 
@@ -319,20 +422,22 @@ function emptyRehydrateSummary(): RehydrateSummary {
  * device's local cache. This is the "new device sign-in" flow:
  *
  *   • Lists every render the API server has stored for this user.
- *   • Keeps assets matching the user's current `customVoiceId` and
- *     each meditation's current text hash. Different `renderVersion`s
- *     are NO LONGER a hard skip — instead, the highest renderVersion
- *     per (meditationId) wins, so a user who was on an older version
- *     of the app does not lose existing renders just because the
- *     client bumped its compiled-in version.
- *   • Downloads + saves under the client's CURRENT cache key so the
- *     resolver finds the file. The next render-version bump will then
- *     properly re-trigger a re-render via the existing cache-miss
- *     flow on /generate.
+ *   • Keeps assets matching each meditation's current text hash. Voice
+ *     id is NOT a filter (task-246): a user who re-recorded their voice
+ *     should still get their prior-voice renders pulled down — they
+ *     paid ElevenLabs for those bytes, losing them is an unjustified
+ *     re-bill.
+ *   • Per (meditationId, voiceId) we keep the highest renderVersion,
+ *     so a server-side `renderVersion` bump doesn't strand existing
+ *     audio. Each surviving asset is saved under its OWN voiceId's
+ *     cache slot — the resolver picks the best one (current voice
+ *     first, then any prior voice).
+ *   • Downloads via `GET /api/meditations/audio/:id` which serves
+ *     whichever render the server has on file. Crucially this never
+ *     spends an ElevenLabs credit.
  *
- * Crucially this never spends an ElevenLabs credit — the bytes were paid
- * for at original generation time. Errors are swallowed per-asset so one
- * bad row doesn't poison the whole rehydrate.
+ * Errors are swallowed per-asset so one bad row doesn't poison the
+ * whole rehydrate.
  *
  * Returns a structured summary so the caller (and logs) can see exactly
  * what happened.
@@ -361,17 +466,13 @@ export async function rehydrateUserAudioFromServer(
     expectedHashByMed[m.id] = hashText(m.text);
   }
 
-  // First pass: filter for voice + text-hash match, then keep only the
-  // highest renderVersion per meditationId. We group BEFORE downloading
-  // so we never download two versions of the same meditation in one
-  // rehydrate.
+  // Group by (meditationId, voiceId) — task-246 keeps prior-voice
+  // renders so a re-recorded user keeps everything they paid for.
+  // Within each group we still pick the highest renderVersion.
   type Eligible = (typeof assets)[number];
-  const bestByMed = new Map<string, Eligible>();
+  const bestByGroup = new Map<string, Eligible>();
+  const groupKey = (medId: string, voiceId: string) => `${medId}::${voiceId}`;
   for (const asset of assets) {
-    if (asset.voiceId !== customVoiceId) {
-      summary.skippedVoiceMismatch++;
-      continue;
-    }
     const expectedHash = expectedHashByMed[asset.meditationId];
     if (!expectedHash) {
       summary.skippedUnknownMeditation++;
@@ -381,27 +482,30 @@ export async function rehydrateUserAudioFromServer(
       summary.skippedTextHashMismatch++;
       continue;
     }
-    const prev = bestByMed.get(asset.meditationId);
+    const key = groupKey(asset.meditationId, asset.voiceId);
+    const prev = bestByGroup.get(key);
     if (!prev || asset.renderVersion > prev.renderVersion) {
-      bestByMed.set(asset.meditationId, asset);
+      bestByGroup.set(key, asset);
     }
   }
-  summary.eligible = bestByMed.size;
+  summary.eligible = bestByGroup.size;
+  const voiceIdSet = new Set<string>();
+  for (const asset of bestByGroup.values()) voiceIdSet.add(asset.voiceId);
+  summary.voiceIds = Array.from(voiceIdSet);
 
-  for (const asset of bestByMed.values()) {
-    // Save under the CLIENT's current cache key so the resolver finds
-    // it without needing to know which renderVersion the cloud stored.
-    // This trades strict per-version invalidation for "the user always
-    // hears their previously-paid-for audio after sign-in" — the next
-    // version bump still re-triggers a fresh render when the file is
-    // missing under the new key.
+  for (const asset of bestByGroup.values()) {
+    // Save under the asset's OWN voiceId so the resolver can prefer the
+    // current-voice render when present and fall back to a prior-voice
+    // render otherwise. The textVersion still uses the CLIENT's current
+    // render version — bumping it will properly invalidate via the
+    // cache-miss path on next play.
     const expectedHash = expectedHashByMed[asset.meditationId];
     const textVersion = `${expectedHash}_v${AUDIO_RENDER_VERSION}`;
     const cacheKey = audioCacheKey(
       asset.meditationId,
       "custom",
       textVersion,
-      customVoiceId,
+      asset.voiceId,
     );
 
     const existing = await getSavedAudio(cacheKey).catch(() => null);
@@ -422,6 +526,10 @@ export async function rehydrateUserAudioFromServer(
       );
     }
   }
+  // `customVoiceId` parameter retained for API stability and used as a
+  // hint by callers that want to surface a "current voice" badge — it
+  // is intentionally NOT used to filter the download set.
+  void customVoiceId;
 
   return summary;
 }
@@ -466,9 +574,29 @@ export async function rehydrateUserAudioFromServerWithRetry(
 
 // ─── Stale custom-voice cache purge ───────────────────────────────────────
 
+/**
+ * Drop custom-voice files whose voiceId is NOT in `keepVoiceIds`.
+ * Used to evict files belonging to other accounts after a sign-out
+ * and sign-in as a different user.
+ *
+ * Crucially this NO LONGER deletes a re-recorded user's prior-voice
+ * files (task-246) — the caller should pass every voiceId the current
+ * user has paid for so those renders survive a re-record. Default
+ * narrator files are never purged.
+ *
+ * Accepts `null` for backwards compatibility with callers that have
+ * not yet adopted the new contract — in that case nothing extra is
+ * preserved beyond the default narrators.
+ */
 export async function purgeOldCustomAudio(
-  validCustomVoiceId: string | null,
+  keepVoiceIds: ReadonlySet<string> | string | null,
 ): Promise<void> {
+  const keep =
+    keepVoiceIds instanceof Set
+      ? keepVoiceIds
+      : typeof keepVoiceIds === "string"
+        ? new Set([keepVoiceIds])
+        : new Set<string>();
   if (Platform.OS === "web") {
     try {
       const remove: string[] = [];
@@ -482,7 +610,7 @@ export async function purgeOldCustomAudio(
           voiceSlot &&
           voiceSlot !== "female" &&
           voiceSlot !== "male" &&
-          voiceSlot !== validCustomVoiceId
+          !keep.has(voiceSlot)
         ) {
           remove.push(key);
         }
@@ -507,7 +635,7 @@ export async function purgeOldCustomAudio(
           voiceSlot &&
           voiceSlot !== "female" &&
           voiceSlot !== "male" &&
-          voiceSlot !== validCustomVoiceId
+          !keep.has(voiceSlot)
         ) {
           await FS.deleteAsync(dir + file, { idempotent: true });
           delete _memCache[cacheKey];

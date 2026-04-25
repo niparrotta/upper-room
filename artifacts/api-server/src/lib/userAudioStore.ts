@@ -183,6 +183,55 @@ export async function findLatestUserAudioAssetForMeditation(args: {
   return row ?? null;
 }
 
+/**
+ * Look up the user's best-available render for one meditation across
+ * EVERY voiceId they've ever recorded with — the durability contract
+ * for task-246. A user who re-records their voice gets a brand-new
+ * `customVoiceId`, but the renders they paid for under their old voice
+ * id should still be playable on a fresh device sign-in (they did pay
+ * ElevenLabs for those bytes — losing them is an unjustified bill).
+ *
+ * Selection rule:
+ *   • If the user has a render under `preferredVoiceId` (current
+ *     customVoiceId), prefer it. Within that voice, pick the highest
+ *     `renderVersion`.
+ *   • Otherwise, pick the most-recently-created render across any
+ *     voiceId — that's the "your latest prior-voice render" the user
+ *     would expect to hear on tap.
+ *
+ * The `textHash` filter still applies — a script edit is correctly a
+ * cache miss, regardless of voice.
+ */
+export async function findBestUserAudioAssetForMeditationAcrossVoices(args: {
+  userId: string;
+  meditationId: string;
+  textHash: string;
+  preferredVoiceId?: string | null;
+}): Promise<UserAudioAsset | null> {
+  const rows = await db
+    .select()
+    .from(userAudioAssetsTable)
+    .where(
+      and(
+        eq(userAudioAssetsTable.userId, args.userId),
+        eq(userAudioAssetsTable.meditationId, args.meditationId),
+        eq(userAudioAssetsTable.textHash, args.textHash),
+      ),
+    );
+  if (rows.length === 0) return null;
+
+  const preferred = args.preferredVoiceId
+    ? rows
+        .filter((r) => r.voiceId === args.preferredVoiceId)
+        .sort((a, b) => b.renderVersion - a.renderVersion)
+    : [];
+  if (preferred.length > 0) return preferred[0];
+
+  return [...rows].sort(
+    (a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
+  )[0];
+}
+
 /** Every audio asset belonging to a user, newest first. */
 export async function listUserAudioAssets(
   userId: string,

@@ -17,6 +17,7 @@ import {
   downloadUserAudioAsset,
   findUserAudioAsset,
   findLatestUserAudioAssetForMeditation,
+  findBestUserAudioAssetForMeditationAcrossVoices,
   listUserAudioAssets,
   persistUserAudioAsset,
   persistUserAudioAssetWithRetry,
@@ -968,16 +969,22 @@ router.get("/audio", requireAuth, async (req, res) => {
 });
 
 // GET /api/meditations/audio/:meditationId — stream the bytes for the
-// signed-in user's stored audio for one meditation. Honors the current
-// (voiceId, textHash) tuple so a stale render is never served.
+// signed-in user's stored audio for one meditation.
+//
+// Selection policy (task-246 — durable voice library):
+//   • Prefer the user's CURRENT `customVoiceId` (if any), highest
+//     `renderVersion` first.
+//   • Otherwise, fall back to ANY prior voiceId the user has rendered
+//     under for this meditation. They paid ElevenLabs for those bytes
+//     once already; a re-record (which mints a new voiceId) must NOT
+//     strand them.
+//
+// This loosens the previous "current voice only" filter so that signing
+// in on a fresh device — even after re-recording the voice — restores
+// the existing render, with zero ElevenLabs spend.
 router.get("/audio/:meditationId", requireAuth, async (req, res) => {
   const user = req.user!;
   const { meditationId } = req.params;
-
-  if (!user.customVoiceId) {
-    res.status(404).json({ error: "no_voice" });
-    return;
-  }
 
   const meditation = MEDITATIONS.find((m) => m.id === meditationId);
   if (!meditation) {
@@ -988,32 +995,34 @@ router.get("/audio/:meditationId", requireAuth, async (req, res) => {
   const textHash = meditationVersion(meditation.text);
   const textHashRaw = hashText(meditation.text);
 
-  // Disk cache fast path so a re-warmed server can reply without touching
-  // GCS. Mirrors the cache path used by POST /generate.
-  const diskPath = customAudioCachePath(
-    user.id,
-    user.customVoiceId,
-    meditation.id,
-    textHash,
-  );
-  if (fs.existsSync(diskPath)) {
-    res.setHeader("Content-Type", "audio/mpeg");
-    res.setHeader("Cache-Control", "private, max-age=86400");
-    fs.createReadStream(diskPath).pipe(res);
-    return;
+  // Disk cache fast path — only valid if the user still has a current
+  // voiceId. The disk file is keyed by voiceId, so a re-recorded user
+  // would never hit this branch under their new voice (correct: the
+  // disk cache for the new voice is empty, and we serve from cloud
+  // below). Older-voice disk files for this same user remain valid as
+  // a fallback only when the user has no current voice; that path is
+  // intentionally unhandled here because cloud lookup below covers it.
+  if (user.customVoiceId) {
+    const diskPath = customAudioCachePath(
+      user.id,
+      user.customVoiceId,
+      meditation.id,
+      textHash,
+    );
+    if (fs.existsSync(diskPath)) {
+      res.setHeader("Content-Type", "audio/mpeg");
+      res.setHeader("Cache-Control", "private, max-age=86400");
+      fs.createReadStream(diskPath).pipe(res);
+      return;
+    }
   }
 
   try {
-    // Mirror the mobile rehydrate's loosened policy (task-236 step 5):
-    // accept any renderVersion the user has paid for, picking the
-    // highest available. Without this, list returns assets that the
-    // download endpoint then 404s on after a server-side renderVersion
-    // bump — exactly the failure mode this task is fixing.
-    const asset = await findLatestUserAudioAssetForMeditation({
+    const asset = await findBestUserAudioAssetForMeditationAcrossVoices({
       userId: user.id,
-      voiceId: user.customVoiceId,
       meditationId: meditation.id,
       textHash: textHashRaw,
+      preferredVoiceId: user.customVoiceId ?? null,
     });
     if (!asset) {
       res.status(404).json({ error: "not_found" });
@@ -1024,16 +1033,34 @@ router.get("/audio/:meditationId", requireAuth, async (req, res) => {
       res.status(404).json({ error: "not_found" });
       return;
     }
-    try {
-      fs.writeFileSync(diskPath, bytes);
-    } catch (writeErr) {
-      req.log.warn({ writeErr }, "Failed to re-warm disk cache from object storage");
+    // Re-warm the disk cache only when the served asset's voiceId matches
+    // the user's current voice — otherwise we'd cache prior-voice bytes
+    // under the wrong key and risk serving them as if they were the
+    // current-voice render on the next disk-fast-path hit.
+    if (user.customVoiceId && asset.voiceId === user.customVoiceId) {
+      const diskPath = customAudioCachePath(
+        user.id,
+        user.customVoiceId,
+        meditation.id,
+        textHash,
+      );
+      try {
+        fs.writeFileSync(diskPath, bytes);
+      } catch (writeErr) {
+        req.log.warn(
+          { writeErr },
+          "Failed to re-warm disk cache from object storage",
+        );
+      }
     }
     req.log.info(
       {
         userId: user.id,
         meditationId: meditation.id,
-        voiceId: user.customVoiceId,
+        servedVoiceId: asset.voiceId,
+        currentVoiceId: user.customVoiceId,
+        priorVoiceFallback:
+          !!user.customVoiceId && asset.voiceId !== user.customVoiceId,
         renderVersion: asset.renderVersion,
         bytes: bytes.length,
       },

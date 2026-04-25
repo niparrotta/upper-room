@@ -663,6 +663,11 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   // over the bundled default for ALL meditations, not just the chosen one.
   // For every other user this stays false → playback behavior is unchanged.
   const isOwnerRef = useRef<boolean>(isUnlimitedEmail(user?.email));
+  // Stable ref to the current auth token so the resolver / playback
+  // paths can fire-and-forget a background "pull from server" restore
+  // without taking `token` as a dep on their useCallback (which would
+  // re-create the playback callbacks on every token rotation).
+  const tokenRef = useRef<string | null>(token ?? null);
 
   useEffect(() => {
     loopModeRef.current = loopMode;
@@ -677,6 +682,9 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   useEffect(() => {
     isOwnerRef.current = isUnlimitedEmail(user?.email);
   }, [user?.email]);
+  useEffect(() => {
+    tokenRef.current = token ?? null;
+  }, [token]);
 
   // Pre-warm the bundled MP3 cache so first-tap playback is instant.
   useEffect(() => {
@@ -728,11 +736,20 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       lastRefreshError: null,
     });
 
-  // Mirror of `voiceLibraryStatus.availableIds` as a Set so the resolver
-  // and badge helpers (which run on the playback hot path and use refs to
-  // keep stable callback identity) can do O(1) membership checks without
-  // depending on state in their `useCallback` deps.
-  const availableCustomIdsRef = useRef<Set<string>>(new Set());
+  // Mirror of `voiceLibraryStatus.availableIds` as a Map<medId, voiceId>
+  // so the resolver and badge helpers (which run on the playback hot
+  // path and use refs to keep stable callback identity) can both
+  // O(1) membership-check AND look up which voiceId actually has bytes
+  // on disk for a given meditation. The voiceId may be the user's
+  // CURRENT customVoiceId or a PRIOR voice (post-rerecord) — we keep
+  // both so previously-paid renders survive a re-record (task-246).
+  const availableCustomIdsRef = useRef<Map<string, string>>(new Map());
+
+  // Set of meditation ids for which we've kicked off a server-side
+  // background restore (apiFetchUserAudio) this session. Prevents a
+  // tap-storm from issuing duplicate server fetches for the same
+  // meditation while the first download is still in flight.
+  const pendingBackgroundRestoreRef = useRef<Set<string>>(new Set());
 
   // ─── Cloud rehydrate of the user's previously-paid custom-voice audio ───
   //
@@ -778,19 +795,16 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
 
     let cancelled = false;
     (async () => {
-      // Drop stale custom-voice files from other accounts / re-records.
-      // Safe to run even with no customVoiceId — it just leaves the
-      // cache untouched. We still purge here (rather than in a separate
-      // effect) so the order is deterministic with the rehydrate below.
-      await purgeOldCustomAudio(customVoiceId).catch(() => {});
-      if (cancelled) return;
-
       if (!customVoiceId) {
         // Signed in but no voice recorded yet — nothing to rehydrate.
-        // Leave dedupe entry in place; next sign-in for THIS user this
-        // session won't re-poll, which is fine: the post-clone-voice
-        // flow updates `user.customVoiceId` and the generate path
-        // writes the cloud row inline.
+        // Drop any leftover custom-voice files from a previous account
+        // (this user has no voice library, so any custom files on disk
+        // must belong to someone else). Leave the dedupe entry in
+        // place; next sign-in for THIS user this session won't re-poll,
+        // which is fine: the post-clone-voice flow updates
+        // `user.customVoiceId` and the generate path writes the cloud
+        // row inline.
+        await purgeOldCustomAudio(null).catch(() => {});
         return;
       }
 
@@ -811,12 +825,19 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           `[Audio] rehydrate summary userId=${userId} listed=${summary.listed} ` +
             `eligible=${summary.eligible} downloaded=${summary.downloaded} ` +
             `cached=${summary.skippedAlreadyCached} ` +
-            `voiceMismatch=${summary.skippedVoiceMismatch} ` +
             `textHashMismatch=${summary.skippedTextHashMismatch} ` +
             `unknownMed=${summary.skippedUnknownMeditation} ` +
             `fetchErrors=${summary.fetchErrors} ` +
-            `listFailed=${summary.listFailed}`,
+            `listFailed=${summary.listFailed} ` +
+            `voiceIds=${summary.voiceIds.length}`,
         );
+        // Purge ANY local custom-voice files whose voiceId is not in the
+        // user's full server-confirmed voice library. Done AFTER the
+        // rehydrate (not before) so we don't briefly delete prior-voice
+        // renders we are about to download — and so a re-recorded user's
+        // previously-paid renders survive.
+        const keep = new Set<string>([customVoiceId, ...summary.voiceIds]);
+        await purgeOldCustomAudio(keep).catch(() => {});
       } catch (err) {
         console.warn("[Audio] server rehydrate threw:", err);
       } finally {
@@ -830,13 +851,14 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       // calling `recomputeVoiceLibraryAvailability`) so this effect's
       // dep array can stay tied to identity changes only.
       try {
-        const { count, availableIds } = await countAvailableCustomAudio(
-          customVoiceId,
-          MEDITATIONS.map((m) => ({ id: m.id, text: m.text })),
-        );
+        const { count, availableIds, voiceByMedId } =
+          await countAvailableCustomAudio(
+            customVoiceId,
+            MEDITATIONS.map((m) => ({ id: m.id, text: m.text })),
+          );
         if (!cancelled) {
           const total = isPremiumUser(user) ? MEDITATIONS.length : 1;
-          availableCustomIdsRef.current = new Set(availableIds);
+          availableCustomIdsRef.current = new Map(Object.entries(voiceByMedId));
           setVoiceLibraryStatus((prev) => ({
             available: count,
             total,
@@ -1040,16 +1062,57 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     [],
   );
 
+  // Fire-and-forget background restore: when the user expected their
+  // voice but no local file is available, ask the server for the
+  // bytes (it picks the best render across the user's voices) and
+  // save under the current customVoiceId. The next play of this
+  // meditation will then use the user's voice. Deduped per meditation
+  // for the lifetime of the session — a tap-storm cannot stack
+  // duplicate fetches. Errors are swallowed so playback (which has
+  // already moved on with the default narrator) never visibly fails.
+  const triggerBackgroundCustomRestore = useCallback(
+    (meditation: Meditation) => {
+      const customVoiceId = customVoiceIdRef.current;
+      const token = tokenRef.current;
+      if (!customVoiceId || !token) return;
+      if (pendingBackgroundRestoreRef.current.has(meditation.id)) return;
+      pendingBackgroundRestoreRef.current.add(meditation.id);
+      void (async () => {
+        try {
+          await downloadAndSaveCustomAudio(
+            meditation.id,
+            customVoiceId,
+            meditation.textVersion,
+            token,
+          );
+          // Refresh the in-memory map so the next resolver call picks
+          // up the freshly-saved render under the current voiceId.
+          availableCustomIdsRef.current.set(meditation.id, customVoiceId);
+        } catch (err) {
+          // Server has nothing (or fetch failed) — silently leave the
+          // meditation on the default narrator. Subsequent plays may
+          // succeed if e.g. a server-side render completes later.
+          console.warn(
+            `[Audio] background custom restore failed for ${meditation.id}:`,
+            err,
+          );
+        } finally {
+          pendingBackgroundRestoreRef.current.delete(meditation.id);
+        }
+      })();
+    },
+    [],
+  );
+
   // ─── URI resolver — never auto-generates on the playback path. ───────────
   //
-  // Returns a discriminated result so the playback paths can distinguish
-  // "custom voice expected but the file is missing" from "audio unavailable
-  // entirely". When the user has a custom voice for the chosen meditation we
-  // MUST surface a visible error if the file is missing — silently swapping
-  // in the default narrator hides regeneration failures from the user.
+  // Tapping play must NEVER dead-end (task-246): if the user expected
+  // their voice but the local file is missing, we play the default
+  // narrator AND fire a background server-side restore so the next
+  // play uses the user's voice. The discriminated `unavailable` is
+  // reserved for the truly-broken case (default narrator also missing).
   type ResolvedAudio =
     | { kind: "ready"; uri: string }
-    | { kind: "missing_custom" }
     | { kind: "unavailable" };
 
   const resolveAudioUri = useCallback(
@@ -1057,36 +1120,36 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       const customVoiceId = customVoiceIdRef.current;
       const dv = defaultVoiceRef.current;
 
-      // Decide whether to attempt the custom-voice file:
-      //
-      //   • Free user: only the chosen meditation is rendered in their
-      //     voice (one-and-done semantics).
-      //   • Owner allowlist: optimistically tries any of the catalogue
-      //     (older affordance — kept for clarity).
-      //   • Premium user on a fresh device after rehydrate: any
-      //     meditation whose custom render is on disk should resolve
-      //     to it. `availableCustomIdsRef` is the source of truth for
-      //     "we actually have bytes for this one".
-      //
-      // For the chosen / owner cases we MUST surface "missing_custom"
-      // when the file isn't there, because the user explicitly expects
-      // their voice — silently falling back to the default narrator
-      // would hide regeneration failures. For the premium-rehydrated
-      // case we only enter this branch when we know the file exists,
-      // so a failure to read it is also surfaced (real I/O error).
-      const wantCustom =
-        !!customVoiceId &&
-        (chosenMeditationIdRef.current === meditation.id ||
-          isOwnerRef.current ||
-          availableCustomIdsRef.current.has(meditation.id));
-      if (customVoiceId && wantCustom) {
+      // The available-IDs map records the EXACT voiceId under which a
+      // local custom-voice render exists for each meditation. It may be
+      // the user's CURRENT customVoiceId or a PRIOR one (post-rerecord) —
+      // either way the bytes are valid and were already paid for.
+      const playableVoiceId =
+        availableCustomIdsRef.current.get(meditation.id) ?? null;
+      if (playableVoiceId) {
         const customUri = await getCustomVoiceUri(
           meditation.id,
-          customVoiceId,
+          playableVoiceId,
           meditation.textVersion,
         ).catch(() => null);
         if (customUri) return { kind: "ready", uri: customUri };
-        return { kind: "missing_custom" };
+        // Map said we had it but the file vanished (cache eviction /
+        // disk error). Fall through to the default narrator + background
+        // restore so the user still hears something.
+        availableCustomIdsRef.current.delete(meditation.id);
+      }
+
+      // User expected their voice for this meditation but we don't have
+      // local bytes — kick off a server-side restore in the background.
+      // The current play falls back to the default narrator; subsequent
+      // plays of this meditation will resolve to the user's voice once
+      // the restore completes.
+      const expectedCustom =
+        !!customVoiceId &&
+        (chosenMeditationIdRef.current === meditation.id ||
+          isOwnerRef.current);
+      if (expectedCustom) {
+        triggerBackgroundCustomRestore(meditation);
       }
 
       const defaultUri = await getDefaultVoiceUri(
@@ -1097,7 +1160,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       if (defaultUri) return { kind: "ready", uri: defaultUri };
       return { kind: "unavailable" };
     },
-    [],
+    [triggerBackgroundCustomRestore],
   );
 
   // ─── Custom voice generation (called from the upgrade flow only) ─────────
@@ -1408,7 +1471,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     useCallback(async (): Promise<void> => {
       const customVoiceId = customVoiceIdRef.current;
       if (!customVoiceId) {
-        availableCustomIdsRef.current = new Set();
+        availableCustomIdsRef.current = new Map();
         setVoiceLibraryStatus((prev) => ({
           available: 0,
           total: 0,
@@ -1419,11 +1482,12 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         return;
       }
       try {
-        const { count, availableIds } = await countAvailableCustomAudio(
-          customVoiceId,
-          MEDITATIONS.map((m) => ({ id: m.id, text: m.text })),
-        );
-        availableCustomIdsRef.current = new Set(availableIds);
+        const { count, availableIds, voiceByMedId } =
+          await countAvailableCustomAudio(
+            customVoiceId,
+            MEDITATIONS.map((m) => ({ id: m.id, text: m.text })),
+          );
+        availableCustomIdsRef.current = new Map(Object.entries(voiceByMedId));
         setVoiceLibraryStatus((prev) => ({
           available: count,
           total: entitledTotal,
@@ -1463,18 +1527,22 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         lastRefreshError: null,
       }));
       try {
-        const downloaded = await rehydrateUserAudioFromServer(
+        const summary = await rehydrateUserAudioFromServerWithRetry(
           customVoiceId,
           token,
           MEDITATIONS.map((m) => ({ id: m.id, text: m.text })),
         );
+        // Keep on-disk cache in sync with the server's voice library —
+        // this is the same purge the cold-start rehydrate runs.
+        const keep = new Set<string>([customVoiceId, ...summary.voiceIds]);
+        await purgeOldCustomAudio(keep).catch(() => {});
         await recomputeVoiceLibraryAvailability();
         setVoiceLibraryStatus((prev) => ({
           ...prev,
           isRefreshing: false,
           lastRefreshError: null,
         }));
-        return { ok: true, downloaded };
+        return { ok: true, downloaded: summary.downloaded };
       } catch (err) {
         const msg =
           err instanceof Error
@@ -1706,26 +1774,25 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       currentIndexRef.current = meditationIndex;
       setIsPlaying(true);
 
-      const customVoiceId = customVoiceIdRef.current;
       const dv = defaultVoiceRef.current;
-      // Mirror the resolver's selection rule (chosen / owner / cached
-      // for premium-on-fresh-device) so the in-memory cache lookup hits
-      // the right key. Without the `availableCustomIdsRef` check here,
-      // a default render that's still memory-cached from before
-      // rehydrate would be served for plays that should now resolve
-      // to the user's custom voice.
-      const wantCustom =
-        !!customVoiceId &&
-        (chosenMeditationIdRef.current === meditation.id ||
-          isOwnerRef.current ||
-          availableCustomIdsRef.current.has(meditation.id));
-      const cacheKey =
-        customVoiceId && wantCustom
-          ? audioCacheKey(meditation.id, "custom", meditation.textVersion, customVoiceId)
-          : audioCacheKey(meditation.id, dv, meditation.textVersion);
+      // The available-IDs map records the EXACT voiceId under which a
+      // local custom-voice render exists for this meditation (current
+      // or prior voice — see `scanLocalCustomAudio`). Using that voiceId
+      // for the cache key guarantees the in-mem cache lookup hits the
+      // same slot the resolver would write/read on disk, so a
+      // memory-cached default can't shadow a now-rehydrated custom.
+      const playableVoiceId =
+        availableCustomIdsRef.current.get(meditation.id) ?? null;
+      const cacheKey = playableVoiceId
+        ? audioCacheKey(
+            meditation.id,
+            "custom",
+            meditation.textVersion,
+            playableVoiceId,
+          )
+        : audioCacheKey(meditation.id, dv, meditation.textVersion);
 
       let audioUrl: string | null = _memCache[cacheKey] ?? null;
-      let missingCustom = false;
 
       if (!audioUrl) {
         setPreparingTitle(meditation.title);
@@ -1735,8 +1802,6 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         setPreparingTitle("");
         if (resolved.kind === "ready") {
           audioUrl = resolved.uri;
-        } else if (resolved.kind === "missing_custom") {
-          missingCustom = true;
         }
       }
 
@@ -1746,15 +1811,14 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
 
       if (!audioUrl) {
         const newConsecutive = consecutiveFailures + 1;
-        // Custom-voice file missing for the chosen meditation: surface a
-        // clear, dedicated message rather than the generic "audio
-        // unavailable" — and never silently substitute the default narrator.
-        const skipMessage = missingCustom
-          ? `Your voice recording for "${meditation.title}" is missing. Re-record from the Voice tab to restore it.`
-          : `"${meditation.title}" was skipped — audio unavailable.`;
-        const stopMessage = missingCustom
-          ? `Your voice recording for "${meditation.title}" is missing. Re-record from the Voice tab to restore it.`
-          : "Audio is unavailable. Check your connection and try again.";
+        // The resolver guarantees we only hit this branch when BOTH the
+        // user's voice and the default narrator are unavailable — i.e.
+        // a real I/O / asset error, not just "missing custom voice"
+        // (which now silently falls back to the default narrator and
+        // restores in the background).
+        const skipMessage = `"${meditation.title}" was skipped — audio unavailable.`;
+        const stopMessage =
+          "Audio is unavailable. Check your connection and try again.";
         if (newConsecutive >= queue.length) {
           showPlaybackError(stopMessage);
           setIsPlaying(false);
@@ -1874,23 +1938,23 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       currentIndexRef.current = index;
       setIsPlaying(true);
 
-      const customVoiceId = customVoiceIdRef.current;
       const dv = defaultVoiceRef.current;
-      // Same selection rule as `runQueueFrom` / `resolveAudioUri`:
-      // include `availableCustomIdsRef` so a memory-cached default
-      // never wins over a now-rehydrated custom render.
-      const wantCustom =
-        !!customVoiceId &&
-        (chosenMeditationIdRef.current === meditation.id ||
-          isOwnerRef.current ||
-          availableCustomIdsRef.current.has(meditation.id));
-      const cacheKey =
-        customVoiceId && wantCustom
-          ? audioCacheKey(meditation.id, "custom", meditation.textVersion, customVoiceId)
-          : audioCacheKey(meditation.id, dv, meditation.textVersion);
+      // Same selection rule as `runQueueFrom` / `resolveAudioUri`: use
+      // the EXACT voiceId under which a local render exists. The map
+      // already encodes "current voice if available, else any prior
+      // voice" — see `scanLocalCustomAudio`.
+      const playableVoiceId =
+        availableCustomIdsRef.current.get(meditation.id) ?? null;
+      const cacheKey = playableVoiceId
+        ? audioCacheKey(
+            meditation.id,
+            "custom",
+            meditation.textVersion,
+            playableVoiceId,
+          )
+        : audioCacheKey(meditation.id, dv, meditation.textVersion);
 
       let audioUrl: string | null = _memCache[cacheKey] ?? null;
-      let missingCustom = false;
       if (!audioUrl) {
         setPreparingTitle(meditation.title);
         setIsPreparing(true);
@@ -1899,19 +1963,16 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         setPreparingTitle("");
         if (resolved.kind === "ready") {
           audioUrl = resolved.uri;
-        } else if (resolved.kind === "missing_custom") {
-          missingCustom = true;
         }
       }
 
       if (!audioUrl || stoppedRef.current) {
         if (!audioUrl) {
-          // Don't silently substitute the default narrator when the user
-          // expects their own voice — surface a dedicated message instead.
+          // Resolver fell through to "unavailable" — both the user's
+          // voice (if any) and the default narrator failed. Real
+          // network / asset error rather than a missing custom voice.
           showPlaybackError(
-            missingCustom
-              ? `Your voice recording for "${meditation.title}" is missing. Re-record from the Voice tab to restore it.`
-              : `Could not play "${meditation.title}". Check your connection.`,
+            `Could not play "${meditation.title}". Check your connection.`,
           );
         }
         setIsPlaying(false);
