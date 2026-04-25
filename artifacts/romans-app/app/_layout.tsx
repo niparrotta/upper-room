@@ -24,6 +24,7 @@ import {
 import { PlaylistsProvider } from "@/context/PlaylistsContext";
 import { initializeRevenueCat, SubscriptionProvider } from "@/lib/revenuecat";
 import { initAnalytics } from "@/services/analyticsBoot";
+import { ENABLE_STARTUP_SERVICES } from "@/constants/featureFlags";
 import { logActivateApp } from "@/services/metaAnalytics";
 import {
   addNotificationListeners,
@@ -55,6 +56,7 @@ function GatedNav() {
   // them mounted proves the listener wiring works end-to-end and gives
   // follow-up tasks an obvious place to add tap-to-route logic.
   useEffect(() => {
+    if (!ENABLE_STARTUP_SERVICES) return;
     const cleanup = addNotificationListeners();
     return cleanup;
   }, []);
@@ -65,6 +67,7 @@ function GatedNav() {
   // here we only need to handle subsequent foregrounds. Safe no-op when
   // Meta tracking is not configured.
   useEffect(() => {
+    if (!ENABLE_STARTUP_SERVICES) return;
     let lastState: AppStateStatus = AppState.currentState;
     const sub = AppState.addEventListener("change", (next) => {
       if (lastState !== "active" && next === "active") {
@@ -80,6 +83,7 @@ function GatedNav() {
   // registration helper internally dedupes against AsyncStorage so this
   // is cheap on cold-starts where the same user signs back in.
   useEffect(() => {
+    if (!ENABLE_STARTUP_SERVICES) return;
     if (!authReady) return;
     if (!token) return;
     void registerForPushNotifications(token);
@@ -172,6 +176,7 @@ export default function RootLayout() {
   // `addOp_RJS`). Both initialisers are idempotent so this runs once
   // for the lifetime of the app process.
   useEffect(() => {
+    if (!ENABLE_STARTUP_SERVICES) return;
     try {
       initAnalytics();
     } catch (err) {

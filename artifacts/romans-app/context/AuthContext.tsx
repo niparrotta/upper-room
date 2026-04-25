@@ -26,6 +26,7 @@ import {
 } from "@/services/api";
 import { unregisterPushNotifications } from "@/services/notifications";
 import { secureDelete, secureGet, secureSet } from "@/services/secureStorage";
+import { ENABLE_STARTUP_SERVICES } from "@/constants/featureFlags";
 
 const STORAGE_KEY_TOKEN = "romans_auth_token";
 
@@ -48,6 +49,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
+    if (!ENABLE_STARTUP_SERVICES) {
+      // Crash-isolation: skip SecureStore/AsyncStorage hydration entirely.
+      // Auth starts unauthenticated; user can sign in normally.
+      setReady(true);
+      return;
+    }
     let cancelled = false;
     secureGet(STORAGE_KEY_TOKEN).then(async (saved) => {
       if (cancelled) return;
