@@ -15,6 +15,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { CUSTOM_PLAYLIST_GRADIENTS } from "@/constants/moods";
 import { usePlaylists } from "@/context/PlaylistsContext";
 import { useColors } from "@/hooks/useColors";
 
@@ -22,12 +23,21 @@ export default function NewPlaylistScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { createPlaylist } = usePlaylists();
+  const { playlists, createPlaylist } = usePlaylists();
 
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
 
   const topPad = Platform.OS === "web" ? 67 + 16 : insets.top + 16;
+
+  // Preview the gradient the new playlist will land on once created.
+  // The Library tile cycles CUSTOM_PLAYLIST_GRADIENTS by index, so the
+  // next slot is `playlists.length % len`. Keeps the create surface
+  // visually in sync with the eventual tile + detail hero (task-300).
+  const previewGradient =
+    CUSTOM_PLAYLIST_GRADIENTS[
+      playlists.length % CUSTOM_PLAYLIST_GRADIENTS.length
+    ];
 
   const handleBack = () => {
     Haptics.selectionAsync();
@@ -85,107 +95,115 @@ export default function NewPlaylistScreen() {
           </Pressable>
         </View>
 
+        {/* Hero card — same premium card pattern as the user-playlist
+            detail hero (task-300/303): cycled gradient + soft icon chip
+            top-left + large low-opacity "list" watermark bottom-right +
+            gold uppercase meta line. The name input lives where the
+            title goes on the detail hero, so the create surface
+            previews the look the new playlist will have. */}
         <View
           style={[
-            styles.card,
-            {
-              backgroundColor: "rgba(212,175,55,0.08)",
-              borderColor: "rgba(212,175,55,0.40)",
-            },
+            styles.heroCard,
+            { borderColor: "rgba(212,175,55,0.30)" },
           ]}
         >
-          <Text
-            style={[
-              styles.eyebrow,
-              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-            ]}
+          <LinearGradient
+            colors={previewGradient}
+            style={StyleSheet.absoluteFillObject}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+          />
+          {/* Watermark — large low-opacity "list" icon in the
+              bottom-right. Pointer events disabled so the hero stays
+              tap-inert and never blocks the name input. */}
+          <View
+            pointerEvents="none"
+            style={styles.heroWatermark}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
           >
-            NEW PLAYLIST
-          </Text>
-          <Text
-            style={[
-              styles.title,
-              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            Name your playlist
-          </Text>
-          <Text
-            style={[
-              styles.subtitle,
-              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            Add meditations from the Library afterwards.
-          </Text>
+            <Feather name="list" size={120} color={colors.cream} />
+          </View>
+          {/* Soft icon chip — same recipe as the Library tile's
+              user-playlist chip + detail hero, scaled to 40px. */}
+          <View style={styles.heroIconChip}>
+            <Feather name="list" size={18} color={colors.cream} />
+          </View>
+          <View style={styles.heroBody}>
+            <TextInput
+              value={name}
+              onChangeText={setName}
+              placeholder="Name your playlist"
+              placeholderTextColor="rgba(245,234,209,0.55)"
+              autoFocus
+              returnKeyType="done"
+              onSubmitEditing={handleCreate}
+              maxLength={40}
+              style={[
+                styles.nameInput,
+                {
+                  color: colors.cream,
+                  fontFamily: "Inter_600SemiBold",
+                },
+              ]}
+            />
+            <Text
+              style={[
+                styles.heroMeta,
+                { color: colors.gold, fontFamily: "Inter_500Medium" },
+              ]}
+            >
+              NEW PLAYLIST
+            </Text>
+          </View>
+        </View>
 
-          <TextInput
-            value={name}
-            onChangeText={setName}
-            placeholder="Morning calm"
-            placeholderTextColor={colors.creamMuted}
-            autoFocus
-            returnKeyType="done"
-            onSubmitEditing={handleCreate}
-            maxLength={40}
-            style={[
-              styles.input,
+        <View style={styles.actions}>
+          <Pressable
+            onPress={handleBack}
+            style={({ pressed }) => [
+              styles.cancelBtn,
               {
-                color: colors.cream,
                 borderColor: colors.border,
-                backgroundColor: "rgba(255,255,255,0.04)",
-                fontFamily: "Inter_500Medium",
+                opacity: pressed ? 0.7 : 1,
               },
             ]}
-          />
-
-          <View style={styles.actions}>
-            <Pressable
-              onPress={handleBack}
-              style={({ pressed }) => [
-                styles.cancelBtn,
+          >
+            <Text
+              style={[
+                styles.cancelText,
                 {
-                  borderColor: colors.border,
-                  opacity: pressed ? 0.7 : 1,
+                  color: colors.creamMuted,
+                  fontFamily: "Inter_500Medium",
                 },
               ]}
             >
-              <Text
-                style={[
-                  styles.cancelText,
-                  {
-                    color: colors.creamMuted,
-                    fontFamily: "Inter_500Medium",
-                  },
-                ]}
-              >
-                Cancel
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={handleCreate}
-              disabled={!name.trim() || busy}
-              style={({ pressed }) => [
-                styles.createBtn,
+              Cancel
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={handleCreate}
+            disabled={!name.trim() || busy}
+            style={({ pressed }) => [
+              styles.createBtn,
+              {
+                backgroundColor: colors.gold,
+                opacity: !name.trim() || busy ? 0.5 : pressed ? 0.85 : 1,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.createText,
                 {
-                  backgroundColor: colors.gold,
-                  opacity: !name.trim() || busy ? 0.5 : pressed ? 0.85 : 1,
+                  color: colors.deepNavy,
+                  fontFamily: "Inter_600SemiBold",
                 },
               ]}
             >
-              <Text
-                style={[
-                  styles.createText,
-                  {
-                    color: colors.deepNavy,
-                    fontFamily: "Inter_600SemiBold",
-                  },
-                ]}
-              >
-                {busy ? "Creating…" : "Create Playlist"}
-              </Text>
-            </Pressable>
-          </View>
+              {busy ? "Creating…" : "Create Playlist"}
+            </Text>
+          </Pressable>
         </View>
       </KeyboardAvoidingView>
     </View>
@@ -198,7 +216,7 @@ const styles = StyleSheet.create({
   headerRow: {
     flexDirection: "row",
     alignItems: "center",
-    marginBottom: 24,
+    marginBottom: 10,
   },
   backBtn: {
     width: 40,
@@ -208,40 +226,64 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  card: {
-    borderRadius: 22,
+  // Hero card mirrors the user-playlist detail hero so the visual
+  // language carries through: same radius/border, soft icon chip,
+  // large watermark, gold meta line, consistent minHeight footprint.
+  heroCard: {
+    borderRadius: 18,
     borderWidth: 1,
-    paddingHorizontal: 20,
-    paddingVertical: 24,
-    gap: 8,
+    paddingHorizontal: 18,
+    paddingTop: 16,
+    paddingBottom: 18,
+    overflow: "hidden",
+    marginBottom: 16,
+    minHeight: 158,
+    gap: 14,
   },
-  eyebrow: {
-    fontSize: 10,
-    letterSpacing: 1.6,
-    textTransform: "uppercase",
+  heroIconChip: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(255,255,255,0.10)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.18)",
+    alignItems: "center",
+    justifyContent: "center",
   },
-  title: {
-    fontSize: 24,
-    lineHeight: 30,
+  heroWatermark: {
+    position: "absolute",
+    right: -14,
+    bottom: -22,
+    opacity: 0.10,
+  },
+  heroBody: {
+    gap: 4,
+  },
+  // Name input sits where the title goes on the detail hero — same
+  // type scale and weight as `heroTitle`, but rendered as a TextInput
+  // with no border so it reads as inline editable text rather than a
+  // form field. The placeholder doubles as the screen's prompt.
+  nameInput: {
+    fontSize: 22,
+    lineHeight: 28,
     letterSpacing: -0.4,
+    paddingVertical: 0,
+    paddingHorizontal: 0,
   },
-  subtitle: {
-    fontSize: 13,
-    lineHeight: 18,
-    marginBottom: 12,
-  },
-  input: {
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 16,
+  // Gold accent meta line — matches the detail hero's `heroMeta`
+  // exactly so the create surface and the eventual playlist hero
+  // share the same lockstep look.
+  heroMeta: {
+    fontSize: 12,
+    lineHeight: 16,
+    letterSpacing: 0.3,
+    textTransform: "uppercase",
+    marginTop: 2,
   },
   actions: {
     flexDirection: "row",
     gap: 10,
     justifyContent: "flex-end",
-    marginTop: 6,
   },
   cancelBtn: {
     paddingHorizontal: 16,
