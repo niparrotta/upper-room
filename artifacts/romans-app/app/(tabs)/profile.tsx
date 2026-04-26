@@ -45,6 +45,7 @@ import {
   hasUsedFreeGeneration,
 } from "@/services/api";
 import type { DefaultVoice, VoicePreference } from "@/services/bundledAudio";
+import { openContactSupport } from "@/services/contactSupport";
 
 // ─── Bulk-generate sub-component ──────────────────────────────────────────
 // Lives in this file (kept colocated with the only screen that renders it)
@@ -808,6 +809,11 @@ export default function ProfileScreen() {
     } finally {
       setNameSaving(false);
     }
+  };
+
+  const handleContactSupport = () => {
+    Haptics.selectionAsync().catch(() => {});
+    void openContactSupport(user);
   };
 
   const handleSignOut = () => {
@@ -1869,6 +1875,66 @@ export default function ProfileScreen() {
             </View>
           </>
         )}
+
+        {/* Support — placed at the end for both signed-in and signed-out
+            users so anyone managing their account can reach support
+            without signing in or out first. Opens the user's mail app
+            pre-addressed to the support inbox. */}
+        <SectionHeader
+          title="Support"
+          subtitle="Questions, feedback, or trouble? We'd love to hear from you."
+          colors={colors}
+        />
+        <Pressable
+          onPress={handleContactSupport}
+          accessibilityRole="button"
+          accessibilityLabel="Contact support"
+          accessibilityHint="Opens your mail app with a new message to support"
+          style={({ pressed }) => [
+            styles.card,
+            styles.supportCard,
+            {
+              backgroundColor: "rgba(255,255,255,0.025)",
+              borderColor: "rgba(212,175,55,0.28)",
+              opacity: pressed ? 0.85 : 1,
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.supportIcon,
+              {
+                backgroundColor: "rgba(212,175,55,0.16)",
+                borderColor: "rgba(212,175,55,0.40)",
+              },
+            ]}
+          >
+            <Feather name="mail" size={18} color={colors.gold} />
+          </View>
+          <View style={styles.supportText}>
+            <Text
+              style={[
+                styles.cardTitle,
+                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Contact Support
+            </Text>
+            <Text
+              style={[
+                styles.cardBody,
+                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+              ]}
+            >
+              Email us and we'll get back to you.
+            </Text>
+          </View>
+          <Feather
+            name="chevron-right"
+            size={18}
+            color={colors.creamMuted}
+          />
+        </Pressable>
       </ScrollView>
     </View>
   );
@@ -2358,4 +2424,21 @@ const styles = StyleSheet.create({
     textAlign: "center",
     paddingHorizontal: 8,
   },
+
+  // Support row — laid out horizontally inside the standard card surface
+  // so it reads as a tappable, navigable row.
+  supportCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+  },
+  supportIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  supportText: { flex: 1, gap: 2 },
 });

@@ -18,6 +18,7 @@ import { MINI_PLAYER_HEIGHT } from "@/components/MiniPlayer";
 import { useAuth } from "@/context/AuthContext";
 import { useMeditation } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
+import { openContactSupport } from "@/services/contactSupport";
 
 const SCRIPTURE_BODY = `"Do not conform to the pattern of this world, but be transformed by the renewing of your mind. Then you will be able to test and approve what God's will is — his good, pleasing and perfect will."`;
 const SCRIPTURE_REF = "— Romans 12:2";
@@ -50,6 +51,11 @@ export default function AboutScreen() {
   const router = useRouter();
   const { currentTrack } = useMeditation();
   const { user } = useAuth();
+
+  const handleContactSupport = () => {
+    Haptics.selectionAsync().catch(() => {});
+    void openContactSupport(user);
+  };
 
   const handleTryYourVoice = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
@@ -348,6 +354,65 @@ export default function AboutScreen() {
             more voice meditations.
           </Text>
         </View>
+
+        {/* Support section — opens the user's mail app pre-addressed to
+            niparrotta@gmail.com. Available without sign-in so anyone
+            who can reach this screen can reach support. */}
+        <SectionHeader
+          title="Support"
+          subtitle="Questions, feedback, or trouble? We'd love to hear from you."
+          colors={colors}
+        />
+        <Pressable
+          onPress={handleContactSupport}
+          accessibilityRole="button"
+          accessibilityLabel="Contact support"
+          accessibilityHint="Opens your mail app with a new message to support"
+          style={({ pressed }) => [
+            styles.card,
+            styles.supportCard,
+            {
+              backgroundColor: "rgba(255,255,255,0.025)",
+              borderColor: "rgba(212,175,55,0.28)",
+              opacity: pressed ? 0.85 : 1,
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.supportIcon,
+              {
+                backgroundColor: "rgba(212,175,55,0.16)",
+                borderColor: "rgba(212,175,55,0.40)",
+              },
+            ]}
+          >
+            <Feather name="mail" size={18} color={colors.gold} />
+          </View>
+          <View style={styles.supportText}>
+            <Text
+              style={[
+                styles.cardTitle,
+                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Contact Support
+            </Text>
+            <Text
+              style={[
+                styles.body,
+                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+              ]}
+            >
+              Email us and we'll get back to you.
+            </Text>
+          </View>
+          <Feather
+            name="chevron-right"
+            size={18}
+            color={colors.creamMuted}
+          />
+        </Pressable>
       </ScrollView>
     </View>
   );
@@ -521,4 +586,21 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
   },
+
+  // Support row — laid out horizontally inside the standard card surface
+  // so it reads as a tappable, navigable row.
+  supportCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+  },
+  supportIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  supportText: { flex: 1, gap: 2 },
 });
