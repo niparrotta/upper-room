@@ -32,25 +32,61 @@ const MIN_RECORDING_SECONDS = 30;
 // the breaks. A centered dot is rendered between segments as a soft visual
 // rest marker, and the on-screen pacing guide highlights one segment at a
 // time at the target meditative cadence.
+//
+// Task #329: every segment is kept short enough (~≤ 32 chars) to render on
+// one line inside the centered teleprompter on standard phone widths
+// (including narrower devices like the iPhone Mini / SE) without any
+// horizontal clipping. The previous longer lines were split at natural
+// breath pauses so the prose itself is unchanged — only the line breaks
+// move. Total word count is preserved, so the pacing math (which sums
+// per-segment word counts at TARGET_WPS) still produces the same overall
+// reading duration.
 const SCRIPT_SEGMENTS = [
   "Hello.",
-  "Take a slow breath, and read this gently —",
+  "Take a slow breath,",
+  "and read this gently —",
   "as if you were comforting yourself",
   "at the end of a long day.",
   "Picture a quiet morning,",
   "soft light through the window,",
   "a warm cup in your hand,",
-  "and nothing at all you need to rush toward.",
-  "Let each word land softly. Pause between sentences.",
-  "Speak the way you would speak to someone you love,",
+  "and nothing at all",
+  "you need to rush toward.",
+  "Let each word land softly.",
+  "Pause between sentences.",
+  "Speak the way you would speak",
+  "to someone you love,",
   "who simply needs to feel safe.",
   "There is no hurry here.",
-  "Your meditations will sound the way you sound right now,",
-  "so let your voice be calm, steady, and unhurried.",
+  "Your meditations will sound",
+  "the way you sound right now,",
+  "so let your voice be calm,",
+  "steady, and unhurried.",
 ];
 
 function countWords(text: string): number {
   return text.split(/\s+/).filter((w) => /[A-Za-z']/.test(w)).length;
+}
+
+// Task #329 guardrail. Each script segment must fit on one centered line in
+// the teleprompter at the default font size on standard phone widths
+// (including narrow devices like iPhone Mini / SE). 36 chars is the empirical
+// safe upper bound for Inter_500Medium 16px inside the current 24-px-padded
+// ScrollView + 16-px-padded segment row. Going above this risks the
+// horizontal clipping we just fixed. We only warn in dev so that an
+// accidental copy edit surfaces in the console immediately, without breaking
+// the production app if someone intentionally wants a slightly longer line.
+if (__DEV__) {
+  const MAX_SEGMENT_CHARS = 36;
+  for (const segment of SCRIPT_SEGMENTS) {
+    if (segment.length > MAX_SEGMENT_CHARS) {
+      console.warn(
+        `[record.tsx] Script segment "${segment}" is ${segment.length} chars ` +
+          `(> ${MAX_SEGMENT_CHARS}). It may clip in the teleprompter on ` +
+          `narrow phone widths. Split it at a natural breath pause.`,
+      );
+    }
+  }
 }
 
 const SEGMENT_WORD_COUNTS = SCRIPT_SEGMENTS.map(countWords);
