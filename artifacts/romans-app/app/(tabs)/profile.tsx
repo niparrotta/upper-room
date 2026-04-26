@@ -1433,7 +1433,14 @@ export default function ProfileScreen() {
               colors={colors}
             />
 
-            {user.customVoiceId && chosenMeditation ? (
+            {user.customVoiceId ? (
+              // Voice-on-file card. Gated on `customVoiceId` ALONE so the
+              // bulk-generate, library-refresh, and re-record/delete
+              // actions remain reachable even when `chosenMeditationId`
+              // is null (task-314: an unlimited / premium account that
+              // re-recorded after a server-side reset can still hit
+              // "Generate all in my voice" without first having to pick
+              // a chosen meditation).
               <View
                 style={[
                   styles.card,
@@ -1470,11 +1477,11 @@ export default function ProfileScreen() {
                     },
                   ]}
                 >
-                  "{chosenMeditation.title}" plays in your own voice and appears
-                  first when you press Loop All. The other three meditations
-                  play in your default voice.
+                  {chosenMeditation
+                    ? `"${chosenMeditation.title}" plays in your own voice and appears first when you press Loop All. The other three meditations play in your default voice.`
+                    : "Your voice is saved to the cloud. Generate any meditation in your voice from the library, or use the bulk action below."}
                 </Text>
-                {isLocked ? (
+                {isLocked && chosenMeditation ? (
                   <View
                     style={[
                       styles.lockedBanner,

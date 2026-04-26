@@ -488,7 +488,28 @@ router.post("/generate", requireAuth, async (req, res) => {
   const user = req.user!;
   const { meditationId } = req.body ?? {};
 
+  // Structured INFO log at request entry. Pairs with the per-stage
+  // logs below so a single user-visible "audio didn't save" report
+  // can be traced through cache hits, ElevenLabs render, persist
+  // retries, and lock advancement (task-314).
+  req.log.info(
+    {
+      userId: user.id,
+      email: user.email,
+      meditationId: meditationId ?? null,
+      hasVoice: !!user.customVoiceId,
+      voiceId: user.customVoiceId,
+      chosenMeditationId: user.chosenMeditationId,
+      meditationGeneratedAt: user.meditationGeneratedAt,
+    },
+    "[generate] start",
+  );
+
   if (!user.customVoiceId) {
+    req.log.warn(
+      { userId: user.id, email: user.email, meditationId },
+      "[generate] no custom voice on file",
+    );
     res.status(400).json({
       error: "no_voice",
       message: "Record your voice first before generating audio.",
@@ -498,6 +519,10 @@ router.post("/generate", requireAuth, async (req, res) => {
 
   const meditation = MEDITATIONS.find((m) => m.id === meditationId);
   if (!meditation) {
+    req.log.warn(
+      { userId: user.id, email: user.email, meditationId },
+      "[generate] unknown meditation id",
+    );
     res.status(400).json({ error: "Meditation not found" });
     return;
   }
@@ -851,11 +876,27 @@ router.post("/generate", requireAuth, async (req, res) => {
       req.log.warn({ writeErr }, "Failed to write custom audio cache file");
     }
 
+    req.log.info(
+      {
+        userId: user.id,
+        email: user.email,
+        meditationId: meditation.id,
+        voiceId: user.customVoiceId,
+        renderVersion: AUDIO_RENDER_VERSION,
+        bytes: audioBytes.length,
+        lockAdvanced: !isLocked,
+      },
+      "[generate] success",
+    );
+
     res.setHeader("Content-Type", "audio/mpeg");
     res.setHeader("Content-Length", audioBytes.length);
     res.send(audioBytes);
   } catch (err) {
-    req.log.error({ err }, "TTS generation error");
+    req.log.error(
+      { err, userId: user.id, email: user.email },
+      "[generate] unexpected error",
+    );
     res.status(500).json({ error: "Internal server error" });
   }
 });
@@ -1098,12 +1139,37 @@ router.post("/clone-voice", requireAuth, async (req, res) => {
   const { name, description, audioBase64, meditationId, audioMimeType } =
     req.body ?? {};
 
+  // Structured INFO log at request entry so we can correlate every
+  // user-facing failure ("voice didn't save") to a specific request.
+  // Includes the size of the upload so a missing/truncated body shows
+  // up here before we even hit ElevenLabs (task-314).
+  req.log.info(
+    {
+      userId: user.id,
+      email: user.email,
+      meditationId: meditationId ?? null,
+      audioBase64Length:
+        typeof audioBase64 === "string" ? audioBase64.length : 0,
+      audioMimeType: audioMimeType ?? null,
+      hadPriorVoice: !!user.customVoiceId,
+    },
+    "[clone-voice] start",
+  );
+
   if (!audioBase64) {
+    req.log.warn(
+      { userId: user.id, email: user.email },
+      "[clone-voice] missing audioBase64",
+    );
     res.status(400).json({ error: "audioBase64 is required" });
     return;
   }
 
   if (meditationId && !MEDITATION_IDS.has(meditationId)) {
+    req.log.warn(
+      { userId: user.id, email: user.email, meditationId },
+      "[clone-voice] invalid meditationId",
+    );
     res.status(400).json({ error: "Invalid meditationId" });
     return;
   }
@@ -1189,7 +1255,15 @@ router.post("/clone-voice", requireAuth, async (req, res) => {
 
     if (!response.ok) {
       const errText = await response.text();
-      req.log.error({ status: response.status, errText }, "Voice clone error");
+      req.log.error(
+        {
+          userId: user.id,
+          email: user.email,
+          status: response.status,
+          errText,
+        },
+        "[clone-voice] ElevenLabs voice add failed",
+      );
 
       if (errText.includes("paid_plan_required") || errText.includes("can_not_use_instant_voice_cloning")) {
         res.status(402).json({
@@ -1214,6 +1288,10 @@ router.post("/clone-voice", requireAuth, async (req, res) => {
 
     const data = (await response.json()) as { voice_id?: string };
     if (!data.voice_id) {
+      req.log.error(
+        { userId: user.id, email: user.email },
+        "[clone-voice] ElevenLabs returned no voice_id",
+      );
       res.status(502).json({ error: "Voice cloning returned no id" });
       return;
     }
@@ -1225,11 +1303,66 @@ router.post("/clone-voice", requireAuth, async (req, res) => {
     };
     if (meditationId) updates.chosenMeditationId = meditationId;
 
-    const [updated] = await db
-      .update(usersTable)
-      .set(updates)
-      .where(eq(usersTable.id, user.id))
-      .returning();
+    let updated: typeof usersTable.$inferSelect | undefined;
+    try {
+      const rows = await db
+        .update(usersTable)
+        .set(updates)
+        .where(eq(usersTable.id, user.id))
+        .returning();
+      updated = rows[0];
+    } catch (dbErr) {
+      // The voice already lives in ElevenLabs at this point. Surface a
+      // 500 so the client doesn't believe the clone "succeeded" when
+      // we couldn't durably attach it to the user. Strict-durability
+      // contract: a 2xx response from this endpoint guarantees both
+      // (a) the voice is created at ElevenLabs AND (b) the user row
+      // carries the new customVoiceId.
+      req.log.error(
+        {
+          err: dbErr,
+          userId: user.id,
+          email: user.email,
+          voiceId: data.voice_id,
+        },
+        "[clone-voice] persist failed AFTER ElevenLabs clone — refusing to claim success",
+      );
+      res.status(500).json({
+        error: "persist_failed",
+        message:
+          "We cloned your voice but could not save it to your account. Please try again.",
+      });
+      return;
+    }
+
+    if (!updated || updated.customVoiceId !== data.voice_id) {
+      req.log.error(
+        {
+          userId: user.id,
+          email: user.email,
+          voiceId: data.voice_id,
+          updatedVoiceId: updated?.customVoiceId ?? null,
+        },
+        "[clone-voice] persist returned unexpected user row",
+      );
+      res.status(500).json({
+        error: "persist_failed",
+        message:
+          "We cloned your voice but could not save it to your account. Please try again.",
+      });
+      return;
+    }
+
+    req.log.info(
+      {
+        userId: user.id,
+        email: user.email,
+        voiceId: updated.customVoiceId,
+        voiceName: updated.customVoiceName,
+        chosenMeditationId: updated.chosenMeditationId,
+      },
+      "[clone-voice] success",
+    );
 
     res.json({
       voice_id: updated.customVoiceId,
@@ -1237,7 +1370,10 @@ router.post("/clone-voice", requireAuth, async (req, res) => {
       chosen_meditation_id: updated.chosenMeditationId,
     });
   } catch (err) {
-    req.log.error({ err }, "Voice clone error");
+    req.log.error(
+      { err, userId: user.id, email: user.email },
+      "[clone-voice] unexpected error",
+    );
     res.status(500).json({ error: "Internal server error" });
   }
 });
