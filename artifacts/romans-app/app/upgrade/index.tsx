@@ -233,9 +233,9 @@ export default function UpgradePickMeditationScreen() {
               { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
             ]}
           >
-            You can generate any meditation in your own voice as many times as
-            you like, and Premium meditations are unlocked. Pick a meditation
-            from the library whenever you&apos;re ready.
+            You can generate up to 50 meditations per month in your own
+            voice, and all Premium meditations are unlocked. Pick one from
+            the library whenever you&apos;re ready.
           </Text>
 
           <Pressable
@@ -494,8 +494,8 @@ export default function UpgradePickMeditationScreen() {
               { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
             ]}
           >
-            Want more? Premium unlocks unlimited voice meditations and full
-            access.
+            Want more? Premium unlocks 50 voice meditations per month plus
+            full access.
           </Text>
 
           <Pressable
