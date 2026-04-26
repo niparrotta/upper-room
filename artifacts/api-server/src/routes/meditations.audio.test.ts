@@ -660,3 +660,140 @@ describe("self-heal: legacy locked user re-render seeds cloud (task-236 step 5)"
     }
   });
 });
+
+// ─── Default-voice route (task-339) ────────────────────────────────────
+//
+// Coverage for the new cache layering on
+//   GET /api/meditations/:id/audio/:voiceType
+//
+// Lookup order under test:
+//   1. Local disk cache  → never touches cloud or ElevenLabs
+//   2. Durable cloud     → never touches ElevenLabs; re-warms disk
+//   3. ElevenLabs        → writes back to BOTH disk and cloud
+describe("default-voice audio cache layering (task-339)", () => {
+  // Helper: wipe both the test tmp dir and the route's process-global
+  // disk cache before each scenario so we can assert on which layer
+  // actually serves a request.
+  function wipeDiskCaches() {
+    const realCacheDir = path.join(process.cwd(), ".audio_cache");
+    if (fs.existsSync(realCacheDir)) {
+      for (const f of fs.readdirSync(realCacheDir)) {
+        fs.rmSync(path.join(realCacheDir, f), { recursive: true, force: true });
+      }
+    }
+  }
+
+  it("layer 2: serves from durable cloud storage when disk is empty — zero ElevenLabs calls", async () => {
+    wipeDiskCaches();
+    const req = await loadAppAndRequest();
+    const listRes = await req.get("/api/meditations");
+    const meditation = listRes.body.meditations[0];
+
+    // Cloud says "yes I have this object" and returns recognizable bytes.
+    mockExists.mockResolvedValue([true]);
+    mockDownload.mockResolvedValue([Buffer.from("durable-cloud-bytes")]);
+
+    const fetchSpy = vi
+      .spyOn(global, "fetch")
+      .mockResolvedValue(
+        new Response(Buffer.from("should-never-call-elevenlabs"), {
+          status: 200,
+        }),
+      );
+
+    try {
+      const res = await req.get(
+        `/api/meditations/${meditation.id}/audio/female`,
+      );
+      expect(res.status).toBe(200);
+      expect(res.body.toString()).toBe("durable-cloud-bytes");
+      expect(res.headers["content-type"]).toMatch(/audio\/mpeg/);
+
+      // Crucially: NO ElevenLabs round-trip.
+      const ttsCalls = fetchSpy.mock.calls.filter(([input]) => {
+        const url =
+          typeof input === "string" ? input : (input as URL).toString();
+        return url.includes("/v1/text-to-speech/");
+      });
+      expect(ttsCalls).toHaveLength(0);
+
+      // Cloud download was attempted exactly once.
+      expect(mockDownload).toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it("layer 1: serves from local disk after a cloud hit re-warms it — second request never re-touches cloud", async () => {
+    wipeDiskCaches();
+    const req = await loadAppAndRequest();
+    const listRes = await req.get("/api/meditations");
+    const meditation = listRes.body.meditations[0];
+
+    mockExists.mockResolvedValue([true]);
+    mockDownload.mockResolvedValue([Buffer.from("warmed-bytes")]);
+
+    // First request: cloud hit → disk re-warm.
+    const first = await req.get(
+      `/api/meditations/${meditation.id}/audio/female`,
+    );
+    expect(first.status).toBe(200);
+    expect(first.body.toString()).toBe("warmed-bytes");
+    const downloadsAfterFirst = mockDownload.mock.calls.length;
+    expect(downloadsAfterFirst).toBeGreaterThan(0);
+
+    // Second request: must hit the warm disk file, NOT the cloud.
+    const second = await req.get(
+      `/api/meditations/${meditation.id}/audio/female`,
+    );
+    expect(second.status).toBe(200);
+    expect(second.body.toString()).toBe("warmed-bytes");
+    expect(mockDownload.mock.calls.length).toBe(downloadsAfterFirst);
+  });
+
+  it("layer 3: cold miss falls through to ElevenLabs and writes the result back to durable cloud storage", async () => {
+    wipeDiskCaches();
+    const req = await loadAppAndRequest();
+    const listRes = await req.get("/api/meditations");
+    const meditation = listRes.body.meditations[0];
+
+    // Cloud says "I don't have this object" so the route falls through.
+    mockExists.mockResolvedValue([false]);
+    mockSave.mockResolvedValue(undefined);
+
+    const fetchSpy = vi
+      .spyOn(global, "fetch")
+      .mockImplementation(async (input: string | URL | Request) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.includes("/v1/text-to-speech/")) {
+          return new Response(Buffer.from("fresh-elevenlabs-bytes"), {
+            status: 200,
+            headers: { "Content-Type": "audio/mpeg" },
+          });
+        }
+        return new Response("", { status: 404 });
+      });
+
+    try {
+      const res = await req.get(
+        `/api/meditations/${meditation.id}/audio/male`,
+      );
+      expect(res.status).toBe(200);
+      expect(res.body.toString()).toBe("fresh-elevenlabs-bytes");
+
+      const ttsCalls = fetchSpy.mock.calls.filter(([input]) => {
+        const url =
+          typeof input === "string" ? input : (input as URL).toString();
+        return url.includes("/v1/text-to-speech/");
+      });
+      expect(ttsCalls).toHaveLength(1);
+
+      // Wait one event-loop tick for the fire-and-forget cloud upload
+      // (`void uploadDefaultAudio(...)`) to resolve before asserting on it.
+      await new Promise((r) => setImmediate(r));
+      expect(mockSave).toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+});

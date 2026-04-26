@@ -99,7 +99,7 @@ Expo mobile app for Bible-based audio meditations.
   - **Verify on a future build:** `curl -X POST $EXPO_PUBLIC_DOMAIN/api/auth/signup -H 'Content-Type: application/json' -d '{"email":"check-'$RANDOM'@example.com","password":"testpass1"}'` — the response's `user` should include `email`, `tier: "free"`, and friends. If you see `"user":{}`, the deployment is stale (or the await regression came back) and Premium gating will be broken for everyone.
 - `meditations.ts`:
   - `GET /api/meditations` — list
-  - `GET /api/meditations/:id/audio/:voice` — public default-voice MP3 (used to seed bundled assets)
+  - `GET /api/meditations/:id/audio/:voice` — public default-voice MP3. **Lookup order (Task #339):** local disk cache (`.audio_cache`, ephemeral) → durable cloud cache (`<PRIVATE_OBJECT_DIR>/default-audio/<voiceType>/<meditationId>__<textHash>.mp3` via `lib/defaultAudioStore.ts`) → ElevenLabs (cold miss only). On a cold miss the bytes are written back to BOTH layers so subsequent requests, including across deploys, never re-bill ElevenLabs. Logs include a `source: "disk" | "cloud" | "elevenlabs"` field for observability.
   - `POST /api/meditations/clone-voice` (auth) — clones voice, persists `customVoiceId`/`customVoiceName`/`chosenMeditationId` on user
   - `POST /api/meditations/generate` (auth) — TTS in user's custom voice
   - `DELETE /api/meditations/voice` (auth) — clears custom voice
@@ -108,6 +108,12 @@ Expo mobile app for Bible-based audio meditations.
   - `DELETE /api/notifications/register-token` (auth) — clears token (sign-out / permission revocation)
   - `POST /api/notifications/test` (auth) — sends "Hello from Romans 12:2" to the user's stored token via `expo-server-sdk` (wraps chunking + ticket handling + DeviceNotRegistered cleanup in `lib/notifications.ts`)
 - `lib/db/src/schema/users.ts` — `users` (now includes `expo_push_token` + `push_token_updated_at`) + `sessions` tables
+
+**Pre-generating premium default audio (Task #339):**
+- The 25 premium meditations × 2 default voices (Sarah + Josh) = 50 MP3s are pre-rendered ONCE and stored in durable cloud storage. Without this, every fresh deploy wipes `.audio_cache` and silently re-bills ElevenLabs for the same renders.
+- **Run `pnpm --filter @workspace/api-server pregen-default-audio`** after: a fresh deploy, any premium meditation text edit, or a bump of `AUDIO_RENDER_VERSION` in `routes/meditations.ts`. The command builds the server bundle and runs `dist/scripts/pregenDefaultAudio.mjs`, which iterates premium × voice pairs, skips anything already in cloud storage at the current text hash, and uploads the rest. It exits 0 on success, 1 if any render or upload failed, and prints a final summary line: `[pregen] generated=X skipped=Y failed=Z total=N`.
+- **Verify it worked:** `[pregen] skipped=50` on a re-run means every tuple is durably cached. After a fresh deploy, the first request for any premium default audio should log `source: "cloud"` (not `"elevenlabs"`); see `lib/logger.ts` output for the `[default-audio] cache hit` lines.
+- **Cost:** ~50 ElevenLabs calls on the first run, $0 afterwards until a text edit or version bump. Old-text-hash files stay in cloud storage but are no longer served (the new hash means a new object name).
 
 **iOS Push Notifications (Task #130):**
 - Client: `services/notifications.ts` — sets foreground handler, requests permission (skips on web + simulator), gets token via `Notifications.getExpoPushTokenAsync({ projectId })`, POSTs to `/api/notifications/register-token` (deduped against `AsyncStorage["romans_expo_push_token"]`).

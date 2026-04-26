@@ -23,6 +23,11 @@ import {
   persistUserAudioAsset,
   persistUserAudioAssetWithRetry,
 } from "../lib/userAudioStore";
+import {
+  defaultAudioExists,
+  downloadDefaultAudio,
+  uploadDefaultAudio,
+} from "../lib/defaultAudioStore";
 
 const router = Router();
 
@@ -30,13 +35,13 @@ const ELEVENLABS_API_KEY = process.env.ELEVEN_API_KEY || process.env.ELEVENLABS_
 const ELEVENLABS_BASE = "https://api.elevenlabs.io";
 
 // ElevenLabs default voice IDs
-const DEFAULT_VOICES = {
+export const DEFAULT_VOICES = {
   female: "EXAVITQu4vr4xnSDxMaL", // Sarah - warm female voice
   male: "TxGEqnHWrfWFTfGW9XjX",   // Josh - warm male voice
 };
 
 // Deterministic text hash for cache invalidation — if meditation text changes, cache is busted
-function hashText(text: string): string {
+export function hashText(text: string): string {
   let h = 0;
   for (let i = 0; i < text.length; i++) {
     h = (Math.imul(31, h) + text.charCodeAt(i)) | 0;
@@ -69,7 +74,7 @@ const AUDIO_RENDER_VERSION = 3;
 const TTS_OUTPUT_FORMAT_PREFERRED = "mp3_44100_192";
 const TTS_OUTPUT_FORMAT_FALLBACK = "mp3_44100_128";
 
-function meditationVersion(text: string): string {
+export function meditationVersion(text: string): string {
   return `${hashText(text)}_v${AUDIO_RENDER_VERSION}`;
 }
 
@@ -95,7 +100,7 @@ function meditationVersion(text: string): string {
 // KEEP THIS ARRAY IN LOCKSTEP with `MEDITATIONS` in
 // artifacts/romans-app/context/MeditationContext.tsx — id/title/scripture/
 // text/category/order AND the isFree/isPremium/isActive flags must match.
-interface ServerMeditation {
+export interface ServerMeditation {
   id: string;
   title: string;
   scripture: string;
@@ -106,7 +111,7 @@ interface ServerMeditation {
   isActive: boolean;
 }
 
-const ALL_MEDITATIONS: ServerMeditation[] = [
+export const ALL_MEDITATIONS: ServerMeditation[] = [
   {
     id: "peace",
     title: "Peace Guards My Mind",
@@ -363,7 +368,7 @@ const ALL_MEDITATIONS: ServerMeditation[] = [
 // Active meditations only — soft-disabled entries (`isActive: false`) are
 // filtered out here so every read path (GET /, /generate lookup, /audio
 // lookup, MEDITATION_IDS membership) automatically excludes them.
-const MEDITATIONS: ServerMeditation[] = ALL_MEDITATIONS.filter(
+export const MEDITATIONS: ServerMeditation[] = ALL_MEDITATIONS.filter(
   (m) => m.isActive,
 );
 
@@ -426,7 +431,7 @@ type VoiceSettings = {
  * by plan. We never want a perfectly-good generation to fail just because
  * the plan was downgraded — instead we silently retry at 128 and log it.
  */
-async function ttsWithBitrateFallback(
+export async function ttsWithBitrateFallback(
   voiceId: string,
   text: string,
   voice_settings: VoiceSettings,
@@ -989,15 +994,62 @@ router.get("/:id/audio/:voiceType", async (req, res) => {
 
   const textHash = meditationVersion(meditation.text);
   const cacheFile = path.join(SERVER_AUDIO_CACHE_DIR, `${id}_${voiceType}_${textHash}.mp3`);
+  const voice = voiceType as "female" | "male";
 
+  // Layer 1 — local disk cache (fastest, but ephemeral; wiped on deploy).
   if (fs.existsSync(cacheFile)) {
+    req.log.info(
+      { meditationId: id, voiceType: voice, source: "disk" },
+      "[default-audio] cache hit",
+    );
     res.setHeader("Content-Type", "audio/mpeg");
     res.setHeader("Cache-Control", "public, max-age=86400");
     fs.createReadStream(cacheFile).pipe(res);
     return;
   }
 
-  const targetVoiceId = DEFAULT_VOICES[voiceType as "female" | "male"];
+  // Layer 2 — durable cloud cache (survives deploys; pre-warmed by the
+  // pregen-default-audio script so we never re-pay ElevenLabs for the
+  // 50 default-voice premium renders).
+  try {
+    const cloudBytes = await downloadDefaultAudio({
+      voiceType: voice,
+      meditationId: id,
+      textHash,
+      log: req.log,
+    });
+    if (cloudBytes) {
+      // Re-warm the local disk cache so subsequent requests in this
+      // process avoid even the GCS round-trip. Best-effort.
+      try {
+        fs.writeFileSync(cacheFile, cloudBytes);
+      } catch (writeErr) {
+        req.log.warn({ writeErr }, "Failed to re-warm default-audio disk cache");
+      }
+      req.log.info(
+        {
+          meditationId: id,
+          voiceType: voice,
+          source: "cloud",
+          bytes: cloudBytes.length,
+        },
+        "[default-audio] cache hit",
+      );
+      res.setHeader("Content-Type", "audio/mpeg");
+      res.setHeader("Content-Length", cloudBytes.length);
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      res.send(cloudBytes);
+      return;
+    }
+  } catch (cloudErr) {
+    // Defensive — `downloadDefaultAudio` already swallows its own errors,
+    // but keep a guard so a transient GCS blip never blocks playback.
+    req.log.warn({ cloudErr }, "[default-audio] cloud lookup error");
+  }
+
+  // Layer 3 — ElevenLabs (cold miss; bills the account). Result is
+  // written back to BOTH the local disk cache and durable cloud cache.
+  const targetVoiceId = DEFAULT_VOICES[voice];
   try {
     // Default-voice settings deliberately unchanged from Task #66 — the
     // bundled Sarah/Josh voices already sound calm and meditative at
@@ -1031,11 +1083,32 @@ router.get("/:id/audio/:voiceType", async (req, res) => {
 
     const audioBytes = result.bytes;
 
+    req.log.info(
+      {
+        meditationId: id,
+        voiceType: voice,
+        source: "elevenlabs",
+        bytes: audioBytes.length,
+      },
+      "[default-audio] cold miss — rendered from ElevenLabs",
+    );
+
     try {
       fs.writeFileSync(cacheFile, audioBytes);
     } catch (writeErr) {
       req.log.warn({ writeErr }, "Failed to write audio cache file");
     }
+
+    // Best-effort durable upload — never block playback. The next
+    // request from any user will then hit the cloud cache and avoid
+    // re-billing ElevenLabs for the same render.
+    void uploadDefaultAudio({
+      voiceType: voice,
+      meditationId: id,
+      textHash,
+      bytes: audioBytes,
+      log: req.log,
+    });
 
     res.setHeader("Content-Type", "audio/mpeg");
     res.setHeader("Content-Length", audioBytes.length);
