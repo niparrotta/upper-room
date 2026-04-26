@@ -40,6 +40,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { PurchasesPackage } from "react-native-purchases";
 
+import { PromoRedeemSheet } from "@/components/PromoRedeemSheet";
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
 import {
@@ -129,6 +130,7 @@ export default function PaywallScreen() {
     useState<PurchasesPackage | null>(null);
   const [purchaseError, setPurchaseError] = useState<string | null>(null);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
+  const [promoVisible, setPromoVisible] = useState(false);
 
   const monthlyPackage: PurchasesPackage | null = useMemo(() => {
     if (!currentOffering) return null;
@@ -705,6 +707,30 @@ export default function PaywallScreen() {
         )}
 
         <Pressable
+          onPress={() => {
+            Haptics.selectionAsync();
+            setPromoVisible(true);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Have a promo code?"
+          hitSlop={6}
+          style={({ pressed }) => [
+            styles.promoLink,
+            { opacity: pressed ? 0.6 : 1 },
+          ]}
+        >
+          <Feather name="gift" size={14} color={colors.gold} />
+          <Text
+            style={[
+              styles.promoLinkText,
+              { color: colors.gold, fontFamily: "Inter_500Medium" },
+            ]}
+          >
+            Have a promo code?
+          </Text>
+        </Pressable>
+
+        <Pressable
           onPress={handleRestore}
           disabled={isRestoring}
           accessibilityRole="button"
@@ -859,6 +885,15 @@ export default function PaywallScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <PromoRedeemSheet
+        visible={promoVisible}
+        onClose={() => setPromoVisible(false)}
+        onRedeemed={() => {
+          setPromoVisible(false);
+          dismissToNext();
+        }}
+      />
     </View>
   );
 }
@@ -986,6 +1021,17 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   restoreText: { fontSize: 14, letterSpacing: 0.2 },
+  promoLink: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    alignSelf: "center",
+    paddingVertical: 10,
+    paddingHorizontal: 18,
+    marginTop: 4,
+  },
+  promoLinkText: { fontSize: 14, letterSpacing: 0.2 },
   fineprint: {
     fontSize: 12,
     lineHeight: 18,

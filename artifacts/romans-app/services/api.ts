@@ -436,3 +436,125 @@ export async function apiFetchUserAudio(
   }
   return res.arrayBuffer();
 }
+
+// ─── Promo codes (Task #304) ──────────────────────────────────────────────
+
+export type PromoDurationKind =
+  | "month_1"
+  | "month_6"
+  | "year_1"
+  | "lifetime";
+
+export type PromoCodeStatus =
+  | "active"
+  | "fully_redeemed"
+  | "revoked"
+  | "expired";
+
+export interface PromoRedemptionDetail {
+  id: string;
+  userId: string;
+  email: string | null;
+  redeemedAt: string;
+  expiresAt: string;
+}
+
+export interface PromoCodeView {
+  id: string;
+  code: string;
+  label: string | null;
+  durationKind: PromoDurationKind;
+  durationLabel: string;
+  maxRedemptions: number;
+  redemptionCount: number;
+  status: PromoCodeStatus;
+  createdAt: string;
+  revokedAt: string | null;
+  redemptions: PromoRedemptionDetail[];
+}
+
+export interface PromoRedeemResult {
+  ok: true;
+  durationKind: PromoDurationKind;
+  durationLabel: string;
+  expiresAt: string;
+  tier: UserTier;
+}
+
+export async function apiListPromoCodes(
+  token: string,
+): Promise<PromoCodeView[]> {
+  const res = await apiFetch(`${BASE_URL}/api/promo-codes`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not load promo codes");
+  }
+  const body = await readJson<{ promoCodes: PromoCodeView[] }>(res);
+  return body.promoCodes ?? [];
+}
+
+export async function apiCreatePromoCode(
+  token: string,
+  input: {
+    durationKind: PromoDurationKind;
+    maxRedemptions?: number;
+    label?: string;
+  },
+): Promise<PromoCodeView> {
+  const res = await apiFetch(`${BASE_URL}/api/promo-codes`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not create promo code");
+  }
+  const body = await readJson<{ promoCode: PromoCodeView }>(res);
+  return body.promoCode;
+}
+
+export async function apiRevokePromoCode(
+  token: string,
+  id: string,
+): Promise<PromoCodeView> {
+  const res = await apiFetch(
+    `${BASE_URL}/api/promo-codes/${encodeURIComponent(id)}/revoke`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  );
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not revoke promo code");
+  }
+  const body = await readJson<{ promoCode: PromoCodeView }>(res);
+  return body.promoCode;
+}
+
+/**
+ * Redeem a promo code. Throws an `ApiHttpError` for the documented
+ * failure cases so the redeem sheet can render a tailored inline
+ * message (`code_not_found`, `code_revoked`, `code_fully_redeemed`,
+ * `already_redeemed`, `already_premium`).
+ */
+export async function apiRedeemPromoCode(
+  token: string,
+  code: string,
+): Promise<PromoRedeemResult> {
+  const res = await apiFetch(`${BASE_URL}/api/promo-codes/redeem`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ code }),
+  });
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not redeem code");
+  }
+  return readJson<PromoRedeemResult>(res);
+}

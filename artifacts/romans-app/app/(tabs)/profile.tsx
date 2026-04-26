@@ -29,6 +29,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { MINI_PLAYER_HEIGHT } from "@/components/MiniPlayer";
+import { PromoRedeemSheet } from "@/components/PromoRedeemSheet";
 import { useAuth } from "@/context/AuthContext";
 import {
   MEDITATIONS,
@@ -38,7 +39,7 @@ import {
 import { useOnboarding } from "@/context/OnboardingContext";
 import { useColors } from "@/hooks/useColors";
 import { useSubscription } from "@/lib/revenuecat";
-import { isPremiumUser } from "@/services/access";
+import { isOwnerEmail, isPremiumUser } from "@/services/access";
 import {
   apiDeleteVoice,
   apiUpdateProfile,
@@ -713,6 +714,24 @@ export default function ProfileScreen() {
     router.push("/paywall");
   };
 
+  // Promo-code redemption sheet (Task #304). Surfaced from a row in the
+  // Plan card so any signed-in user can redeem without needing to find
+  // the paywall first.
+  const [promoSheetVisible, setPromoSheetVisible] = useState(false);
+  const openPromoSheet = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setPromoSheetVisible(true);
+  };
+
+  // Owner-only entry to the promo-codes management screen. Mirror of
+  // the server-side `isOwnerEmail` gate so non-owners never even see
+  // the row.
+  const isOwner = isOwnerEmail(user?.email);
+  const openPromoCodesAdmin = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    router.push("/promo-codes");
+  };
+
   const goToSignIn = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     router.push("/upgrade/auth?entry=profile");
@@ -1266,8 +1285,89 @@ export default function ProfileScreen() {
                   </Text>
                 </Pressable>
               )}
+              {/* Promo-code redemption (Task #304). Available to every
+                  signed-in user — Premium users see it too in case they
+                  want to stack a longer-duration code on top of the
+                  current period; the server enforces "active promo
+                  blocks new redemption" so the worst case is a friendly
+                  inline message. */}
+              <Pressable
+                onPress={openPromoSheet}
+                accessibilityRole="button"
+                accessibilityLabel="Have a promo code?"
+                style={({ pressed }) => [
+                  styles.btnSecondary,
+                  {
+                    borderColor: "rgba(212,175,55,0.40)",
+                    backgroundColor: "rgba(255,255,255,0.04)",
+                    marginTop: 10,
+                    opacity: pressed ? 0.85 : 1,
+                  },
+                ]}
+              >
+                <Feather name="gift" size={14} color={colors.gold} />
+                <Text
+                  style={[
+                    styles.btnSecondaryText,
+                    {
+                      color: colors.gold,
+                      fontFamily: "Inter_600SemiBold",
+                    },
+                  ]}
+                >
+                  Have a promo code?
+                </Text>
+              </Pressable>
               <RestorePurchasesRow colors={colors} />
             </View>
+
+            {/* Owner-only Promo Codes admin entry. Mirrors the server-side
+                `isOwnerEmail` gate so non-owners never see the row. */}
+            {isOwner ? (
+              <>
+                <SectionHeader
+                  title="Promo Codes"
+                  subtitle="Owner-only — mint, list, and revoke codes"
+                  colors={colors}
+                />
+                <View
+                  style={[
+                    styles.card,
+                    {
+                      backgroundColor: "rgba(255,255,255,0.025)",
+                      borderColor: "rgba(212,175,55,0.40)",
+                    },
+                  ]}
+                >
+                  <Pressable
+                    onPress={openPromoCodesAdmin}
+                    accessibilityRole="button"
+                    accessibilityLabel="Manage promo codes"
+                    style={({ pressed }) => [
+                      styles.btnSecondary,
+                      {
+                        borderColor: "rgba(212,175,55,0.45)",
+                        backgroundColor: "rgba(212,175,55,0.10)",
+                        opacity: pressed ? 0.85 : 1,
+                      },
+                    ]}
+                  >
+                    <Feather name="key" size={14} color={colors.gold} />
+                    <Text
+                      style={[
+                        styles.btnSecondaryText,
+                        {
+                          color: colors.gold,
+                          fontFamily: "Inter_600SemiBold",
+                        },
+                      ]}
+                    >
+                      Manage promo codes
+                    </Text>
+                  </Pressable>
+                </View>
+              </>
+            ) : null}
 
             {/* Default voice section. With a recorded custom voice
                 this expands to a 3-button picker (Female / Male /
@@ -1936,6 +2036,14 @@ export default function ProfileScreen() {
           />
         </Pressable>
       </ScrollView>
+
+      {/* Promo-code redemption sheet (Task #304). Mounted at the screen
+          root so it overlays everything regardless of which Plan-card
+          state opened it. */}
+      <PromoRedeemSheet
+        visible={promoSheetVisible}
+        onClose={() => setPromoSheetVisible(false)}
+      />
     </View>
   );
 }
