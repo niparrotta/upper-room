@@ -31,17 +31,17 @@ const HOW_TO_USE: {
   {
     icon: "headphones",
     title: "Daily Listening",
-    desc: "Listen to all four meditations each day. Enable loop and let them play from your locked phone.",
+    desc: "Listen to all four meditations each day. Use loop and let them play in the background or while your phone is locked.",
   },
   {
     icon: "mic",
     title: "Your Own Voice",
-    desc: "Hear truth in your own voice. Record a short sample and experience a meditation spoken by you. This is where transformation becomes personal.",
+    desc: "Record a short sample and hear a meditation in your voice. This is where it becomes personal.",
   },
   {
     icon: "repeat",
     title: "Loop & Rest",
-    desc: "Enable looping and fall asleep to the Word. Let it wash over your mind as you rest.",
+    desc: "Enable looping and let the Word play as you rest or fall asleep.",
   },
 ];
 
@@ -196,8 +196,8 @@ export default function AboutScreen() {
               { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
             ]}
           >
-            Record a short sample and experience a meditation spoken in your
-            own voice. What you repeatedly hear becomes what you believe.
+            Record a short sample and hear a meditation in your own voice.
+            What you repeatedly hear becomes what you believe.
           </Text>
           <Pressable
             onPress={handleTryYourVoice}
@@ -247,8 +247,8 @@ export default function AboutScreen() {
             ]}
           >
             Romans 12:2 is a meditation app built on the Word of God. Each
-            meditation is crafted from scripture and designed to renew your
-            mind through repetition, stillness, and belief.
+            meditation is crafted from scripture to help renew your mind
+            through repetition, stillness, and belief.
           </Text>
           <Text
             style={[
@@ -256,10 +256,17 @@ export default function AboutScreen() {
               { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
             ]}
           >
-            Science and scripture align: what you repeatedly hear shapes your
-            mind and identity. When you hear truth in your own voice, it goes
-            deeper. These meditations are designed to renew your thinking,
-            calm your mind, and strengthen your belief daily.
+            What you repeatedly hear shapes your thinking. Hearing truth in
+            your own voice helps it go deeper.
+          </Text>
+          <Text
+            style={[
+              styles.body,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            These meditations are designed to calm your mind and strengthen
+            your belief daily.
           </Text>
         </View>
 
@@ -341,7 +348,7 @@ export default function AboutScreen() {
               { color: colors.cream, fontFamily: "Inter_600SemiBold" },
             ]}
           >
-            Start free, upgrade when you're ready
+            Start free, upgrade when you're ready.
           </Text>
           <Text
             style={[
@@ -349,9 +356,8 @@ export default function AboutScreen() {
               { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
             ]}
           >
-            All four meditations are free in the default voice. You can also
-            try one meditation in your own voice. Upgrade anytime to unlock
-            more voice meditations.
+            All four meditations are available in the default voice. You can
+            also try one meditation in your own voice.
           </Text>
         </View>
 
@@ -531,6 +537,8 @@ const styles = StyleSheet.create({
   body: {
     fontSize: 13,
     lineHeight: 20,
+    maxWidth: 520,
+    paddingRight: 8,
   },
 
   // Compact CTA card — same surface treatment as the other cards on
@@ -585,6 +593,8 @@ const styles = StyleSheet.create({
   howDesc: {
     fontSize: 13,
     lineHeight: 19,
+    maxWidth: 520,
+    paddingRight: 8,
   },
 
   // Support row — laid out horizontally inside the standard card surface
