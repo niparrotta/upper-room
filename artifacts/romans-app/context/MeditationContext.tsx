@@ -622,6 +622,13 @@ export function meditationIndicesByIds(ids: string[]): number[] {
 
 const BETWEEN_TRACK_PAUSE_MS = 4000;
 
+// How early (relative to a track's known end) we kick off the silent
+// pad. The pad is silent so a brief overlap with the track's tail
+// produces no audible artifact; the point is to make the audio
+// session continuously active across the track→pad boundary so iOS
+// doesn't suspend the JS thread on the lock screen — see task-293.
+const TRACK_END_OVERLAP_MS = 300;
+
 // Bundled silent MP3 used as inter-track padding on native. Playing this
 // during the gap keeps the audio session active so iOS doesn't suspend the
 // JS thread while the screen is locked — see `sleepGuarded` below.
@@ -657,6 +664,13 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   const toastOpacity = useRef(new Animated.Value(0)).current;
 
   const audioRef = useRef<any>(null);
+  // Pre-loaded silent MP3 used to keep the iOS audio session active across
+  // every queue handoff (track→pad and pad→next-track). Loaded once at
+  // provider mount with `isLooping: true` so the audio engine drives the
+  // gap end-to-end and we never have to do a `createAsync` while audio
+  // is silent on the lock screen — see task-293.
+  const silentPadRef = useRef<any>(null);
+  const padPlayingRef = useRef(false);
   const stoppedRef = useRef(false);
   const currentIndexRef = useRef(-1);
   const queueRef = useRef<number[]>([]);
@@ -747,6 +761,43 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     })();
     return () => {
       cancelled = true;
+    };
+  }, []);
+
+  // Pre-load the bundled silent MP3 once at provider mount and keep the
+  // `Audio.Sound` instance alive for the lifetime of the provider. We
+  // re-use this single loaded sound for every inter-track gap via
+  // `setPositionAsync(0)` + `playAsync()`, which removes the
+  // `createAsync` delay that previously dominated the track→pad gap and
+  // gave iOS a window to suspend the JS thread on the lock screen — see
+  // task-293. `isLooping: true` lets the audio engine keep the pad
+  // running across the entire gap (including the next-track createAsync)
+  // without any JS intervention, so the audio session never goes silent.
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { Audio } = await import("expo-av");
+        const { sound } = await Audio.Sound.createAsync(
+          SILENT_PAD_MODULE,
+          { shouldPlay: false, isLooping: true, volume: 1.0 },
+        );
+        if (cancelled) {
+          sound.unloadAsync().catch(() => {});
+          return;
+        }
+        silentPadRef.current = sound;
+      } catch (err) {
+        console.warn("[Audio] silent pad preload failed:", err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      const pad = silentPadRef.current;
+      silentPadRef.current = null;
+      padPlayingRef.current = false;
+      if (pad?.unloadAsync) pad.unloadAsync().catch(() => {});
     };
   }, []);
 
@@ -1784,6 +1835,45 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
 
   // ─── Playback ─────────────────────────────────────────────────────────────
 
+  // Native-only: start the pre-loaded silent pad from position 0.
+  // Idempotent — concurrent / repeated calls while the pad is already
+  // playing are no-ops. Returns true if the pad is (or was already)
+  // playing afterwards. The pad is created with `isLooping: true` so
+  // the audio engine keeps it running across the entire inter-track
+  // gap (including the next track's createAsync) without any JS
+  // intervention — that's what keeps the audio session active end-to-
+  // end and stops iOS from suspending us on the lock screen.
+  const startSilentPad = useCallback(async (): Promise<boolean> => {
+    if (Platform.OS === "web") return false;
+    const pad = silentPadRef.current;
+    if (!pad) return false;
+    if (padPlayingRef.current) return true;
+    try {
+      // Best-effort rewind; some platforms may reject before play, so
+      // we don't fail the whole start if this throws.
+      await pad.setPositionAsync(0).catch(() => {});
+      await pad.playAsync();
+      padPlayingRef.current = true;
+      return true;
+    } catch (err) {
+      console.warn("[Audio] silent pad start failed:", err);
+      return false;
+    }
+  }, []);
+
+  // Native-only: pause the silent pad. We pause (not unload) so the
+  // very next handoff can re-use the same loaded instance without a
+  // createAsync delay.
+  const stopSilentPad = useCallback(async (): Promise<void> => {
+    if (Platform.OS === "web") return;
+    const pad = silentPadRef.current;
+    if (!pad || !padPlayingRef.current) return;
+    padPlayingRef.current = false;
+    try {
+      await pad.pauseAsync();
+    } catch {}
+  }, []);
+
   // Native-only: attach a finish detector to an already-loaded sound and
   // arm a duration-based safety net so the queue still advances if iOS
   // delays or drops `didJustFinish` while the JS thread is suspended in
@@ -1796,11 +1886,24 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   // never advance through a paused track. When playback resumes we
   // re-arm using the latest reported position so the deadline stays
   // anchored to actual playback time, not wall-clock time.
+  //
+  // The optional `onApproachingEnd` callback fires once, scheduled
+  // `TRACK_END_OVERLAP_MS` before the track's reported end (computed
+  // from the audio engine's reported position so pause/resume re-arm
+  // correctly — never from a wall-clock timer set at track start). It
+  // is the queue engine's hook to start the silent pad early so the
+  // audio session stays active across the track→pad boundary.
   const awaitSoundFinish = useCallback(
-    (sound: any, knownDurationMs?: number): Promise<void> => {
+    (
+      sound: any,
+      knownDurationMs?: number,
+      onApproachingEnd?: () => void,
+    ): Promise<void> => {
       return new Promise((resolve) => {
         let settled = false;
         let safetyTimer: ReturnType<typeof setTimeout> | null = null;
+        let approachingTimer: ReturnType<typeof setTimeout> | null = null;
+        let approachingFired = false;
         let lastDurationMs: number | undefined =
           typeof knownDurationMs === "number" && knownDurationMs > 0
             ? knownDurationMs
@@ -1811,10 +1914,40 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
             safetyTimer = null;
           }
         };
+        const clearApproaching = () => {
+          if (approachingTimer) {
+            clearTimeout(approachingTimer);
+            approachingTimer = null;
+          }
+        };
+        const fireApproaching = () => {
+          if (approachingFired) return;
+          approachingFired = true;
+          clearApproaching();
+          if (onApproachingEnd) {
+            try {
+              onApproachingEnd();
+            } catch {}
+          }
+        };
         const finish = () => {
           if (settled) return;
           settled = true;
           clearSafety();
+          clearApproaching();
+          // Safety: if the track ended faster than the schedule could
+          // fire (very short track, missed status update), still kick
+          // off the approaching-end hook so the pad has a chance to
+          // start. This is best-effort — at this point the audio
+          // session has already gone silent so iOS may have suspended
+          // us, but on platforms where it didn't this still keeps the
+          // queue advancing.
+          if (!approachingFired && onApproachingEnd) {
+            approachingFired = true;
+            try {
+              onApproachingEnd();
+            } catch {}
+          }
           // Detach the listener so a stale post-finish status update
           // can't double-resolve later.
           try {
@@ -1822,7 +1955,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           } catch {}
           resolve();
         };
-        const armSafety = (durationMs: number, positionMs: number) => {
+        const armTimers = (durationMs: number, positionMs: number) => {
           if (settled) return;
           // Clear any prior timer so we always anchor the deadline to
           // the freshest position the audio engine reported. This is
@@ -1831,6 +1964,18 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           clearSafety();
           const remaining = Math.max(0, durationMs - positionMs);
           safetyTimer = setTimeout(finish, remaining + 1000);
+          // Re-arm the approaching-end timer the same way: if the
+          // user pauses then resumes, we want the pad to start
+          // `TRACK_END_OVERLAP_MS` before the *real* (post-resume)
+          // end, not based on a stale pre-pause deadline.
+          if (onApproachingEnd && !approachingFired) {
+            clearApproaching();
+            const untilApproach = Math.max(
+              0,
+              remaining - TRACK_END_OVERLAP_MS,
+            );
+            approachingTimer = setTimeout(fireApproaching, untilApproach);
+          }
         };
         sound.setOnPlaybackStatusUpdate((status: any) => {
           if (!status?.isLoaded) return;
@@ -1844,11 +1989,13 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           ) {
             lastDurationMs = status.durationMillis;
           }
-          // Pause = cancel safety timer, never advance through a
-          // paused track. Resume / actively-playing = (re-)arm with
-          // current position so the deadline tracks real playback.
+          // Pause = cancel safety timer (and the pad-start schedule),
+          // never advance through a paused track. Resume / actively-
+          // playing = (re-)arm with current position so the deadline
+          // tracks real playback.
           if (status.isPlaying === false) {
             clearSafety();
+            clearApproaching();
             return;
           }
           if (
@@ -1860,7 +2007,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
               typeof status.positionMillis === "number"
                 ? status.positionMillis
                 : 0;
-            armSafety(lastDurationMs, pos);
+            armTimers(lastDurationMs, pos);
           }
         });
       });
@@ -1903,7 +2050,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   }, [awaitSoundFinish]);
 
   const playAudioUrl = useCallback(
-    (url: string): Promise<void> => {
+    (url: string, onApproachingEnd?: () => void): Promise<void> => {
       return new Promise((resolve, reject) => {
         if (Platform.OS === "web") {
           const audio = new Audio(url);
@@ -1937,6 +2084,12 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
                   if (prev?.unloadAsync) {
                     prev.unloadAsync().catch(() => {});
                   }
+                  // Pad → next-track handoff: the silent pad (if any)
+                  // kept the audio session alive across the inter-
+                  // track gap and through this very createAsync. Now
+                  // that the new track is playing, we stop the pad —
+                  // task-293. Safe no-op if the pad isn't running.
+                  void stopSilentPad();
                   const knownDuration =
                     status?.isLoaded &&
                     typeof status.durationMillis === "number" &&
@@ -1949,7 +2102,11 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
                   // silent pad) can take over with no session gap.
                   // stopPlayback / the next playAudioUrl / sleepGuarded
                   // all unload audioRef.current as needed.
-                  awaitSoundFinish(sound, knownDuration).then(resolve);
+                  awaitSoundFinish(
+                    sound,
+                    knownDuration,
+                    onApproachingEnd,
+                  ).then(resolve);
                 })
                 .catch((err) => {
                   // Failed to load the new sound — the previous sound
@@ -1966,7 +2123,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         }
       });
     },
-    [awaitSoundFinish],
+    [awaitSoundFinish, stopSilentPad],
   );
 
   const stopPlayback = useCallback(() => {
@@ -1989,7 +2146,11 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       audioRef.current.unloadAsync().catch(() => {});
       audioRef.current = null;
     }
-  }, []);
+    // Pause the silent pad too so a stopped queue doesn't leave the
+    // pad looping silently in the background. We pause (not unload) so
+    // the next playback can re-use the same loaded instance — task-293.
+    void stopSilentPad();
+  }, [stopSilentPad]);
 
   const pause = useCallback(() => {
     if (!isPlaying || isPaused) return;
@@ -2013,92 +2174,51 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
 
   // ─── Queue engine ─────────────────────────────────────────────────────────
 
-  // Inter-track gap. We can't just `setTimeout` here on native: when the
-  // screen is locked, iOS will suspend the JS thread within a few seconds
-  // of the audio session going silent, so a wall-clock timer set during
-  // an "audio off" window is unreliable. Instead, we play a bundled
-  // silent MP3 for the gap. The audio engine drives the timing and keeps
-  // the audio session active end-to-end, so iOS keeps the app alive and
-  // the queue advances reliably from the lock screen.
-  const sleepGuarded = useCallback((ms: number): Promise<void> => {
-    return new Promise((resolve) => {
-      // Web has no background-suspension problem — keep the simple timer.
-      if (Platform.OS === "web") {
+  // Inter-track gap. We can't just `setTimeout` here on native if the
+  // audio session has gone silent: iOS will suspend the JS thread
+  // within a few seconds and a wall-clock timer set during an "audio
+  // off" window is unreliable. Instead, we lean on the pre-loaded,
+  // looping silent pad — see task-293. The track that just finished
+  // should already have started the pad via its `onApproachingEnd`
+  // hook, so the audio session is already continuously active across
+  // the track→pad boundary. We start the pad here too as a safety net
+  // (idempotent — it's a no-op if already playing) and then a plain
+  // setTimeout is safe because the active audio session keeps iOS
+  // from suspending the JS thread.
+  //
+  // We deliberately don't unload the previous track's sound here —
+  // the next `playAudioUrl` does that once the new track is playing,
+  // and `stopSilentPad` is called from within `playAudioUrl` so the
+  // pad → next-track handoff stays continuously active too.
+  const sleepGuarded = useCallback(
+    (ms: number): Promise<void> => {
+      return new Promise((resolve) => {
+        // Web has no background-suspension problem — keep the simple timer.
+        if (Platform.OS === "web") {
+          pauseTimerRef.current = setTimeout(() => {
+            pauseTimerRef.current = null;
+            resolve();
+          }, ms);
+          return;
+        }
+        if (stoppedRef.current) {
+          resolve();
+          return;
+        }
+        // Safety: ensure the pad is running. The track's approaching-
+        // end hook should already have started it; this catches edge
+        // cases (very short tracks, missed schedule, fallback paths).
+        // Fire-and-forget — startSilentPad handles its own errors and
+        // is a no-op if the pad is already playing.
+        void startSilentPad();
         pauseTimerRef.current = setTimeout(() => {
           pauseTimerRef.current = null;
           resolve();
         }, ms);
-        return;
-      }
-      let settled = false;
-      const finish = () => {
-        if (settled) return;
-        settled = true;
-        if (pauseTimerRef.current) {
-          clearTimeout(pauseTimerRef.current);
-          pauseTimerRef.current = null;
-        }
-        resolve();
-      };
-      import("expo-av")
-        .then(({ Audio }) => {
-          if (stoppedRef.current) {
-            finish();
-            return;
-          }
-          // Capture the previous (just-finished) track sound BEFORE
-          // we swap it out. Keeping it loaded until the silent pad is
-          // actually playing means the audio session never goes
-          // silent in the handoff — see task-275.
-          const prev = audioRef.current;
-          Audio.Sound.createAsync(SILENT_PAD_MODULE, { shouldPlay: true })
-            .then(({ sound }) => {
-              if (stoppedRef.current) {
-                sound.unloadAsync().catch(() => {});
-                if (prev?.unloadAsync) prev.unloadAsync().catch(() => {});
-                if (audioRef.current === prev) audioRef.current = null;
-                finish();
-                return;
-              }
-              audioRef.current = sound;
-              // Silent pad is playing now — the previous track's
-              // sound can be torn down without dropping the audio
-              // session.
-              if (prev?.unloadAsync) prev.unloadAsync().catch(() => {});
-              // Belt-and-suspenders timer: if `didJustFinish` doesn't
-              // fire within the gap + a small buffer, advance anyway.
-              // We don't unload the silent pad here — the next
-              // playAudioUrl (or stopPlayback) is responsible for
-              // taking it down so the audio session stays alive
-              // across the silent-pad → next-track handoff.
-              pauseTimerRef.current = setTimeout(() => {
-                pauseTimerRef.current = null;
-                finish();
-              }, ms + 500);
-              sound.setOnPlaybackStatusUpdate((status: any) => {
-                if (status?.didJustFinish) finish();
-              });
-            })
-            .catch(() => {
-              // Couldn't load the silent pad — fall back to a wall-
-              // clock timer. The previous track's sound will be
-              // unloaded by the next playAudioUrl, keeping behavior
-              // consistent with the happy path even though we have
-              // no session-keeping pad here.
-              pauseTimerRef.current = setTimeout(() => {
-                pauseTimerRef.current = null;
-                finish();
-              }, ms);
-            });
-        })
-        .catch(() => {
-          pauseTimerRef.current = setTimeout(() => {
-            pauseTimerRef.current = null;
-            finish();
-          }, ms);
-        });
-    });
-  }, []);
+      });
+    },
+    [startSilentPad],
+  );
 
   const runQueueFrom = useCallback(
     async (queuePos: number, consecutiveFailures = 0) => {
@@ -2192,8 +2312,37 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         return;
       }
 
+      // Predict whether *something* will play after this track. If yes,
+      // we want the silent pad to start ~TRACK_END_OVERLAP_MS before
+      // this track ends so the audio session stays continuously active
+      // across the track→pad and pad→next-track handoffs (see
+      // task-293). If not (truly the last track of a non-looping
+      // queue), starting the pad would just leave us looping silence
+      // after the queue ended, so we suppress the hook.
+      //
+      // We snapshot loopMode at hook call time (not now) so a user
+      // toggling loop mid-track flips behavior on the next handoff
+      // boundary, not retroactively. The hook fires once per track.
+      const willHaveNext = (): boolean => {
+        if (stoppedRef.current) return false;
+        const m = loopModeRef.current;
+        if (m === "one") return true;
+        if (nextPos < queue.length) return true;
+        if (m === "queue" && queue.length > 0) return true;
+        return false;
+      };
+
       try {
-        await playAudioUrl(audioUrl);
+        await playAudioUrl(audioUrl, () => {
+          // Approaching the end of this track: start the silent pad
+          // now so the audio session is continuously active across
+          // the upcoming gap. Only do this if something is actually
+          // going to play next — otherwise the pad would just loop
+          // silently after the queue ends.
+          if (willHaveNext()) {
+            void startSilentPad();
+          }
+        });
       } catch (err) {
         console.warn("[Player] queue playback error:", err);
       }
@@ -2219,22 +2368,40 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           // If loop-one was turned off mid-loop, fall through to the
           // natural post-track flow below.
           if (loopModeRef.current === "one") {
-            // Replay broke (sound was lost). Fall back to the
-            // recreate path so the loop still progresses.
+            // Replay broke (sound was lost). Start the silent pad
+            // first so the audio session stays alive through the
+            // recreate path — otherwise the createAsync gap would
+            // hand iOS a window to suspend the JS thread on the lock
+            // screen and stall the loop. The next playAudioUrl will
+            // call stopSilentPad once the new sound is playing —
+            // see task-293.
+            void startSilentPad();
             runQueueFrom(queuePos, 0);
             return;
           }
           // Re-evaluate next-step with the (possibly changed) mode.
           const newMode = loopModeRef.current;
           if (nextPos < queue.length) {
+            // Loop-one was turned off mid-track and we're advancing
+            // to a real next track. The track's approaching-end hook
+            // never fired (we exited via `replayCurrent` paths, not
+            // through a natural finish), so we have to start the pad
+            // here ourselves to keep the audio session active across
+            // the handoff. Same reasoning for the `queue` branch.
+            void startSilentPad();
             await sleepGuarded(BETWEEN_TRACK_PAUSE_MS);
             if (stoppedRef.current) return;
             runQueueFrom(nextPos, 0);
           } else if (newMode === "queue") {
+            void startSilentPad();
             await sleepGuarded(BETWEEN_TRACK_PAUSE_MS);
             if (stoppedRef.current) return;
             runQueueFrom(0, 0);
           } else {
+            // Loop-one ended into "off" with no next track — make
+            // sure the pad is paused so we don't leave silent audio
+            // looping in the background.
+            void stopSilentPad();
             setIsPlaying(false);
             setCurrentMeditationIndex(-1);
             currentIndexRef.current = -1;
@@ -2253,6 +2420,9 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         if (stoppedRef.current) return;
         runQueueFrom(0, 0);
       } else {
+        // End of queue, no looping. Pause the pad so we don't leave
+        // silent audio looping after playback ends.
+        void stopSilentPad();
         setIsPlaying(false);
         setCurrentMeditationIndex(-1);
         currentIndexRef.current = -1;
@@ -2265,6 +2435,8 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       resolveAudioUri,
       showPlaybackError,
       sleepGuarded,
+      startSilentPad,
+      stopSilentPad,
     ],
   );
 
@@ -2396,6 +2568,14 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
             // the JS thread on the lock screen — see task-275.
             const replayed = await replayCurrent();
             if (!replayed) {
+              // Replay failed (sound was lost). Start the silent pad
+              // first so the audio session stays continuously active
+              // through the recreate path — without it the createAsync
+              // gap would let iOS suspend the JS thread on the lock
+              // screen and stall the loop. The next playAudioUrl will
+              // call stopSilentPad once the new sound is playing —
+              // see task-293.
+              void startSilentPad();
               await playAudioUrl(audioUrl);
             }
           }
@@ -2409,6 +2589,10 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       }
 
       if (!stoppedRef.current) {
+        // Make sure the pad is paused on the natural end of a single-
+        // play (loop-one toggled off, or never enabled). Idempotent
+        // when the pad isn't running.
+        void stopSilentPad();
         setIsPlaying(false);
         setCurrentMeditationIndex(-1);
         currentIndexRef.current = -1;
@@ -2420,6 +2604,8 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       replayCurrent,
       resolveAudioUri,
       showPlaybackError,
+      startSilentPad,
+      stopSilentPad,
     ],
   );
 
