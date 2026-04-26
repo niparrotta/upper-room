@@ -67,6 +67,20 @@ const CUSTOM_PLAYLIST_GRADIENTS: [string, string][] = [
   ["rgba(168, 122, 102, 0.55)", "rgba(78, 48, 32, 0.85)"], // terracotta
 ];
 
+// Soft icon per curated mood, used as both a small chip in the top-left
+// of each playlist card and a large low-opacity watermark in the
+// bottom-right corner. Same icon in both places ties the card together
+// while keeping the dark-navy / gold palette intact (no new colors).
+const CATEGORY_ICONS: Record<
+  MeditationCategory,
+  React.ComponentProps<typeof Feather>["name"]
+> = {
+  Peace: "moon",
+  Anxiety: "wind",
+  Grief: "heart",
+  Confidence: "sun",
+};
+
 function queuesMatch(a: number[], b: number[]) {
   return a.length === b.length && a.every((v, i) => v === b[i]);
 }
@@ -483,6 +497,7 @@ export default function LibraryScreen() {
           const gradient = MOOD_GRADIENTS[category];
           const count = meditationCountByCategory[category];
           const meta = formatMeditationCount(count);
+          const iconName = CATEGORY_ICONS[category];
 
           return (
             <Pressable
@@ -504,23 +519,44 @@ export default function LibraryScreen() {
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
               />
-              <Text
-                style={[
-                  styles.moodCardLabel,
-                  { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-                ]}
+              {/* Soft watermark icon in the bottom-right corner — adds
+                  the "subtle background detail" the redesign asks for
+                  without introducing new colours; tinted cream at very
+                  low alpha so it reads as part of the gradient. */}
+              <View
+                pointerEvents="none"
+                style={styles.moodCardWatermark}
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
               >
-                {label}
-              </Text>
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.moodCardSubtitle,
-                  { color: colors.cream, fontFamily: "Inter_400Regular" },
-                ]}
-              >
-                {meta}
-              </Text>
+                <Feather
+                  name={iconName}
+                  size={84}
+                  color={colors.cream}
+                />
+              </View>
+              <View style={styles.moodCardIconChip}>
+                <Feather name={iconName} size={16} color={colors.cream} />
+              </View>
+              <View style={styles.moodCardBody}>
+                <Text
+                  style={[
+                    styles.moodCardLabel,
+                    { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                  ]}
+                >
+                  {label}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.moodCardSubtitle,
+                    { color: colors.gold, fontFamily: "Inter_500Medium" },
+                  ]}
+                >
+                  {meta}
+                </Text>
+              </View>
             </Pressable>
           );
         })}
@@ -558,24 +594,40 @@ export default function LibraryScreen() {
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
               />
-              <Text
-                numberOfLines={2}
-                style={[
-                  styles.moodCardLabel,
-                  { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-                ]}
+              {/* Generic "list" watermark + chip for user playlists so
+                  they share the same visual rhythm as the curated four
+                  without competing for the curated icon vocabulary. */}
+              <View
+                pointerEvents="none"
+                style={styles.moodCardWatermark}
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
               >
-                {playlist.name}
-              </Text>
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.moodCardSubtitle,
-                  { color: colors.cream, fontFamily: "Inter_400Regular" },
-                ]}
-              >
-                {meta}
-              </Text>
+                <Feather name="list" size={84} color={colors.cream} />
+              </View>
+              <View style={styles.moodCardIconChip}>
+                <Feather name="list" size={16} color={colors.cream} />
+              </View>
+              <View style={styles.moodCardBody}>
+                <Text
+                  numberOfLines={2}
+                  style={[
+                    styles.moodCardLabel,
+                    { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                  ]}
+                >
+                  {playlist.name}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.moodCardSubtitle,
+                    { color: colors.gold, fontFamily: "Inter_500Medium" },
+                  ]}
+                >
+                  {meta}
+                </Text>
+              </View>
             </Pressable>
           );
         })}
@@ -664,7 +716,8 @@ export default function LibraryScreen() {
           <Pressable
             onPress={handleCreatePlaylist}
             accessibilityRole="button"
-            accessibilityLabel="Create your own playlist"
+            accessibilityLabel="Add Your Playlist"
+            accessibilityHint="Create a new playlist of meditations"
             style={({ pressed }) => [
               styles.moodCard,
               styles.createPlaylistCard,
@@ -697,9 +750,10 @@ export default function LibraryScreen() {
                 { color: colors.gold, fontFamily: "Inter_600SemiBold" },
               ]}
             >
-              Create your own playlist
+              Add Your Playlist
             </Text>
             <Text
+              numberOfLines={2}
               style={[
                 styles.createPlaylistSubtitle,
                 {
@@ -708,7 +762,7 @@ export default function LibraryScreen() {
                 },
               ]}
             >
-              Build your own meditation sequence
+              Build your own sequence
             </Text>
           </Pressable>
         )}
@@ -1395,6 +1449,9 @@ const styles = StyleSheet.create({
   // so it slots into the same vertical rhythm, but transparent
   // background + gold border + gold text so it reads clearly as
   // secondary to the gold "Create in My Voice" button above it.
+  // Slightly larger top margin (vs. the primary's 16) creates a
+  // breathing-room gap that signals "personalized audio OR existing
+  // meditations" — two distinct choices rather than a stacked list.
   startBtnSecondary: {
     flexDirection: "row",
     alignItems: "center",
@@ -1402,7 +1459,7 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 13,
     borderRadius: 12,
-    marginTop: 12,
+    marginTop: 20,
     borderWidth: 1,
   },
   startBtnPrimaryText: { fontSize: 14, letterSpacing: 0.2 },
@@ -1435,8 +1492,8 @@ const styles = StyleSheet.create({
   statusText: { fontSize: 12, lineHeight: 16 },
   sectionHeader: {
     gap: 4,
-    marginTop: 32,
-    marginBottom: 16,
+    marginTop: 40,
+    marginBottom: 18,
   },
   // Tighter top spacing for the All Meditations section header when
   // signed-out (see task-215) so it sits closer to the Playlists grid
@@ -1493,34 +1550,76 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     gap: 14,
   },
+  // Premium playlist tile. Locked to a 48% flexBasis with no flexGrow
+  // so the grid stays a clean 2-column rhythm even when the row has
+  // an odd number of cards (a lone tile in the last row stays half
+  // width rather than ballooning). minHeight gives every tile the
+  // same generous footprint regardless of content length.
   moodCard: {
     flexBasis: "48%",
-    flexGrow: 1,
-    borderRadius: 16,
+    flexGrow: 0,
+    minHeight: 158,
+    borderRadius: 18,
     borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 16,
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 16,
     overflow: "hidden",
+    justifyContent: "space-between",
+  },
+  // Body holds title + meta line at the bottom-left of the card.
+  // Pushed to the bottom by `justifyContent: space-between` on the
+  // parent so the small icon chip sits at the top.
+  moodCardBody: {
     gap: 4,
   },
-  moodCardLabel: {
-    fontSize: 16,
-    letterSpacing: -0.2,
+  // Small icon chip at the top-left of each card. Tinted cream on a
+  // soft white wash so it reads as a friendly badge against any of
+  // the gradient backgrounds without introducing new colours.
+  moodCardIconChip: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: "rgba(255,255,255,0.10)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.18)",
+    alignItems: "center",
+    justifyContent: "center",
   },
+  // Large, very low-opacity watermark of the same icon in the bottom
+  // right corner — the "subtle background detail" the redesign asks
+  // for. Pointer events are disabled so it never blocks taps and the
+  // entire card stays a single press target.
+  moodCardWatermark: {
+    position: "absolute",
+    right: -10,
+    bottom: -14,
+    opacity: 0.10,
+  },
+  moodCardLabel: {
+    fontSize: 19,
+    lineHeight: 24,
+    letterSpacing: -0.3,
+  },
+  // Meta line ("4 meditations" / "Empty playlist"). Tinted gold so it
+  // pops as the secondary line under the title and matches the
+  // app-wide gold accent without changing the palette.
   moodCardSubtitle: {
     fontSize: 12,
     lineHeight: 16,
-    opacity: 0.85,
+    letterSpacing: 0.3,
+    textTransform: "uppercase",
   },
-  // Distinct treatment for the "+ Create your own playlist" tile that
-  // sits as the last block in the playlist grid. Inherits the moodCard
-  // footprint so it wraps with the rest, but stacks the icon, title,
-  // and helper text vertically and centers them — clearly reading as
-  // a CTA rather than a playlist card.
+  // "Add Your Playlist" / sign-in tile. Lives in the same 2-column
+  // grid as the playlist cards above so it shares the same footprint
+  // (minHeight 158, flexBasis 48%). Centers icon + label + helper
+  // text vertically; dashed gold border distinguishes it as the
+  // empty-state slot.
   createPlaylistCard: {
     alignItems: "center",
     justifyContent: "center",
     gap: 10,
+    paddingVertical: 14,
     borderStyle: "dashed",
   },
   createPlaylistIcon: {
@@ -1532,8 +1631,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   createPlaylistTitle: {
-    fontSize: 14,
-    lineHeight: 18,
+    fontSize: 15,
+    lineHeight: 20,
     letterSpacing: -0.1,
     textAlign: "center",
   },
@@ -1541,7 +1640,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 15,
     textAlign: "center",
-    paddingHorizontal: 8,
+    paddingHorizontal: 4,
   },
   // Filled gold pill that sits inside the signed-out "Sign in to
   // continue" tile (see task-215). Reads as the actionable element on
