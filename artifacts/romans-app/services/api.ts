@@ -179,6 +179,14 @@ async function readJson<T>(res: Response): Promise<T> {
  * Helper to build an `ApiHttpError` from a non-2xx response. Reads the
  * standard `{ error, message }` body shape; falls back to the supplied
  * default message if the body is empty or the parser failed.
+ *
+ * When the body has no structured `error` / `message` (e.g. Express's
+ * default HTML 404 from a route the deployed server doesn't know
+ * about, or an opaque proxy error), we tack the HTTP status onto the
+ * fallback so the user-visible string carries enough signal to
+ * diagnose without digging into the network tab. This is what saves
+ * us when production is running a stale build that's missing routes
+ * the client thinks exist.
  */
 async function httpErrorFromResponse(
   res: Response,
@@ -188,7 +196,13 @@ async function httpErrorFromResponse(
     () => ({}) as Partial<ApiError>,
   );
   const code = typeof body.error === "string" ? body.error : null;
-  const message = body.message || body.error || fallbackMessage;
+  const serverMessage =
+    typeof body.message === "string" && body.message.trim()
+      ? body.message
+      : typeof body.error === "string" && body.error.trim()
+        ? body.error
+        : null;
+  const message = serverMessage ?? `${fallbackMessage} (HTTP ${res.status}).`;
   return new ApiHttpError(res.status, code, message);
 }
 
