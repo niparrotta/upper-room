@@ -21,7 +21,11 @@ import { MeditationActionsMenu } from "@/components/MeditationActionsMenu";
 import { MeditationRow } from "@/components/MeditationRow";
 import { MINI_PLAYER_HEIGHT } from "@/components/MiniPlayer";
 import { UpgradePromptSheet } from "@/components/UpgradePromptSheet";
-import { MOOD_GRADIENTS } from "@/constants/moods";
+import {
+  CATEGORY_ICONS,
+  CUSTOM_PLAYLIST_GRADIENTS,
+  MOOD_GRADIENTS,
+} from "@/constants/moods";
 import {
   CATEGORY_LABEL,
   MEDITATIONS,
@@ -53,33 +57,6 @@ if (
 ) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
-
-// Gradient palette for user playlist blocks in the playlist grid.
-// Distinct from the curated four (Peace/Anxiety/Grief/Confidence) but
-// in the same dusk-tinted family so the grid reads as one unified set.
-// Cycled by index so each user playlist gets a stable colour.
-const CUSTOM_PLAYLIST_GRADIENTS: [string, string][] = [
-  ["rgba(168, 102, 130, 0.55)", "rgba(78, 32, 56, 0.85)"], // rose
-  ["rgba(102, 168, 138, 0.55)", "rgba(32, 68, 52, 0.85)"], // emerald
-  ["rgba(140, 122, 198, 0.55)", "rgba(56, 42, 96, 0.85)"], // lavender
-  ["rgba(168, 138, 102, 0.55)", "rgba(78, 56, 32, 0.85)"], // bronze
-  ["rgba(102, 138, 168, 0.55)", "rgba(32, 52, 78, 0.85)"], // dusk blue
-  ["rgba(168, 122, 102, 0.55)", "rgba(78, 48, 32, 0.85)"], // terracotta
-];
-
-// Soft icon per curated mood, used as both a small chip in the top-left
-// of each playlist card and a large low-opacity watermark in the
-// bottom-right corner. Same icon in both places ties the card together
-// while keeping the dark-navy / gold palette intact (no new colors).
-const CATEGORY_ICONS: Record<
-  MeditationCategory,
-  React.ComponentProps<typeof Feather>["name"]
-> = {
-  Peace: "moon",
-  Anxiety: "wind",
-  Grief: "heart",
-  Confidence: "sun",
-};
 
 function queuesMatch(a: number[], b: number[]) {
   return a.length === b.length && a.every((v, i) => v === b[i]);

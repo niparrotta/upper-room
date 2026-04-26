@@ -26,6 +26,7 @@ import { MeditationActionsMenu } from "@/components/MeditationActionsMenu";
 import { MeditationRow } from "@/components/MeditationRow";
 import { MINI_PLAYER_HEIGHT, MiniPlayer } from "@/components/MiniPlayer";
 import { UpgradePromptSheet } from "@/components/UpgradePromptSheet";
+import { CUSTOM_PLAYLIST_GRADIENTS } from "@/constants/moods";
 import { useAuth } from "@/context/AuthContext";
 import {
   MEDITATIONS,
@@ -321,6 +322,27 @@ export default function UserPlaylistScreen() {
     queuesMatch(currentQueue, playablePlaylistIndices) &&
     loopMode === "queue";
 
+  // Pick the same gradient slot the Library tile uses for this
+  // playlist (cycled by position in the user's playlists array). Stays
+  // in sync with task-300's premium card look so the tile and detail
+  // hero share a colour. Falls back to the first gradient if the
+  // playlist somehow isn't in the array (defensive — shouldn't happen
+  // because `playlist` was looked up out of `playlists` above).
+  const playlistGradientIdx = playlists.findIndex(
+    (p) => p.id === playlist.id,
+  );
+  const playlistGradient =
+    CUSTOM_PLAYLIST_GRADIENTS[
+      (playlistGradientIdx >= 0 ? playlistGradientIdx : 0) %
+        CUSTOM_PLAYLIST_GRADIENTS.length
+    ];
+  // Same lockstep meta line as the mood detail screen. Uppercased via
+  // styles.heroMeta so it reads identically to the Library tile.
+  const countLine =
+    items.length === 0
+      ? "Empty playlist"
+      : `${items.length} ${items.length === 1 ? "meditation" : "meditations"}`;
+
   const header = (
     <>
       <View style={styles.headerRow}>
@@ -366,88 +388,110 @@ export default function UserPlaylistScreen() {
         </Pressable>
       </View>
 
+      {/* Hero card — same premium card pattern as the user-playlist
+          tile in the Library grid (task-300): cycled gradient + soft
+          generic-list icon chip top-left + matching watermark
+          bottom-right + gold uppercase meta line. Carries the
+          redesigned tile look into the detail screen so the tap
+          transition feels seamless. Edit and Delete affordances are
+          unchanged — only the visual chrome was reworked. */}
       <View
         style={[
           styles.heroCard,
           {
-            backgroundColor: "rgba(212,175,55,0.08)",
-            borderColor: "rgba(212,175,55,0.40)",
+            borderColor: "rgba(212,175,55,0.30)",
           },
         ]}
       >
-        <Text
-          style={[
-            styles.eyebrow,
-            { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-          ]}
+        <LinearGradient
+          colors={playlistGradient}
+          style={StyleSheet.absoluteFillObject}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+        />
+        {/* Watermark — large low-opacity "list" icon in the
+            bottom-right. Pointer events disabled so the hero stays
+            tap-inert and never blocks the name-edit affordance. */}
+        <View
+          pointerEvents="none"
+          style={styles.heroWatermark}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
         >
-          YOUR PLAYLIST
-        </Text>
-        {editing ? (
-          <View style={styles.nameEditWrap}>
-            <TextInput
-              value={name}
-              onChangeText={setName}
-              autoFocus
-              returnKeyType="done"
-              onSubmitEditing={handleSaveName}
-              onBlur={handleSaveName}
-              maxLength={40}
-              placeholderTextColor={colors.creamMuted}
-              style={[
-                styles.nameInput,
-                {
-                  color: colors.cream,
-                  borderColor: colors.border,
-                  backgroundColor: "rgba(255,255,255,0.04)",
-                  fontFamily: "Inter_600SemiBold",
-                },
-              ]}
-            />
+          <Feather name="list" size={120} color={colors.cream} />
+        </View>
+        {/* Soft icon chip — same recipe as the Library tile's
+            user-playlist chip (generic "list" icon), scaled up to
+            40px so it reads as a hero element on the detail surface. */}
+        <View style={styles.heroIconChip}>
+          <Feather name="list" size={18} color={colors.cream} />
+        </View>
+        <View style={styles.heroBody}>
+          {editing ? (
+            <View style={styles.nameEditWrap}>
+              <TextInput
+                value={name}
+                onChangeText={setName}
+                autoFocus
+                returnKeyType="done"
+                onSubmitEditing={handleSaveName}
+                onBlur={handleSaveName}
+                maxLength={40}
+                placeholderTextColor={colors.creamMuted}
+                style={[
+                  styles.nameInput,
+                  {
+                    color: colors.cream,
+                    borderColor: colors.border,
+                    backgroundColor: "rgba(255,255,255,0.04)",
+                    fontFamily: "Inter_600SemiBold",
+                  },
+                ]}
+              />
+              <Pressable
+                onPress={handleSaveName}
+                hitSlop={8}
+                style={({ pressed }) => [
+                  styles.saveNameBtn,
+                  {
+                    backgroundColor: colors.gold,
+                    opacity: pressed ? 0.85 : 1,
+                  },
+                ]}
+              >
+                <Feather name="check" size={14} color={colors.deepNavy} />
+              </Pressable>
+            </View>
+          ) : (
             <Pressable
-              onPress={handleSaveName}
-              hitSlop={8}
-              style={({ pressed }) => [
-                styles.saveNameBtn,
-                {
-                  backgroundColor: colors.gold,
-                  opacity: pressed ? 0.85 : 1,
-                },
-              ]}
+              onPress={() => {
+                Haptics.selectionAsync();
+                setEditing(true);
+              }}
+              style={styles.nameDisplay}
+              hitSlop={4}
             >
-              <Feather name="check" size={14} color={colors.deepNavy} />
+              <Text
+                numberOfLines={2}
+                style={[
+                  styles.heroTitle,
+                  { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                {playlist.name}
+              </Text>
+              <Feather name="edit-2" size={14} color={colors.cream} />
             </Pressable>
-          </View>
-        ) : (
-          <Pressable
-            onPress={() => {
-              Haptics.selectionAsync();
-              setEditing(true);
-            }}
-            style={styles.nameDisplay}
-            hitSlop={4}
+          )}
+          <Text
+            style={[
+              styles.heroMeta,
+              { color: colors.gold, fontFamily: "Inter_500Medium" },
+            ]}
           >
-            <Text
-              numberOfLines={2}
-              style={[
-                styles.heroTitle,
-                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              {playlist.name}
-            </Text>
-            <Feather name="edit-2" size={14} color={colors.creamMuted} />
-          </Pressable>
-        )}
-        <Text
-          style={[
-            styles.heroMeta,
-            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-          ]}
-        >
-          {items.length}{" "}
-          {items.length === 1 ? "meditation" : "meditations"}
-        </Text>
+            {countLine}
+          </Text>
+        </View>
       </View>
 
       {/* Single-item playlists drop the playlist framing — no Play/Loop
@@ -693,20 +737,45 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   deleteBtnText: { fontSize: 12 },
+  // Hero card matches the Library tile's premium look (task-300):
+  // same radius/border, soft icon chip top-left, large low-opacity
+  // "list" watermark bottom-right, gold uppercase meta line.
+  // minHeight gives every playlist hero a consistent footprint
+  // regardless of name length.
   heroCard: {
     borderRadius: 18,
     borderWidth: 1,
     paddingHorizontal: 18,
-    paddingVertical: 14,
+    paddingTop: 16,
+    paddingBottom: 18,
     overflow: "hidden",
     marginBottom: 12,
+    minHeight: 158,
+    gap: 14,
+  },
+  heroBody: {
     gap: 4,
   },
-  eyebrow: {
-    fontSize: 10,
-    letterSpacing: 1.6,
-    textTransform: "uppercase",
-    marginBottom: 2,
+  // Soft icon chip — same recipe as the Library tile's user-playlist
+  // chip, scaled up to 40px so it reads as a hero element on the
+  // detail surface.
+  heroIconChip: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(255,255,255,0.10)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.18)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  // Large low-opacity "list" watermark in the bottom-right. Pointer
+  // events disabled so the hero stays tap-inert.
+  heroWatermark: {
+    position: "absolute",
+    right: -14,
+    bottom: -22,
+    opacity: 0.10,
   },
   nameDisplay: {
     flexDirection: "row",
@@ -741,9 +810,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  // Gold accent meta line below the title — mirrors the Library
+  // tile's moodCardSubtitle (uppercased, gold, slight letter spacing)
+  // so the count reads identically across the two surfaces.
   heroMeta: {
     fontSize: 12,
+    lineHeight: 16,
     letterSpacing: 0.3,
+    textTransform: "uppercase",
     marginTop: 2,
   },
   playRow: {

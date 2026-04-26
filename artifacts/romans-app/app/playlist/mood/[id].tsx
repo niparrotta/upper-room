@@ -19,7 +19,7 @@ import { MeditationActionsMenu } from "@/components/MeditationActionsMenu";
 import { MeditationRow } from "@/components/MeditationRow";
 import { MINI_PLAYER_HEIGHT, MiniPlayer } from "@/components/MiniPlayer";
 import { UpgradePromptSheet } from "@/components/UpgradePromptSheet";
-import { MOOD_GRADIENTS } from "@/constants/moods";
+import { CATEGORY_ICONS, MOOD_GRADIENTS } from "@/constants/moods";
 import { useAuth } from "@/context/AuthContext";
 import {
   CATEGORY_LABEL,
@@ -131,6 +131,15 @@ export default function MoodPlaylistScreen() {
   const meta = CATEGORY_META[mood];
   const label = CATEGORY_LABEL[mood];
   const gradient = MOOD_GRADIENTS[mood];
+  const iconName = CATEGORY_ICONS[mood];
+  // Single source of truth for the gold meta line below the title —
+  // mirrors the Library tile's "{N} meditations" / "Empty playlist"
+  // rendering (uppercased via styles.heroMeta) so the detail screen
+  // and the tile read in lockstep.
+  const countLine =
+    items.length === 0
+      ? "Empty playlist"
+      : `${items.length} ${items.length === 1 ? "meditation" : "meditations"}`;
 
   const handleBack = () => {
     Haptics.selectionAsync();
@@ -208,6 +217,12 @@ export default function MoodPlaylistScreen() {
           <View style={styles.headerSpacer} />
         </View>
 
+        {/* Hero card — same premium card pattern as the Library tile
+            (task-300): mood gradient + soft icon chip top-left + large
+            low-opacity watermark of the same icon bottom-right + gold
+            uppercase meta line under the title. Carries the redesigned
+            Library look into the detail screen so the navigation flow
+            feels like one unified surface. */}
         <View
           style={[
             styles.heroCard,
@@ -222,30 +237,49 @@ export default function MoodPlaylistScreen() {
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
           />
-          <Text
-            style={[
-              styles.eyebrow,
-              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-            ]}
+          {/* Watermark — large low-opacity icon in the bottom-right.
+              Pointer events disabled so the hero stays tap-inert and
+              never blocks the back button or play row above. */}
+          <View
+            pointerEvents="none"
+            style={styles.heroWatermark}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
           >
-            PLAYLIST
-          </Text>
-          <Text
-            style={[
-              styles.heroTitle,
-              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            {label} Playlist
-          </Text>
-          <Text
-            style={[
-              styles.heroSubtitle,
-              { color: colors.cream, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            {meta.description}
-          </Text>
+            <Feather name={iconName} size={120} color={colors.cream} />
+          </View>
+          {/* Soft icon chip mirroring the Library tile's top-left
+              badge. Slightly larger here (40px vs 32px on the tile)
+              because the hero footprint is roughly twice as wide. */}
+          <View style={styles.heroIconChip}>
+            <Feather name={iconName} size={18} color={colors.cream} />
+          </View>
+          <View style={styles.heroBody}>
+            <Text
+              style={[
+                styles.heroTitle,
+                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              {label} Playlist
+            </Text>
+            <Text
+              style={[
+                styles.heroMeta,
+                { color: colors.gold, fontFamily: "Inter_500Medium" },
+              ]}
+            >
+              {countLine}
+            </Text>
+            <Text
+              style={[
+                styles.heroSubtitle,
+                { color: colors.cream, fontFamily: "Inter_400Regular" },
+              ]}
+            >
+              {meta.description}
+            </Text>
+          </View>
         </View>
 
         {/* Single-item playlists drop the playlist framing — no Play/Loop
@@ -376,30 +410,65 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   headerSpacer: { flex: 1 },
+  // Hero card matches the Library tile's premium look (task-300):
+  // same radius/border, soft icon chip top-left, large low-opacity
+  // watermark bottom-right, gold uppercase meta line under the title.
+  // Padding scaled up vs. the tile so the longer description copy
+  // breathes; minHeight gives every mood a consistent footprint
+  // regardless of description length.
   heroCard: {
     borderRadius: 18,
     borderWidth: 1,
     paddingHorizontal: 18,
-    paddingVertical: 14,
+    paddingTop: 16,
+    paddingBottom: 18,
     overflow: "hidden",
     marginBottom: 12,
-    gap: 2,
+    minHeight: 168,
+    gap: 14,
   },
-  eyebrow: {
-    fontSize: 10,
-    letterSpacing: 1.6,
-    textTransform: "uppercase",
-    marginBottom: 2,
+  heroBody: {
+    gap: 4,
+  },
+  // Soft icon chip — same recipe as the Library tile's
+  // moodCardIconChip, scaled up to 40px so it reads as a hero
+  // element rather than a card affordance.
+  heroIconChip: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(255,255,255,0.10)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.18)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  // Large low-opacity watermark of the mood icon in the bottom-right.
+  // Pointer events disabled so the hero stays tap-inert.
+  heroWatermark: {
+    position: "absolute",
+    right: -14,
+    bottom: -22,
+    opacity: 0.10,
   },
   heroTitle: {
     fontSize: 22,
     lineHeight: 28,
     letterSpacing: -0.4,
   },
+  // Gold accent meta line below the title — mirrors the Library
+  // tile's moodCardSubtitle (uppercased, gold, slight letter spacing)
+  // so the count reads identically across the two surfaces.
+  heroMeta: {
+    fontSize: 12,
+    lineHeight: 16,
+    letterSpacing: 0.3,
+    textTransform: "uppercase",
+  },
   heroSubtitle: {
     fontSize: 13,
     lineHeight: 18,
-    marginTop: 2,
+    marginTop: 4,
   },
   playRow: {
     flexDirection: "row",
