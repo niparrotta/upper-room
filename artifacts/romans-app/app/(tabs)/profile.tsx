@@ -753,6 +753,21 @@ export default function ProfileScreen() {
   // a defensive fallback for older payloads). Signed-out users have no
   // plan to show.
   const isPremium = isPremiumUser(user);
+  // Whole "Your Voice" section visibility on the signed-in Profile —
+  // task-330. Free users who have already created their first voice
+  // meditation no longer need the section at all (the prompt-style
+  // copy is misleading and the only remaining action is delete /
+  // refresh, which the average user doesn't need front-and-center).
+  // We hide it for any free user who has either used their free
+  // generation (server-stamped `freeGenerationUsed`, with the
+  // `meditationGeneratedAt` fallback inside `hasUsedFreeGeneration`)
+  // or has a saved `customVoiceId` (legacy fallback for older
+  // payloads issued before those flags existed). Premium users
+  // always see the section so they can re-record / bulk-generate /
+  // refresh / delete.
+  const showYourVoiceSection =
+    !!user &&
+    (isPremium || (!hasUsedFreeGeneration(user) && !user.customVoiceId));
 
   /**
    * Long-press the Plan card to dump the active RC configuration +
@@ -1504,7 +1519,16 @@ export default function ProfileScreen() {
                      push them toward Premium instead of dangling the
                      free offer.
                   3. No custom voice and unlocked → existing free-offer
-                     copy. */}
+                     copy.
+                The whole section is hidden for free users who have
+                already created their first voice meditation (task-330)
+                — at that point the prompt-style copy is misleading
+                and the only remaining controls are delete / refresh,
+                which most users don't need surfaced front-and-center.
+                Premium users always see the section so they can
+                re-record / bulk-generate / refresh / delete. */}
+            {showYourVoiceSection ? (
+            <>
             <SectionHeader
               title="Your Voice"
               subtitle={
@@ -1915,6 +1939,8 @@ export default function ProfileScreen() {
                 </Pressable>
               </View>
             )}
+            </>
+            ) : null}
 
             {/* Default voice section. Sits below Your Voice for signed-in
                 users (per task #324) so the more personal "Your Voice" card

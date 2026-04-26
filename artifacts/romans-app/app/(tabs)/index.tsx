@@ -37,6 +37,7 @@ import { useAuth } from "@/context/AuthContext";
 import { usePlaylists } from "@/context/PlaylistsContext";
 import { useColors } from "@/hooks/useColors";
 import { isPremiumUser } from "@/services/access";
+import { hasUsedFreeGeneration } from "@/services/api";
 import { AnalyticsEvents, track } from "@/services/analytics";
 import { isMeditationLockedForUser } from "@/services/meditationAccess";
 
@@ -149,6 +150,21 @@ export default function LibraryScreen() {
   // onboarding flow already covers brand-new users.
   const isPremium = !!user && isPremiumUser(user);
   const showFreeUpsell = !!user && !isPremium;
+  // Hero "Create your first voice meditation" card is the primary CTA
+  // for brand-new free users. Once the user has actually created their
+  // first voice meditation, the card is misleading and is hidden on
+  // return visits — see task-330. We prefer the authoritative
+  // server-stamped `freeGenerationUsed` flag (which also encodes the
+  // unlimited-email allowlist via `hasUsedFreeGeneration`) and
+  // additionally treat the presence of a saved `customVoiceId` as a
+  // legacy "already created" signal for older payloads issued before
+  // `freeGenerationUsed` / `meditationGeneratedAt` were stamped — per
+  // the task spec. The secondary "Upgrade to Premium" row underneath
+  // continues to render via `showFreeUpsell` so the path to Premium
+  // stays visible regardless.
+  const heroFirstVoiceUsed =
+    !!user && (hasUsedFreeGeneration(user) || !!user.customVoiceId);
+  const showFirstVoiceHero = showFreeUpsell && !heroFirstVoiceUsed;
   // Signed-out visitors get a voice-first reframe of the Library: the
   // "Create in My Voice" CTA is promoted above the loop button, the
   // header copy switches to lead with the voice promise, and the
@@ -1061,9 +1077,15 @@ export default function LibraryScreen() {
             primary action and (b) the Premium upsell as a secondary
             option, on the same surface (see task-216).
             Premium users and signed-out users render nothing here —
-            the guest view and Premium pill cover those branches. */}
+            the guest view and Premium pill cover those branches.
+            The hero card itself is further gated by
+            `showFirstVoiceHero` so it disappears once the user has
+            already used their free generation (task-330); the
+            secondary upgrade row below stays visible to all signed-in
+            free users. */}
         {showFreeUpsell ? (
           <View style={styles.freeHeroWrap}>
+            {showFirstVoiceHero ? (
             <View
               style={[
                 styles.freeHeroCard,
@@ -1130,12 +1152,14 @@ export default function LibraryScreen() {
                 </Text>
               </Pressable>
             </View>
+            ) : null}
 
             {/* Secondary upgrade row — quieter visual weight than the
                 hero so the voice generation reads as the primary CTA,
                 but still tappable and clearly labeled as the path to
                 "more". Routes into the same paywall the upgrade prompt
-                sheet uses. */}
+                sheet uses. Stays visible for all signed-in free users
+                even after the hero card is hidden (task-330). */}
             <Pressable
               onPress={handleOpenUpgrade}
               accessibilityRole="button"
