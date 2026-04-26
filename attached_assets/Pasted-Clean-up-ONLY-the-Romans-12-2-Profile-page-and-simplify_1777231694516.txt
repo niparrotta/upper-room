@@ -1,0 +1,183 @@
+Clean up ONLY the Romans 12:2 Profile page and simplify custom voice generation logic without breaking anything.
+
+STRICT RULES:
+Do not change backend auth.
+Do not break subscriptions.
+Do not break RevenueCat.
+Do not break existing audio playback.
+Do not break saved audio.
+Do not break the Library page.
+Do not add new features.
+Do not create a new page.
+Do not remove existing working functionality.
+Only clean this Profile page, simplify wording, and simplify the voice generation logic.
+
+MAIN GOAL:
+Make the Profile page simple and clear for both free and paid users.
+
+FREE USER LOGIC:
+Free users may generate 1 custom voice meditation.
+Free users may select which single meditation to generate.
+After the free generation is used, lock the selected meditation and voice.
+Show clear text:
+“Your free custom voice meditation is locked in.”
+
+PAID USER LOGIC:
+Paid users may generate custom voice audio 3 times per month.
+Each paid generation must regenerate ALL 25 meditations in the user’s custom voice.
+Do not show individual meditation selection for paid users.
+Do not allow paid users to generate only one meditation.
+If a paid user taps regenerate, regenerate all 25 meditations again.
+Each full regeneration counts as 1 of the 3 monthly generations.
+
+PAID USER WORDING:
+Title:
+“Regenerate your voice library”
+
+Description:
+“This will regenerate all 25 meditations in your voice.”
+
+Usage text:
+“You have X of 3 generations remaining this month.”
+
+Button:
+“Regenerate all 25 meditations”
+
+If no generations remain:
+“You’ve used all 3 voice generations this month.”
+
+Disabled button:
+“Resets next month”
+
+PROFILE PAGE WORDING:
+
+PLAN SECTION:
+
+FREE USER:
+Label:
+“Free Plan”
+
+Subtitle:
+“Unlock the full Romans 12:2 experience”
+
+Keep the upgrade button:
+“Upgrade to Premium”
+
+Keep promo code and restore purchases if already present.
+
+PAID USER:
+Label:
+“Premium Active”
+
+Subtitle:
+“You have full access”
+
+Do not show the Upgrade to Premium button.
+Show “Manage subscription” only if that already exists.
+Otherwise keep Restore Purchases only.
+
+YOUR VOICE SECTION:
+
+FREE USER BEFORE FREE GENERATION:
+Title:
+“Create your custom voice meditation”
+
+Text:
+“Choose one meditation to hear in your voice.”
+
+Button:
+“Create my free meditation”
+
+FREE USER AFTER FREE GENERATION:
+Title:
+“Your voice is ready”
+
+Text:
+“Your selected meditation plays in your voice first when pressing Loop All. Other meditations use your default voice.”
+
+Small note:
+“Locked to this voice”
+
+Voice library line:
+“1 voice saved on this device”
+
+PAID USER:
+Title:
+“Your voice library”
+
+Text:
+“Your custom voice can be regenerated across all 25 meditations.”
+
+Small note:
+“You can regenerate all 25 meditations up to 3 times per month.”
+
+Voice library line:
+“Your voice library includes all 25 meditations”
+
+Button:
+“Regenerate all 25 meditations”
+
+DEFAULT VOICE SECTION:
+
+FREE USER:
+Text:
+“Switch between available voices.”
+
+PAID USER:
+Text:
+“Switch or update your voice anytime.”
+
+IMPORTANT LAYOUT CLEANUP:
+Remove the card inside card feeling.
+Merge repeated voice information into one clean voice card.
+Do not repeat the same idea in multiple boxes.
+Move “Your Voice” above “Default Voice.”
+Keep Support at the bottom.
+Keep Plan near the top.
+
+YOUR VOICE CARD CLEANUP:
+Inside one single card, combine:
+“Your voice is ready”
+the description text
+locked status
+voice library count
+refresh voice library button
+delete button
+
+Do not keep separate nested boxes unless absolutely necessary.
+
+DELETE BUTTON:
+Keep the delete functionality.
+Make the button visually less aggressive:
+thinner border,
+slightly dimmer red,
+more spacing above it.
+
+DEFAULT VOICE CARD CLEANUP:
+Keep Female, Male, and Your voice.
+Reduce card size slightly.
+Reduce selected state glow intensity.
+Keep functionality unchanged.
+
+VISUAL STYLE:
+Keep the same dark navy and gold Romans 12:2 style.
+Use fewer boxes.
+Use consistent spacing.
+Use consistent button sizes.
+Make the page feel premium, calm, and simple.
+Upgrade button remains the strongest button for free users.
+Regenerate all 25 meditations becomes the strongest button for paid users.
+
+FINAL RESULT:
+Free users understand:
+they get one free custom voice meditation,
+they choose one meditation,
+after using it, it is locked.
+
+Paid users understand:
+they get 3 full voice generations per month,
+each generation creates all 25 meditations,
+there is no individual meditation selection,
+regenerate means regenerate all 25.
+
+Do not mention Upper Room anywhere.
