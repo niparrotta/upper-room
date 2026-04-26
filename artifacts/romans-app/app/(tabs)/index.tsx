@@ -955,7 +955,11 @@ export default function LibraryScreen() {
           onPress={handleLoopAll}
           accessibilityRole="button"
           accessibilityLabel={
-            isSignedOut ? "Just press play" : "Loop All Meditations"
+            isSignedOut
+              ? isLoopAllActive
+                ? "Pause — looping continuously"
+                : "Play — loops continuously"
+              : "Loop All Meditations"
           }
           accessibilityHint={
             isLoopAllActive
@@ -989,15 +993,26 @@ export default function LibraryScreen() {
             color={isSignedOut ? colors.gold : colors.deepNavy}
           />
           <Text
+            // flexShrink lets the longer signed-out label
+            // ("Play — loops continuously") give way on narrow screens
+            // and wrap to a second line rather than push the trailing
+            // repeat glyph off the row (see task-325).
             style={[
               styles.startBtnPrimaryText,
               {
                 color: isSignedOut ? colors.gold : colors.deepNavy,
                 fontFamily: "Inter_600SemiBold",
+                flexShrink: 1,
+                textAlign: "center",
               },
             ]}
+            numberOfLines={2}
           >
-            {isSignedOut ? "Just press play" : "Loop All Meditations"}
+            {isSignedOut
+              ? isLoopAllActive
+                ? "Pause — looping continuously"
+                : "Play — loops continuously"
+              : "Loop All Meditations"}
           </Text>
           {/* Trailing repeat glyph reinforces the looping behavior at a
               glance — the word "Loop" alone reads as a one-shot action
@@ -1008,30 +1023,37 @@ export default function LibraryScreen() {
             color={isSignedOut ? colors.gold : colors.deepNavy}
           />
         </Pressable>
-        <View
-          style={styles.loopAllCaption}
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-        >
-          <Feather
-            name={isLoopAllActive ? "refresh-cw" : "repeat"}
-            size={11}
-            color={colors.creamMuted}
-          />
-          <Text
-            style={[
-              styles.loopAllCaptionText,
-              {
-                color: colors.creamMuted,
-                fontFamily: "Inter_400Regular",
-              },
-            ]}
+        {/* Caption row reinforces the looping behavior under the button.
+            For signed-out users this message is now baked into the
+            button label itself (see task-325), so we only render the
+            standalone caption for signed-in users to avoid duplicating
+            the same copy twice on the guest view. */}
+        {!isSignedOut ? (
+          <View
+            style={styles.loopAllCaption}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
           >
-            {isLoopAllActive
-              ? "Looping continuously — tap to stop"
-              : "Loops continuously until you stop"}
-          </Text>
-        </View>
+            <Feather
+              name={isLoopAllActive ? "refresh-cw" : "repeat"}
+              size={11}
+              color={colors.creamMuted}
+            />
+            <Text
+              style={[
+                styles.loopAllCaptionText,
+                {
+                  color: colors.creamMuted,
+                  fontFamily: "Inter_400Regular",
+                },
+              ]}
+            >
+              {isLoopAllActive
+                ? "Looping continuously — tap to stop"
+                : "Loops continuously until you stop"}
+            </Text>
+          </View>
+        ) : null}
 
         {/* Signed-in free user: voice-CTA hero + secondary upgrade row.
             Replaces the old single "Upgrade to Premium" upsell card so
