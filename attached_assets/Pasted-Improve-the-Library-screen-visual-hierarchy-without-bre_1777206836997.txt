@@ -1,0 +1,59 @@
+Improve the Library screen visual hierarchy without breaking any existing functionality.
+
+Rules:
+Do not change database fields.
+Do not remove existing meditations.
+Do not break free user access.
+Do not break paid user logic.
+Do not break auth, audio playback, looping, language support, or existing navigation.
+Only improve layout, spacing, sizing, and visual clarity.
+
+Library screen changes:
+
+1. Make the playlist cards larger and easier to understand.
+The Peace, Anxiety, Healing, and Identity cards should feel like real meditation blocks, not small buttons.
+Use taller cards with better spacing, stronger typography, and clearer hierarchy.
+Each card should show:
+Playlist name
+Meditation count
+Optional soft icon or subtle background detail
+
+2. Keep the playlist grid clean.
+Use a 2 column grid on mobile.
+Cards should have equal height.
+Increase card height so they feel premium and tappable.
+Keep spacing consistent between cards.
+
+3. Fix the Add Your Playlist button.
+It should be the same visual size and height as the other playlist cards.
+It should sit inside the same 2 column grid.
+It should not be a wide separate box.
+Style it like an empty dashed playlist card with:
+plus icon
+Add Your Playlist
+short helper text if space allows
+
+4. Make the top section clearer.
+The main CTA should still be Create in My Voice.
+The secondary option should still be Start Listening Instead.
+Keep both buttons, but improve spacing so the user understands these are two different choices:
+Create personalized audio
+or start listening to existing meditations
+
+5. Improve section hierarchy.
+“Playlists” should feel like a clear section.
+“All Meditations” should not feel crowded against the playlist area.
+Add consistent vertical spacing between sections.
+
+6. Keep the same dark navy and gold design language.
+Do not introduce a totally new style.
+Just make it more premium, cleaner, and easier to scan.
+
+7. Mobile first.
+Make sure nothing gets cut off behind the bottom navigation.
+Add enough bottom padding so the All Meditations list can scroll safely.
+
+Goal:
+The Library should feel like a premium meditation app.
+The playlist cards should be larger, clearer, and more tappable.
+The Add Your Playlist card should match the same size and rhythm as the other playlist cards.
