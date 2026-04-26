@@ -2186,8 +2186,6 @@ export default function ProfileScreen() {
 /**
  * Concrete Premium benefits surfaced on the Profile Plan card. Each row
  * mirrors a real piece of premium gating in the app:
- *   • "Unlimited custom voice generations" — free users get one, premium
- *     bypasses the `hasUsedFreeGeneration` lock.
  *   • "Full Premium meditation library" — free users only see the four
  *     `isFree` meditations; premium unlocks every active entry (see
  *     `services/meditationAccess.ts`).
@@ -2199,7 +2197,6 @@ const PREMIUM_FEATURES: ReadonlyArray<{
   icon: keyof typeof Feather.glyphMap;
   text: string;
 }> = [
-  { icon: "mic", text: "Unlimited custom voice generations" },
   { icon: "book-open", text: "Full Premium meditation library" },
   { icon: "refresh-ccw", text: "Re-record your voice anytime" },
 ];
