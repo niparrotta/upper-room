@@ -449,7 +449,16 @@ export default function LibraryScreen() {
 
   const emotionalPlaylistsSection = (
     <React.Fragment key="emotional-playlists">
-      <View style={styles.sectionHeader}>
+      <View
+        style={[
+          styles.sectionHeader,
+          // When the free upsell block sits directly above this header,
+          // tighten the top margin so the four blocks (Loop All →
+          // voice card → Premium card → Playlists) share one ~16px
+          // rhythm instead of three different gaps (see task-321).
+          showFreeUpsell && styles.sectionHeaderFreeUpsell,
+        ]}
+      >
         <Text
           style={[
             styles.sectionTitle,
@@ -1070,7 +1079,7 @@ export default function LibraryScreen() {
                   },
                 ]}
               >
-                You have 1 free voice generation included
+                Create 1 meditation in your voice for free
               </Text>
               <Pressable
                 onPress={handleCreateInMyVoice}
@@ -1122,6 +1131,17 @@ export default function LibraryScreen() {
               <View style={styles.freeUpgradeTextWrap}>
                 <Text
                   style={[
+                    styles.freeUpgradeHeading,
+                    {
+                      color: colors.cream,
+                      fontFamily: "Inter_600SemiBold",
+                    },
+                  ]}
+                >
+                  Want all 25 in your voice?
+                </Text>
+                <Text
+                  style={[
                     styles.freeUpgradeText,
                     {
                       color: colors.creamMuted,
@@ -1129,8 +1149,8 @@ export default function LibraryScreen() {
                     },
                   ]}
                 >
-                  Want more? Premium unlocks unlimited voice meditations
-                  and full access.
+                  Premium lets you regenerate the full voice library 3
+                  times per month.
                 </Text>
               </View>
               <View
@@ -1327,8 +1347,8 @@ const styles = StyleSheet.create({
   // read as a single conversion surface even though they're two
   // distinct affordances.
   freeHeroWrap: {
-    marginTop: 14,
-    gap: 10,
+    marginTop: 16,
+    gap: 16,
   },
   freeHeroCard: {
     borderRadius: 18,
@@ -1375,13 +1395,19 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    paddingVertical: 12,
+    paddingVertical: 10,
     paddingHorizontal: 14,
     borderRadius: 14,
     borderWidth: 1,
   },
   freeUpgradeTextWrap: {
     flex: 1,
+    gap: 2,
+  },
+  freeUpgradeHeading: {
+    fontSize: 13,
+    lineHeight: 18,
+    letterSpacing: -0.1,
   },
   freeUpgradeText: {
     fontSize: 12,
@@ -1480,6 +1506,15 @@ const styles = StyleSheet.create({
   sectionHeaderQuiet: {
     marginTop: 24,
     marginBottom: 10,
+  },
+  // When the free upsell block is shown above the Playlists section,
+  // the default 40px top gap creates an obvious break in the rhythm
+  // (Loop All → voice card → Premium card all sit ~16px apart, then
+  // a big jump). This override pulls the Playlists header up to match
+  // that 16px rhythm. Scoped locally — `sectionHeader` is shared with
+  // other branches and stays unchanged (see task-321).
+  sectionHeaderFreeUpsell: {
+    marginTop: 16,
   },
   sectionTitle: {
     fontSize: 18,
