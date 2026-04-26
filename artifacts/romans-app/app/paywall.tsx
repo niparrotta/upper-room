@@ -56,7 +56,7 @@ const PREMIUM_FEATURES: { icon: keyof typeof Feather.glyphMap; text: string }[] 
   [
     { icon: "headphones", text: "Unlock all 25 meditations" },
     { icon: "mic", text: "Generate every meditation in your own voice" },
-    { icon: "refresh-cw", text: "Re-record and re-generate as often as you like" },
+    { icon: "refresh-cw", text: "Re-record and generate meditations in your own voice" },
     { icon: "heart", text: "Support the Romans 12:2 mission" },
   ];
 
@@ -439,8 +439,8 @@ export default function PaywallScreen() {
             { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
           ]}
         >
-          Premium unlocks the full library and lets you generate every
-          meditation in your own voice — as many times as you like.
+          Premium unlocks the full library and lets you hear every meditation
+          in your own voice - whenever you need it.
         </Text>
 
         <View
