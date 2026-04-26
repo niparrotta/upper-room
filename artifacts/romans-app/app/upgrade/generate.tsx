@@ -16,6 +16,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useAuth } from "@/context/AuthContext";
 import { MEDITATIONS, useMeditation } from "@/context/MeditationContext";
+import { useOnboarding } from "@/context/OnboardingContext";
 import { useUpgrade } from "@/context/UpgradeContext";
 import { useColors } from "@/hooks/useColors";
 import { AnalyticsEvents, track } from "@/services/analytics";
@@ -35,6 +36,7 @@ export default function UpgradeGenerateScreen() {
     reset,
   } = useUpgrade();
   const { generateCustomAudioForChosen, playAll } = useMeditation();
+  const { setVoicePreference } = useOnboarding();
 
   const meditation = MEDITATIONS.find((m) => m.id === chosenMeditationId);
 
@@ -129,6 +131,17 @@ export default function UpgradeGenerateScreen() {
         cloneResult.voice_id,
       );
       if (!uri) throw new Error("Voice generation returned no audio");
+      // Task #332: flip the active voice preference to "original" so the
+      // playback resolver picks up the just-generated custom render
+      // instead of the bundled narrator the user may have chosen
+      // earlier (Profile or post-sign-in picker). Done BEFORE the
+      // "done" stage transition so the subsequent Play in Library —
+      // and the Profile toggle — read the updated preference. We
+      // intentionally only run this on success; the outer catch
+      // branch below leaves the prior preference untouched.
+      // setVoicePreference swallows AsyncStorage errors internally,
+      // so this won't surface a write failure as a generation error.
+      await setVoicePreference("original");
       setStage("done");
     } catch (err) {
       // Always log the full original error so we can debug from the JS
