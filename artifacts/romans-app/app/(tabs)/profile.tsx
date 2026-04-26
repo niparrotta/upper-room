@@ -1291,8 +1291,8 @@ export default function ProfileScreen() {
               title="Plan"
               subtitle={
                 isPremium
-                  ? "All Premium features are unlocked"
-                  : "Premium expands what's available in Romans 12:2"
+                  ? "You have full access"
+                  : "Unlock the full Romans 12:2 experience"
               }
               colors={colors}
             />
@@ -1349,7 +1349,7 @@ export default function ProfileScreen() {
                     { color: colors.cream, fontFamily: "Inter_600SemiBold" },
                   ]}
                 >
-                  {isPremium ? "Premium Plan" : "Free Plan"}
+                  {isPremium ? "Premium Active" : "Free Plan"}
                 </Text>
               </View>
               <Text
@@ -1495,49 +1495,6 @@ export default function ProfileScreen() {
                 </View>
               </>
             ) : null}
-
-            {/* Default voice section. With a recorded custom voice
-                this expands to a 3-button picker (Female / Male /
-                Original); otherwise it stays as the original 2-button
-                picker. Switching is instant and never re-runs
-                generation — see Task #274. */}
-            <SectionHeader
-              title="Default Voice"
-              subtitle={
-                showOriginalOption
-                  ? "Switch instantly between the bundled narrators and your own voice — no re-generation."
-                  : "Used for every meditation that isn't in your own voice"
-              }
-              colors={colors}
-            />
-            <View style={styles.voiceRow}>
-              <DefaultVoiceCard
-                label="Female"
-                description="Warm, gentle"
-                active={activeVoiceKey === "female"}
-                loading={voiceBusy === "female"}
-                onPress={() => pickVoicePreference("female")}
-                colors={colors}
-              />
-              <DefaultVoiceCard
-                label="Male"
-                description="Steady, grounded"
-                active={activeVoiceKey === "male"}
-                loading={voiceBusy === "male"}
-                onPress={() => pickVoicePreference("male")}
-                colors={colors}
-              />
-              {showOriginalOption ? (
-                <DefaultVoiceCard
-                  label="Your voice"
-                  description="Plays your own recording"
-                  active={activeVoiceKey === "original"}
-                  loading={voiceBusy === "original"}
-                  onPress={() => pickVoicePreference("original")}
-                  colors={colors}
-                />
-              ) : null}
-            </View>
 
             {/* Your voice section (signed-in). The subtitle reflects three
                 states:
@@ -1958,6 +1915,50 @@ export default function ProfileScreen() {
                 </Pressable>
               </View>
             )}
+
+            {/* Default voice section. Sits below Your Voice for signed-in
+                users (per task #324) so the more personal "Your Voice" card
+                leads. With a recorded custom voice this expands to a
+                3-button picker (Female / Male / Original); otherwise it
+                stays as the original 2-button picker. Switching is instant
+                and never re-runs generation — see Task #274. */}
+            <SectionHeader
+              title="Default Voice"
+              subtitle={
+                isPremium
+                  ? "Switch or update your voice anytime."
+                  : "Switch between available voices."
+              }
+              colors={colors}
+            />
+            <View style={styles.voiceRow}>
+              <DefaultVoiceCard
+                label="Female"
+                description="Warm, gentle"
+                active={activeVoiceKey === "female"}
+                loading={voiceBusy === "female"}
+                onPress={() => pickVoicePreference("female")}
+                colors={colors}
+              />
+              <DefaultVoiceCard
+                label="Male"
+                description="Steady, grounded"
+                active={activeVoiceKey === "male"}
+                loading={voiceBusy === "male"}
+                onPress={() => pickVoicePreference("male")}
+                colors={colors}
+              />
+              {showOriginalOption ? (
+                <DefaultVoiceCard
+                  label="Your voice"
+                  description="Plays your own recording"
+                  active={activeVoiceKey === "original"}
+                  loading={voiceBusy === "original"}
+                  onPress={() => pickVoicePreference("original")}
+                  colors={colors}
+                />
+              ) : null}
+            </View>
           </>
         ) : (
           <>
