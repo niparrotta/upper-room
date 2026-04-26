@@ -1,6 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import { Audio as ExpoAudio } from "expo-av";
 import * as Haptics from "expo-haptics";
+import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -72,6 +73,17 @@ const COUNTDOWN_STEPS: { label: string; ms: number }[] = [
   { label: "Begin", ms: 900 },
 ];
 
+// Teleprompter geometry. Each script line occupies a fixed-height row so
+// we can translate the inner stack to keep the active line vertically
+// centered in the focus window. The window is sized to show ~5 lines so
+// the user always has a couple of upcoming lines fading in below and a
+// short trail of past lines fading out above — calmer than reading the
+// full 14-line passage as one stacked card.
+const SEGMENT_HEIGHT = 38;
+const VISIBLE_LINES = 5;
+const TELEPROMPTER_HEIGHT = SEGMENT_HEIGHT * VISIBLE_LINES;
+const TELEPROMPTER_FADE = SEGMENT_HEIGHT * 1.6;
+
 type RecState = "idle" | "preparing" | "recording" | "recorded";
 
 export default function UpgradeRecordScreen() {
@@ -102,6 +114,19 @@ export default function UpgradeRecordScreen() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const pulseAnim = useRef(new Animated.Value(0)).current;
+  // Drives the teleprompter scroll position and per-line emphasis. We
+  // animate this single value toward the current `activeSegment` index
+  // so the translateY of the script stack and each line's opacity/scale
+  // all share the same easing — no per-segment timer juggling, no
+  // abrupt color/weight snap when the active line advances.
+  const activeAnim = useRef(new Animated.Value(0)).current;
+  // Gentle entrance on mount: header and teleprompter fade and slide
+  // up together so the screen feels intentionally composed instead of
+  // popping in.
+  const mountAnim = useRef(new Animated.Value(0)).current;
+  // Soft ambient ring around the record button while idle so the
+  // screen has a small heartbeat before the user taps.
+  const idleGlowAnim = useRef(new Animated.Value(0)).current;
 
   const stopTimer = useCallback(() => {
     if (timerRef.current) {
@@ -181,6 +206,63 @@ export default function UpgradeRecordScreen() {
     // want to re-trigger the countdown on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, countdownIndex]);
+
+  // Entrance animation — header + teleprompter ease in together when
+  // the screen first mounts. Kept short and gentle so it feels like a
+  // composed reveal, not a bouncy splash.
+  useEffect(() => {
+    Animated.timing(mountAnim, {
+      toValue: 1,
+      duration: 700,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [mountAnim]);
+
+  // Smoothly track the active segment in the teleprompter. We animate a
+  // single shared value toward the active index; the inner stack's
+  // translateY and every line's opacity/scale interpolate off this
+  // value, so the scroll movement and the emphasis hand-off are
+  // perfectly in sync and never snap. While idle/recorded we settle
+  // back to 0 so the "preview" view always centers the opening line.
+  useEffect(() => {
+    const target =
+      state === "recording" && activeSegment >= 0 ? activeSegment : 0;
+    Animated.timing(activeAnim, {
+      toValue: target,
+      duration: state === "recording" ? 700 : 450,
+      easing: Easing.inOut(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [activeSegment, state, activeAnim]);
+
+  // Idle ambient ring — a soft, slow halo around the record button
+  // when nothing is happening. Stops the moment the user taps so the
+  // active states (countdown / recording) own the visual rhythm.
+  useEffect(() => {
+    if (state !== "idle") {
+      idleGlowAnim.setValue(0);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(idleGlowAnim, {
+          toValue: 1,
+          duration: 2200,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(idleGlowAnim, {
+          toValue: 0,
+          duration: 2200,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [state, idleGlowAnim]);
 
   // Pacing guide — advances the highlighted segment at the target
   // meditative cadence so the user has a "read at this speed" reference
@@ -372,6 +454,49 @@ export default function UpgradeRecordScreen() {
     inputRange: [0, 1],
     outputRange: [0.12, 0.32],
   });
+  const recordButtonScale = pulseAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 1.04],
+  });
+
+  // Entrance — soft fade + a few pixels of upward drift. Two staggered
+  // translateY ranges keep the teleprompter just slightly behind the
+  // header so the eye lands on the title first.
+  const headerTranslate = mountAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [14, 0],
+  });
+  const teleprompterTranslate = mountAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [22, 0],
+  });
+  const recorderTranslate = mountAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [10, 0],
+  });
+
+  // Idle ambient ring sized to comfortably overflow the 80px record
+  // button without crowding nearby copy. Fully transparent at the peak
+  // of the breath so it dissolves softly instead of clipping at a hard
+  // edge.
+  const idleGlowScale = idleGlowAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 1.45],
+  });
+  const idleGlowOpacity = idleGlowAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.55, 0],
+  });
+
+  // Translate the teleprompter inner stack so the active line stays at
+  // the vertical center of the focus window. Index 0 sits already
+  // centered (paddingTop accounts for the offset), so each step advances
+  // by one row height.
+  const teleprompterTranslateY = activeAnim.interpolate({
+    inputRange: [0, Math.max(SCRIPT_SEGMENTS.length - 1, 1)],
+    outputRange: [0, -(Math.max(SCRIPT_SEGMENTS.length - 1, 1)) * SEGMENT_HEIGHT],
+    extrapolate: "clamp",
+  });
 
   const currentCountdown =
     COUNTDOWN_STEPS[Math.min(countdownIndex, COUNTDOWN_STEPS.length - 1)];
@@ -395,64 +520,55 @@ export default function UpgradeRecordScreen() {
           </Text>
         </Pressable>
 
-        <Text
-          style={[
-            styles.eyebrow,
-            { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-          ]}
-        >
-          STEP 3 OF 4
-        </Text>
-        <Text
-          style={[
-            styles.title,
-            { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-          ]}
-        >
-          Record your voice
-        </Text>
-        <Text
-          style={[
-            styles.subtitle,
-            { color: colors.cream, fontFamily: "Inter_500Medium" },
-          ]}
-        >
-          Your meditation voice will sound exactly as fast as you read this.
-        </Text>
-        <Text
-          style={[
-            styles.subtitle,
-            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-          ]}
-        >
-          Read each line slowly, breathe at every pause, and let your voice
-          settle. Aim for at least 30 seconds.
-        </Text>
-
         {/*
-          Task #74: a short, gentle nudge toward a clean recording space.
-          Background hum from a fan or AC is the single biggest source of
-          "swirly" artifacts in the cloned voice — the server-side
-          background-noise removal helps, but starting clean helps far
-          more.
+          Consolidated header — eyebrow, title, and a single supporting
+          paragraph that folds in the previous "read calmly", "30 second
+          minimum" and "quiet room" beats so the area above the
+          teleprompter reads as one focused block instead of four
+          separate paragraphs.
         */}
-        <Text
+        <Animated.View
           style={[
-            styles.hint,
-            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-          ]}
-        >
-          A quiet room with no fan or AC noise gives the cleanest result.
-        </Text>
-
-        <View
-          style={[
-            styles.passageCard,
+            styles.headerBlock,
             {
-              backgroundColor: "rgba(255,255,255,0.025)",
-              borderColor: "rgba(212,175,55,0.28)",
+              opacity: mountAnim,
+              transform: [{ translateY: headerTranslate }],
             },
           ]}
+        >
+          <Text
+            style={[
+              styles.eyebrow,
+              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            STEP 3 OF 4
+          </Text>
+          <Text
+            style={[
+              styles.title,
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            Record your voice
+          </Text>
+          <Text
+            style={[
+              styles.headerSubtitle,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            Read calmly at your own pace — your meditations will sound
+            exactly as fast as you read this. A quiet room and at least
+            30 seconds give the cleanest result.
+          </Text>
+        </Animated.View>
+
+        <Animated.View
+          style={{
+            opacity: mountAnim,
+            transform: [{ translateY: teleprompterTranslate }],
+          }}
         >
           <Text
             style={[
@@ -462,40 +578,100 @@ export default function UpgradeRecordScreen() {
           >
             READING SCRIPT
           </Text>
-          {SCRIPT_SEGMENTS.map((segment, i) => {
-            const isActive = state === "recording" && activeSegment === i;
-            const isPast = state === "recording" && activeSegment > i;
-            const segmentColor = isActive
-              ? colors.cream
-              : colors.creamMuted;
-            const segmentOpacity = isActive ? 1 : isPast ? 0.45 : 0.85;
-            return (
-              <View key={i}>
-                <Text
-                  style={[
-                    styles.passageSegment,
-                    {
-                      color: segmentColor,
-                      opacity: segmentOpacity,
-                      fontFamily: isActive
-                        ? "Inter_600SemiBold"
-                        : "Inter_400Regular",
-                    },
-                  ]}
-                >
-                  {segment}
-                </Text>
-                {i < SCRIPT_SEGMENTS.length - 1 ? (
-                  <Text style={[styles.segmentBreak, { color: colors.gold }]}>
-                    •
-                  </Text>
-                ) : null}
-              </View>
-            );
-          })}
-        </View>
 
-        <View style={styles.recorder}>
+          <View
+            style={[
+              styles.teleprompter,
+              {
+                height: TELEPROMPTER_HEIGHT,
+                backgroundColor: "rgba(255,255,255,0.025)",
+                borderColor: "rgba(212,175,55,0.22)",
+              },
+            ]}
+          >
+            <Animated.View
+              style={[
+                styles.teleprompterInner,
+                {
+                  paddingTop: (TELEPROMPTER_HEIGHT - SEGMENT_HEIGHT) / 2,
+                  paddingBottom: (TELEPROMPTER_HEIGHT - SEGMENT_HEIGHT) / 2,
+                  transform: [{ translateY: teleprompterTranslateY }],
+                },
+              ]}
+            >
+              {SCRIPT_SEGMENTS.map((segment, i) => {
+                // Each line interpolates off the same shared activeAnim
+                // value so opacity and scale ease in lock-step with the
+                // scroll motion. The asymmetric input range gives a
+                // slightly stronger fade-out for past lines (calmer
+                // trail) than for upcoming lines (clear preview of what
+                // is coming).
+                const opacity = activeAnim.interpolate({
+                  inputRange: [
+                    i - 3,
+                    i - 2,
+                    i - 1,
+                    i,
+                    i + 1,
+                    i + 2,
+                    i + 3,
+                  ],
+                  outputRange: [0, 0.12, 0.4, 1, 0.55, 0.22, 0],
+                  extrapolate: "clamp",
+                });
+                const scale = activeAnim.interpolate({
+                  inputRange: [i - 1, i, i + 1],
+                  outputRange: [0.96, 1.05, 0.96],
+                  extrapolate: "clamp",
+                });
+                return (
+                  <View key={i} style={styles.segmentRow}>
+                    <Animated.Text
+                      style={[
+                        styles.passageSegment,
+                        {
+                          color: colors.cream,
+                          opacity,
+                          fontFamily: "Inter_500Medium",
+                          transform: [{ scale }],
+                        },
+                      ]}
+                    >
+                      {segment}
+                    </Animated.Text>
+                  </View>
+                );
+              })}
+            </Animated.View>
+
+            {/*
+              Soft fade masks at the top and bottom of the focus window
+              so lines dissolve in/out of the focus zone instead of
+              clipping at a hard edge. Colors match the navy
+              background tint applied by the upgrade layout's gradient.
+            */}
+            <LinearGradient
+              pointerEvents="none"
+              colors={["rgba(10,14,26,0.92)", "rgba(10,14,26,0)"]}
+              style={[styles.fadeOverlayTop, { height: TELEPROMPTER_FADE }]}
+            />
+            <LinearGradient
+              pointerEvents="none"
+              colors={["rgba(10,14,26,0)", "rgba(10,14,26,0.92)"]}
+              style={[styles.fadeOverlayBottom, { height: TELEPROMPTER_FADE }]}
+            />
+          </View>
+        </Animated.View>
+
+        <Animated.View
+          style={[
+            styles.recorder,
+            {
+              opacity: mountAnim,
+              transform: [{ translateY: recorderTranslate }],
+            },
+          ]}
+        >
           {state === "preparing" ? (
             <>
               <Animated.View
@@ -547,54 +723,73 @@ export default function UpgradeRecordScreen() {
               >
                 {formatSeconds(seconds)}
               </Text>
-              {state === "recording" ? (
-                <Pressable
-                  onPress={stopRecording}
-                  style={({ pressed }) => [
-                    styles.recordButton,
-                    {
-                      backgroundColor: colors.destructive,
-                      opacity: pressed ? 0.85 : 1,
-                    },
-                  ]}
-                >
+              <View style={styles.recordButtonHost}>
+                {state === "idle" ? (
                   <Animated.View
+                    pointerEvents="none"
                     style={[
-                      styles.recordPulse,
+                      styles.idleGlow,
                       {
-                        backgroundColor: colors.cream,
-                        opacity: recordPulseOpacity,
+                        borderColor: colors.gold,
+                        opacity: idleGlowOpacity,
+                        transform: [{ scale: idleGlowScale }],
                       },
                     ]}
                   />
-                  <Feather name="square" size={28} color={colors.cream} />
-                </Pressable>
-              ) : (
-                <Pressable
-                  onPress={state === "recorded" ? reset : handleMicPress}
-                  style={({ pressed }) => [
-                    styles.recordButton,
-                    {
-                      backgroundColor:
-                        state === "recorded"
-                          ? "rgba(255,255,255,0.06)"
-                          : colors.destructive,
-                      borderWidth: state === "recorded" ? 1 : 0,
-                      borderColor:
-                        state === "recorded"
-                          ? "rgba(212,175,55,0.40)"
-                          : "transparent",
-                      opacity: pressed ? 0.85 : 1,
-                    },
-                  ]}
-                >
-                  <Feather
-                    name={state === "recorded" ? "refresh-ccw" : "mic"}
-                    size={32}
-                    color={colors.cream}
-                  />
-                </Pressable>
-              )}
+                ) : null}
+                {state === "recording" ? (
+                  <Animated.View
+                    style={{ transform: [{ scale: recordButtonScale }] }}
+                  >
+                    <Pressable
+                      onPress={stopRecording}
+                      style={({ pressed }) => [
+                        styles.recordButton,
+                        {
+                          backgroundColor: colors.destructive,
+                          opacity: pressed ? 0.85 : 1,
+                        },
+                      ]}
+                    >
+                      <Animated.View
+                        style={[
+                          styles.recordPulse,
+                          {
+                            backgroundColor: colors.cream,
+                            opacity: recordPulseOpacity,
+                          },
+                        ]}
+                      />
+                      <Feather name="square" size={28} color={colors.cream} />
+                    </Pressable>
+                  </Animated.View>
+                ) : (
+                  <Pressable
+                    onPress={state === "recorded" ? reset : handleMicPress}
+                    style={({ pressed }) => [
+                      styles.recordButton,
+                      {
+                        backgroundColor:
+                          state === "recorded"
+                            ? "rgba(255,255,255,0.06)"
+                            : colors.destructive,
+                        borderWidth: state === "recorded" ? 1 : 0,
+                        borderColor:
+                          state === "recorded"
+                            ? "rgba(212,175,55,0.40)"
+                            : "transparent",
+                        opacity: pressed ? 0.85 : 1,
+                      },
+                    ]}
+                  >
+                    <Feather
+                      name={state === "recorded" ? "refresh-ccw" : "mic"}
+                      size={32}
+                      color={colors.cream}
+                    />
+                  </Pressable>
+                )}
+              </View>
               <Text
                 style={[
                   styles.recorderHint,
@@ -609,7 +804,7 @@ export default function UpgradeRecordScreen() {
               </Text>
             </>
           )}
-        </View>
+        </Animated.View>
 
         {state === "recorded" && isFast ? (
           <View
@@ -746,22 +941,15 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   backText: { fontSize: 14 },
+  headerBlock: { marginBottom: 22 },
   eyebrow: {
     fontSize: 11,
     letterSpacing: 2,
     textTransform: "uppercase",
     marginBottom: 12,
   },
-  title: { fontSize: 28, lineHeight: 34, letterSpacing: -0.3, marginBottom: 12 },
-  subtitle: { fontSize: 15, lineHeight: 22, marginBottom: 8 },
-  hint: { fontSize: 14, lineHeight: 20, marginTop: 8, marginBottom: 24, fontStyle: "italic" },
-  passageCard: {
-    padding: 20,
-    borderRadius: 18,
-    borderWidth: 1,
-    marginBottom: 24,
-    gap: 2,
-  },
+  title: { fontSize: 28, lineHeight: 34, letterSpacing: -0.3, marginBottom: 10 },
+  headerSubtitle: { fontSize: 14, lineHeight: 21 },
   passageEyebrow: {
     fontSize: 11,
     letterSpacing: 1.6,
@@ -769,15 +957,43 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     textAlign: "center",
   },
+  teleprompter: {
+    borderRadius: 18,
+    borderWidth: 1,
+    overflow: "hidden",
+    marginBottom: 28,
+    position: "relative",
+  },
+  teleprompterInner: {
+    width: "100%",
+  },
+  segmentRow: {
+    height: SEGMENT_HEIGHT,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 16,
+  },
   passageSegment: { fontSize: 16, lineHeight: 22, textAlign: "center" },
-  segmentBreak: {
-    fontSize: 14,
-    textAlign: "center",
-    marginVertical: 4,
-    opacity: 0.55,
+  fadeOverlayTop: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+  },
+  fadeOverlayBottom: {
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    right: 0,
   },
   recorder: { alignItems: "center", gap: 14, marginBottom: 32 },
   timer: { fontSize: 36, letterSpacing: -0.5 },
+  recordButtonHost: {
+    width: 80,
+    height: 80,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   recordButton: {
     width: 80,
     height: 80,
@@ -789,6 +1005,13 @@ const styles = StyleSheet.create({
   recordPulse: {
     ...StyleSheet.absoluteFillObject,
     borderRadius: 40,
+  },
+  idleGlow: {
+    position: "absolute",
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    borderWidth: 1.5,
   },
   recorderHint: {
     fontSize: 13,
