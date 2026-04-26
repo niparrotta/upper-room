@@ -341,7 +341,28 @@ export default function UpgradeAuthScreen() {
               ]}
             />
           </View>
-        ) : null}
+        ) : (
+          // Forgot-password is only meaningful on the sign-in tab — a
+          // user partway through sign-up doesn't have an account
+          // whose password we could reset (Task #292).
+          <Pressable
+            onPress={() => router.push("/upgrade/forgot-password")}
+            hitSlop={8}
+            style={({ pressed }) => [
+              styles.forgotRow,
+              { opacity: pressed ? 0.7 : 1 },
+            ]}
+          >
+            <Text
+              style={[
+                styles.forgotText,
+                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Forgot password?
+            </Text>
+          </Pressable>
+        )}
 
         {error ? (
           <Text
@@ -457,6 +478,13 @@ const styles = StyleSheet.create({
     fontSize: 16,
     borderWidth: 1,
   },
+  forgotRow: {
+    alignSelf: "flex-start",
+    paddingVertical: 4,
+    marginTop: -4,
+    marginBottom: 12,
+  },
+  forgotText: { fontSize: 13, letterSpacing: 0.2 },
   error: { fontSize: 14, marginBottom: 12 },
   cta: {
     paddingVertical: 16,

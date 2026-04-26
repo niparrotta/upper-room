@@ -1,4 +1,9 @@
-import { randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
+import {
+  createHash,
+  randomBytes,
+  scrypt as scryptCb,
+  timingSafeEqual,
+} from "node:crypto";
 import { promisify } from "node:util";
 
 const scrypt = promisify(scryptCb) as (
@@ -29,4 +34,16 @@ export async function verifyPassword(
 
 export function generateToken(): string {
   return randomBytes(32).toString("hex");
+}
+
+/**
+ * Hash a password-reset token before persisting it. The raw token is
+ * sent to the user's inbox; only the hash is stored in the
+ * `password_resets` table so a database leak cannot be replayed
+ * against the auth endpoints. SHA-256 is sufficient here — the input
+ * is 32 bytes of cryptographic randomness, so brute-force is
+ * infeasible without needing a slow KDF.
+ */
+export function hashResetToken(token: string): string {
+  return createHash("sha256").update(token, "utf8").digest("hex");
 }

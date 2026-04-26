@@ -260,6 +260,49 @@ export async function apiMe(token: string): Promise<PublicUser> {
   return body.user;
 }
 
+/**
+ * Request a password-reset email (Task #292).
+ *
+ * The server intentionally always responds 200 — even for unknown
+ * addresses — so we can't tell from the response whether the user
+ * exists. Render a neutral confirmation message regardless.
+ */
+export async function apiForgotPassword(email: string): Promise<void> {
+  const res = await apiFetch(`${BASE_URL}/api/auth/forgot-password`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+  if (!res.ok) {
+    const body = await readJson<ApiError>(res).catch(() => ({}) as ApiError);
+    throw new Error(
+      body.message || body.error || "Could not start password reset",
+    );
+  }
+}
+
+/**
+ * Complete the password reset with the raw token from the email
+ * deep link. Returns the same shape as `/signin` so the client can
+ * sign the user straight in. Throws an `ApiHttpError` on invalid /
+ * expired / used tokens (status 400, code "invalid_token") so the
+ * UI can render the dedicated "this link is no longer valid" state.
+ */
+export async function apiResetPassword(
+  token: string,
+  password: string,
+): Promise<AuthResponse> {
+  const res = await apiFetch(`${BASE_URL}/api/auth/reset-password`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token, password }),
+  });
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Password reset failed");
+  }
+  return readJson<AuthResponse>(res);
+}
+
 export async function apiSignOut(token: string): Promise<void> {
   const res = await apiFetch(`${BASE_URL}/api/auth/signout`, {
     method: "POST",

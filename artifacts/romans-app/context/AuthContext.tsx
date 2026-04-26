@@ -39,6 +39,15 @@ interface AuthContextValue {
   signOut: () => Promise<void>;
   setUser: (u: PublicUser) => void;
   refresh: () => Promise<PublicUser | null>;
+  /**
+   * Drop a pre-issued session into the auth state (Task #292). Used by
+   * the password-reset flow: after `/api/auth/reset-password` returns
+   * `{ token, user }` the caller can hand it straight to this method
+   * and skip the redundant signin round-trip. Persists the token to
+   * the same secure store the normal sign-in path uses so the user
+   * stays signed in across cold starts.
+   */
+  applySession: (token: string, user: PublicUser) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -97,6 +106,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUserState(u);
   }, []);
 
+  const applySession = useCallback(
+    async (t: string, u: PublicUser) => {
+      await secureSet(STORAGE_KEY_TOKEN, t);
+      setToken(t);
+      setUserState(u);
+    },
+    [],
+  );
+
   const signOut = useCallback(async () => {
     if (token) {
       // Best effort: tell the server to forget this device's push token
@@ -134,8 +152,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [token]);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ user, token, ready, signUp, signIn, signOut, setUser, refresh }),
-    [user, token, ready, signUp, signIn, signOut, setUser, refresh],
+    () => ({
+      user,
+      token,
+      ready,
+      signUp,
+      signIn,
+      signOut,
+      setUser,
+      refresh,
+      applySession,
+    }),
+    [
+      user,
+      token,
+      ready,
+      signUp,
+      signIn,
+      signOut,
+      setUser,
+      refresh,
+      applySession,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -182,6 +182,15 @@ function GatedNav() {
         options={{ headerShown: false, presentation: "modal" }}
       />
       <Stack.Screen name="try" options={{ headerShown: false }} />
+      <Stack.Screen
+        name="reset-password"
+        options={{
+          headerShown: false,
+          // Modal so it sits cleanly above whatever the user happens
+          // to be on when the deep link fires (signed in or out).
+          presentation: "modal",
+        }}
+      />
     </Stack>
   );
 }
