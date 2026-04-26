@@ -873,7 +873,7 @@ export default function LibraryScreen() {
             ]}
           >
             {isSignedOut
-              ? "Hear a meditation in your own voice"
+              ? "Hear God's truth in your own voice"
               : "Press play or choose a meditation"}
           </Text>
           {isSignedOut ? (
@@ -936,7 +936,7 @@ export default function LibraryScreen() {
                   },
                 ]}
               >
-                1 free generation included
+                1 free meditation included
               </Text>
             </View>
           </>
@@ -955,7 +955,7 @@ export default function LibraryScreen() {
           onPress={handleLoopAll}
           accessibilityRole="button"
           accessibilityLabel={
-            isSignedOut ? "Start Listening Instead" : "Loop All Meditations"
+            isSignedOut ? "Just press play" : "Loop All Meditations"
           }
           accessibilityHint={
             isLoopAllActive
@@ -997,7 +997,7 @@ export default function LibraryScreen() {
               },
             ]}
           >
-            {isSignedOut ? "Start Listening Instead" : "Loop All Meditations"}
+            {isSignedOut ? "Just press play" : "Loop All Meditations"}
           </Text>
           {/* Trailing repeat glyph reinforces the looping behavior at a
               glance — the word "Loop" alone reads as a one-shot action
