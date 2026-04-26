@@ -1,0 +1,43 @@
+Last login: Sun Apr 26 18:06:38 on ttys004
+nicolaparrotta@Nicolas-MacBook-Pro ~ % open ~/Desktop/Mind-Renewal-Meditations/ios/
+The file /Users/nicolaparrotta/Desktop/Mind-Renewal-Meditations/ios does not exist.
+nicolaparrotta@Nicolas-MacBook-Pro ~ % echo "=== Desktop folders ==="
+ls ~/Desktop/ | grep -i mind
+echo ""
+echo "=== Inside Mind-Renewal-Meditations ==="
+ls -la ~/Desktop/Mind-Renewal-Meditations/ 2>/dev/null || echo "FOLDER MISSING"
+echo ""
+echo "=== Where the source came from ==="
+find ~/Desktop ~/Downloads -maxdepth 5 -type d -name "romans-app" -path "*/artifacts/*" -not -path "*/node_modules/*" 2>/dev/null
+=== Desktop folders ===
+Mind-Renewal-Meditations
+
+=== Inside Mind-Renewal-Meditations ===
+total 1248
+drwxr-xr-x@  23 nicolaparrotta  staff     736 Apr 26 18:09 .
+drwx------+  16 nicolaparrotta  staff     512 Apr 26 18:09 ..
+drwxr-xr-x@   3 nicolaparrotta  staff      96 Apr 24 11:59 .agents
+drwxr-xr-x@   5 nicolaparrotta  staff     160 Apr 25 07:42 .config
+drwxr-xr-x@  15 nicolaparrotta  staff     480 Apr 26 17:55 .git
+-rw-r--r--@   1 nicolaparrotta  staff     776 Apr 25 09:30 .gitignore
+drwxr-xr-x@   7 nicolaparrotta  staff     224 Apr 23 22:15 .local
+-rw-r--r--@   1 nicolaparrotta  staff      56 Apr 17 20:59 .npmrc
+-rw-r--r--@   1 nicolaparrotta  staff    1244 Apr 25 07:41 .replit
+-rw-r--r--@   1 nicolaparrotta  staff     201 Apr 17 20:59 .replitignore
+-rw-r--r--@   1 nicolaparrotta  staff    4919 Apr 24 07:42 AUDIO_TEST_CHECKLIST.md
+-rw-r--r--@   1 nicolaparrotta  staff     274 Apr 25 09:56 app.json
+drwxr-xr-x@   5 nicolaparrotta  staff     160 Apr 23 19:20 artifacts
+drwxr-xr-x@ 189 nicolaparrotta  staff    6048 Apr 26 16:56 attached_assets
+-rw-r--r--@   1 nicolaparrotta  staff     343 Apr 25 08:00 eas.json
+drwxr-xr-x@   6 nicolaparrotta  staff     192 Apr 17 20:59 lib
+-rw-r--r--@   1 nicolaparrotta  staff     804 Apr 25 10:48 package.json
+-rw-r--r--@   1 nicolaparrotta  staff  568542 Apr 26 17:29 pnpm-lock.yaml
+-rw-r--r--@   1 nicolaparrotta  staff    6560 Apr 17 20:59 pnpm-workspace.yaml
+-rw-r--r--@   1 nicolaparrotta  staff   15433 Apr 26 17:44 replit.md
+drwxr-xr-x@   6 nicolaparrotta  staff     192 Apr 24 21:53 scripts
+-rw-r--r--@   1 nicolaparrotta  staff     667 Apr 17 20:59 tsconfig.base.json
+-rw-r--r--@   1 nicolaparrotta  staff     236 Apr 17 20:59 tsconfig.json
+
+=== Where the source came from ===
+/Users/nicolaparrotta/Desktop/Mind-Renewal-Meditations/artifacts/romans-app
+nicolaparrotta@Nicolas-MacBook-Pro ~ % 
