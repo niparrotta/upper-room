@@ -161,7 +161,7 @@ vi.mock("@expo/vector-icons", () => ({
     React.createElement("span", { "data-testid": `icon-${name}` }),
 }));
 
-import PaywallScreen from "./paywall";
+import PaywallScreen from "../app/paywall";
 
 beforeEach(() => {
   refreshMock.mockReset();
