@@ -12,7 +12,7 @@ import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import React, { useState } from "react";
+import React, { useCallback, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -38,7 +38,12 @@ import {
 } from "@/context/MeditationContext";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { useColors } from "@/hooks/useColors";
-import { useSubscription } from "@/lib/revenuecat";
+import {
+  classifyRevenueCatError,
+  getRevenueCatDiagnostics,
+  type RevenueCatErrorClassification,
+  useSubscription,
+} from "@/lib/revenuecat";
 import { isOwnerEmail, isPremiumUser } from "@/services/access";
 import {
   apiDeleteVoice,
@@ -91,29 +96,64 @@ interface BulkGenerateBlockProps {
 
 function RestorePurchasesRow({
   colors,
+  isPremium,
+  onError,
+  onShowDiagnostics,
 }: {
   colors: ReturnType<typeof useColors>;
+  /** Already-Premium users (e.g. promo-code-granted) should never see
+   *  a "credentials issue" / "Invalid API Key" warning when they tap
+   *  Restore — the entitlement is already active, the SDK error is
+   *  noise. We swap in a calm "You're already Premium" message
+   *  instead. */
+  isPremium: boolean;
+  /** Bubble the raw classification up so the parent's diagnostic
+   *  long-press alert can include the underlying error code/message
+   *  for support to read back. */
+  onError?: (err: RevenueCatErrorClassification) => void;
+  /** Opens the parent's diagnostic alert. Surfaced as a discreet
+   *  "Show details" link below a credentials/unknown error so users
+   *  who want the underlying SDK text can still get it without
+   *  having to discover the long-press affordance. */
+  onShowDiagnostics: () => void;
 }) {
   const { restore, isRestoring, refreshCustomerInfo } = useSubscription();
   const { refresh } = useAuth();
   const [notice, setNotice] = useState<string | null>(null);
+  const [noticeTone, setNoticeTone] = useState<"info" | "error">("info");
+  const [showDetailsLink, setShowDetailsLink] = useState(false);
 
   const handleRestore = async () => {
     setNotice(null);
+    setShowDetailsLink(false);
     try {
       const info = await restore();
       const hasPremium = Boolean(info.entitlements.active.premium);
       await refreshCustomerInfo();
       await refresh();
+      setNoticeTone("info");
       setNotice(
         hasPremium
           ? "Premium restored — enjoy!"
           : "No active Premium subscription found on this account.",
       );
     } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : "Restore failed — please try again.";
-      setNotice(msg);
+      const classification = classifyRevenueCatError(err);
+      onError?.(classification);
+      // Premium users don't need to see a "credentials issue" — their
+      // entitlement is already active (often promo-code granted), so
+      // a failed Restore round-trip is purely cosmetic.
+      if (isPremium && classification.kind === "credentials") {
+        setNoticeTone("info");
+        setNotice("You're already Premium — nothing to restore.");
+        return;
+      }
+      setNoticeTone("error");
+      setNotice(classification.friendlyMessage);
+      // Offer a discreet way to see the raw SDK error for any
+      // non-cancellation failure — useful for support to ask the
+      // user to read back the underlying code/message.
+      setShowDetailsLink(!classification.userCancelled);
     }
   };
 
@@ -150,11 +190,40 @@ function RestorePurchasesRow({
         <Text
           style={[
             styles.subscriptionNotice,
-            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            {
+              color:
+                noticeTone === "error" ? "#F2A6A6" : colors.creamMuted,
+              fontFamily: "Inter_400Regular",
+            },
           ]}
         >
           {notice}
         </Text>
+      ) : null}
+      {showDetailsLink ? (
+        <Pressable
+          onPress={onShowDiagnostics}
+          accessibilityRole="button"
+          accessibilityLabel="Show subscription diagnostic details"
+          hitSlop={8}
+          style={({ pressed }) => ({
+            alignSelf: "center",
+            opacity: pressed ? 0.6 : 1,
+          })}
+        >
+          <Text
+            style={[
+              styles.subscriptionNotice,
+              {
+                color: colors.creamMuted,
+                fontFamily: "Inter_500Medium",
+                textDecorationLine: "underline",
+              },
+            ]}
+          >
+            Show details
+          </Text>
+        </Pressable>
       ) : null}
     </View>
   );
@@ -583,6 +652,14 @@ export default function ProfileScreen() {
   // can show a spinner on its own button while we round-trip
   // RevenueCat + the API.
   const [restoringEntitlement, setRestoringEntitlement] = useState(false);
+  // Last RC error captured by either Restore Purchases row or the
+  // bulk-generate restore button. Surfaced ONLY through the
+  // long-press diagnostic alert on the Plan card — it never renders
+  // as visible UI text on its own. Lets support ask the user to
+  // long-press the card and read back the underlying SDK code/message
+  // even if they didn't take a screenshot of the original failure.
+  const [lastRestoreError, setLastRestoreError] =
+    useState<RevenueCatErrorClassification | null>(null);
   // Also track "Refresh my voice library" busy state for the new
   // Profile button so taps aren't queued while a pull is in flight.
   const [voiceLibraryNotice, setVoiceLibraryNotice] = useState<string | null>(
@@ -624,11 +701,15 @@ export default function ProfileScreen() {
       // failed list is empty, which is the correct fallback.
       retryFailedBulkGenerate();
     } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : "Restore failed — please try again.";
-      Alert.alert("Restore failed", msg);
+      const classification = classifyRevenueCatError(err);
+      setLastRestoreError(classification);
+      // Translate raw SDK strings ("Invalid API Key", "credentials
+      // issue") into a friendly alert. The diagnostic long-press on
+      // the Plan card still surfaces the underlying details for
+      // support.
+      if (!classification.userCancelled) {
+        Alert.alert("Restore failed", classification.friendlyMessage);
+      }
     } finally {
       setRestoringEntitlement(false);
     }
@@ -672,6 +753,42 @@ export default function ProfileScreen() {
   // a defensive fallback for older payloads). Signed-out users have no
   // plan to show.
   const isPremium = isPremiumUser(user);
+
+  /**
+   * Long-press the Plan card to dump the active RC configuration +
+   * the most recent Restore error into a system Alert. Mirrors the
+   * paywall's error-card long-press so support can ask the user to
+   * "long-press the subscription card and read what it says" and get
+   * back which storefront key the build picked up, whether it's
+   * present, the 5-char prefix, and the underlying SDK code/message
+   * if a Restore round-trip failed.
+   *
+   * Intentionally lightweight (no in-app sheet) so it works on any
+   * screen state and produces a screenshot the user can send.
+   */
+  const handlePlanCardDiagnostic = useCallback(() => {
+    Haptics.selectionAsync();
+    const diagnostics = getRevenueCatDiagnostics();
+    const lines = [
+      `mode: ${diagnostics.mode}`,
+      `platform: ${diagnostics.platform}`,
+      `executionEnvironment: ${diagnostics.executionEnvironment}`,
+      `apiKeyPresent: ${diagnostics.apiKeyPresent}`,
+      `apiKeyPrefix: ${diagnostics.apiKeyPrefix ?? "(none)"}`,
+      `apiKeyLooksValid: ${diagnostics.apiKeyLooksValid}`,
+      `initialised: ${diagnostics.initialised}`,
+      `bundleId: ${diagnostics.bundleId ?? "(unknown)"}`,
+      `appVersion: ${diagnostics.appVersion ?? "(unknown)"}`,
+      `tier: ${user?.tier ?? "(unknown)"}`,
+      `isPremium: ${isPremium}`,
+      `lastRestoreErrorKind: ${lastRestoreError?.kind ?? "(none)"}`,
+      `lastRestoreErrorCode: ${lastRestoreError?.details.code ?? "(none)"}`,
+      `lastRestoreReadable: ${lastRestoreError?.details.readableErrorCode ?? "(none)"}`,
+      `lastRestoreUnderlying: ${lastRestoreError?.details.underlyingErrorMessage ?? "(none)"}`,
+      `lastRestoreMessage: ${lastRestoreError?.details.message ?? "(none)"}`,
+    ].join("\n");
+    Alert.alert("Subscription diagnostic", lines, [{ text: "OK" }]);
+  }, [isPremium, lastRestoreError, user?.tier]);
 
   // Whether the three-button picker (Female / Male / Original) should
   // render. Original only makes sense once the user has actually
@@ -1179,7 +1296,12 @@ export default function ProfileScreen() {
               }
               colors={colors}
             />
-            <View
+            <Pressable
+              onLongPress={handlePlanCardDiagnostic}
+              delayLongPress={600}
+              accessibilityRole="button"
+              accessibilityLabel="Plan card"
+              accessibilityHint="Long-press to show subscription diagnostic details for support"
               style={[
                 styles.card,
                 {
@@ -1318,8 +1440,13 @@ export default function ProfileScreen() {
                   Have a promo code?
                 </Text>
               </Pressable>
-              <RestorePurchasesRow colors={colors} />
-            </View>
+              <RestorePurchasesRow
+                colors={colors}
+                isPremium={isPremium}
+                onError={setLastRestoreError}
+                onShowDiagnostics={handlePlanCardDiagnostic}
+              />
+            </Pressable>
 
             {/* Owner-only Promo Codes admin entry. Mirrors the server-side
                 `isOwnerEmail` gate so non-owners never see the row. */}

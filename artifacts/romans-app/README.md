@@ -222,7 +222,15 @@ network error when no API key is configured.
    underlying SDK message — enough to tell at a glance whether the key
    is missing, the wrong store's key, or the SDK call hit a real
    backend / dashboard issue.
-5. The same fields are also written to `console.warn` so they show up
+5. The Profile screen exposes the same affordance: **long-press the
+   Plan card** to see the active mode + key prefix and the most recent
+   Restore Purchases error code/message. Use this when an end user
+   reports a "credentials issue" / "Invalid API Key" message — the UI
+   now translates the SDK string into a friendly message (or, for
+   already-Premium users, suppresses it entirely), so the underlying
+   error code lives in this diagnostic alert rather than the visible
+   notice.
+6. The same fields are also written to `console.warn` so they show up
    in `console-logs` / Xcode device logs for TestFlight builds without
    needing to long-press.
 

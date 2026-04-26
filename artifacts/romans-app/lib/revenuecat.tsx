@@ -143,6 +143,141 @@ export function getRevenueCatDiagnostics(): RevenueCatDiagnostics {
   };
 }
 
+/**
+ * Best-effort extraction of the RevenueCat-specific fields the native
+ * iOS / Android bridge attaches to thrown errors. These fields are
+ * undocumented on the JS error type but are reliably present on
+ * `PurchasesError` shapes returned by `Purchases.getOfferings()`,
+ * `purchasePackage()`, `restorePurchases()`, etc. We pluck them
+ * defensively so a future SDK shape change just produces `null`s
+ * rather than throwing while building the diagnostic payload.
+ *
+ * Lives here (instead of in the paywall screen) so every UI surface
+ * that touches RC — Profile's restore row, the paywall, future
+ * surfaces — translates errors the same way.
+ */
+export interface RevenueCatErrorDetails {
+  code: string | number | null;
+  readableErrorCode: string | null;
+  underlyingErrorMessage: string | null;
+  message: string | null;
+}
+
+export function extractRevenueCatErrorDetails(
+  err: unknown,
+): RevenueCatErrorDetails {
+  if (!err || typeof err !== "object") {
+    return {
+      code: null,
+      readableErrorCode: null,
+      underlyingErrorMessage: null,
+      message: err == null ? null : String(err),
+    };
+  }
+  const e = err as Record<string, unknown>;
+  const userInfo = (e.userInfo ?? null) as Record<string, unknown> | null;
+  const code =
+    typeof e.code === "string" || typeof e.code === "number"
+      ? (e.code as string | number)
+      : null;
+  const readableErrorCode =
+    (typeof e.readableErrorCode === "string" ? e.readableErrorCode : null) ??
+    (userInfo && typeof userInfo.readableErrorCode === "string"
+      ? (userInfo.readableErrorCode as string)
+      : null);
+  const underlyingErrorMessage =
+    typeof e.underlyingErrorMessage === "string"
+      ? (e.underlyingErrorMessage as string)
+      : null;
+  const message =
+    typeof e.message === "string" ? (e.message as string) : String(err);
+  return { code, readableErrorCode, underlyingErrorMessage, message };
+}
+
+/**
+ * Coarse classification of an RC SDK error into a category we can
+ * render. Drives both the friendly user-facing message and whether
+ * a surface should suppress the error entirely (e.g. an active
+ * Premium user does not need to see "Invalid API Key" when Restore
+ * Purchases is essentially a no-op for them).
+ *
+ * - `credentials`: the SDK rejected our public API key — the build
+ *   was shipped without a (correct) `EXPO_PUBLIC_REVENUECAT_*_API_KEY`.
+ *   Includes `INVALID_CREDENTIALS_ERROR`, `CONFIGURATION_ERROR`, and
+ *   the literal "Invalid API Key" string the iOS bridge produces.
+ * - `network`: transient connectivity / store reachability problem.
+ * - `cancelled`: user backed out of the platform purchase sheet.
+ * - `unknown`: anything else — we still surface a generic friendly
+ *   string and keep the raw message available for diagnostics.
+ */
+export type RevenueCatErrorKind =
+  | "credentials"
+  | "network"
+  | "cancelled"
+  | "unknown";
+
+export interface RevenueCatErrorClassification {
+  kind: RevenueCatErrorKind;
+  /** Plain-English message safe to render in the UI. */
+  friendlyMessage: string;
+  details: RevenueCatErrorDetails;
+  /** True when the user backed out of the platform sheet — UI should
+   *  stay silent rather than showing this as an error. */
+  userCancelled: boolean;
+}
+
+export function classifyRevenueCatError(
+  err: unknown,
+): RevenueCatErrorClassification {
+  const details = extractRevenueCatErrorDetails(err);
+  const userCancelled =
+    typeof err === "object" &&
+    err !== null &&
+    (err as { userCancelled?: boolean }).userCancelled === true;
+  if (userCancelled) {
+    return {
+      kind: "cancelled",
+      friendlyMessage: "Purchase cancelled.",
+      details,
+      userCancelled: true,
+    };
+  }
+  const haystack = `${details.readableErrorCode ?? ""} ${details.message ?? ""} ${details.underlyingErrorMessage ?? ""}`;
+  const codeStr = details.code != null ? String(details.code) : "";
+  const looksLikeCredentials =
+    /INVALID_CREDENTIALS|CONFIGURATION_ERROR|invalid api key|credentials issue/i.test(
+      haystack,
+    ) ||
+    // RevenueCat error code 7 = INVALID_CREDENTIALS_ERROR on both
+    // iOS and Android. Match the numeric form too because some RN
+    // builds expose the error as an integer rather than the string.
+    codeStr === "7";
+  if (looksLikeCredentials) {
+    return {
+      kind: "credentials",
+      friendlyMessage:
+        "Subscription service isn't reachable right now. You can still use the app.",
+      details,
+      userCancelled: false,
+    };
+  }
+  if (/network|connection|offline|timeout|fetch/i.test(haystack)) {
+    return {
+      kind: "network",
+      friendlyMessage:
+        "Couldn't reach the store — check your connection and try again.",
+      details,
+      userCancelled: false,
+    };
+  }
+  return {
+    kind: "unknown",
+    friendlyMessage: "Something went wrong. Please try again in a moment.",
+    details,
+    userCancelled: false,
+  };
+}
+
 const _readyListeners = new Set<() => void>();
 
 function _subscribeReady(cb: () => void): () => void {

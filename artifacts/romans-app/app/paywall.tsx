@@ -44,54 +44,13 @@ import { PromoRedeemSheet } from "@/components/PromoRedeemSheet";
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
 import {
+  classifyRevenueCatError,
+  extractRevenueCatErrorDetails,
   getRevenueCatApiKeyMode,
   getRevenueCatDiagnostics,
   isRevenueCatTestMode,
   useSubscription,
 } from "@/lib/revenuecat";
-
-/**
- * Best-effort extraction of the RevenueCat-specific fields that the
- * native iOS / Android bridge attaches to thrown errors. These are
- * undocumented on the JS error type but are reliably present on
- * `PurchasesError` shapes returned by `Purchases.getOfferings()`,
- * `purchasePackage()`, etc. We pluck them defensively so a future SDK
- * shape change just produces `null`s rather than throwing while
- * building the diagnostic payload.
- */
-function extractRevenueCatErrorDetails(err: unknown): {
-  code: string | number | null;
-  readableErrorCode: string | null;
-  underlyingErrorMessage: string | null;
-  message: string | null;
-} {
-  if (!err || typeof err !== "object") {
-    return {
-      code: null,
-      readableErrorCode: null,
-      underlyingErrorMessage: null,
-      message: err == null ? null : String(err),
-    };
-  }
-  const e = err as Record<string, unknown>;
-  const userInfo = (e.userInfo ?? null) as Record<string, unknown> | null;
-  const code =
-    typeof e.code === "string" || typeof e.code === "number"
-      ? (e.code as string | number)
-      : null;
-  const readableErrorCode =
-    (typeof e.readableErrorCode === "string" ? e.readableErrorCode : null) ??
-    (userInfo && typeof userInfo.readableErrorCode === "string"
-      ? (userInfo.readableErrorCode as string)
-      : null);
-  const underlyingErrorMessage =
-    typeof e.underlyingErrorMessage === "string"
-      ? (e.underlyingErrorMessage as string)
-      : null;
-  const message =
-    typeof e.message === "string" ? (e.message as string) : String(err);
-  return { code, readableErrorCode, underlyingErrorMessage, message };
-}
 
 const PREMIUM_FEATURES: { icon: keyof typeof Feather.glyphMap; text: string }[] =
   [
@@ -184,16 +143,16 @@ export default function PaywallScreen() {
       await refresh();
       dismissToNext();
     } catch (err) {
-      const e = err as { userCancelled?: boolean; message?: string } | null;
-      if (e?.userCancelled) {
+      const classification = classifyRevenueCatError(err);
+      if (classification.userCancelled) {
         // User backed out of the platform sheet — silent.
         return;
       }
-      const msg =
-        (err instanceof Error ? err.message : null) ??
-        e?.message ??
-        "Purchase could not be completed";
-      setPurchaseError(msg);
+      // Always show the friendly message rather than the raw SDK
+      // string — the original "Invalid API Key" / "credentials issue"
+      // text is alarming and meaningless to a user. Diagnostic
+      // long-press still surfaces the underlying details.
+      setPurchaseError(classification.friendlyMessage);
     }
   };
 
@@ -240,9 +199,9 @@ export default function PaywallScreen() {
         );
       }
     } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : "Restore failed — please try again.";
-      setRestoreNotice(msg);
+      const classification = classifyRevenueCatError(err);
+      if (classification.userCancelled) return;
+      setRestoreNotice(classification.friendlyMessage);
     }
   };
 
@@ -264,16 +223,10 @@ export default function PaywallScreen() {
   const errorReason = useMemo<string | null>(() => {
     if (!showOfferingError) return null;
     if (offeringsError) {
-      // Keep the user-facing message calm and generic — the full SDK
-      // text is preserved in the diagnostic console.warn below.
-      const msg =
-        offeringsError instanceof Error
-          ? offeringsError.message
-          : String(offeringsError);
-      if (/network|connection|offline|timeout|fetch/i.test(msg)) {
-        return "Couldn't reach the store — check your connection and try again.";
-      }
-      return "The store didn't respond. Please try again in a moment.";
+      // Translate via the shared classifier so credentials / network /
+      // unknown errors all get a consistent friendly string. The full
+      // SDK text is preserved for the diagnostic long-press below.
+      return classifyRevenueCatError(offeringsError).friendlyMessage;
     }
     if (!offerings) {
       return "We couldn't reach the subscription service. Check your connection and try again.";
