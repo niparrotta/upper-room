@@ -65,14 +65,13 @@ const updateProfileSchema = z.object({
  * accounts always read as not-locked even when they DO have a stored
  * meditationGeneratedAt timestamp.
  *
- * Lock state is driven solely by `meditationGeneratedAt`. `customVoiceId`
- * and `chosenMeditationId` are set by clone-voice BEFORE the generation
- * actually runs, so they cannot be used as a lock signal — doing so would
- * 403 every brand-new user mid-flow between cloning and generating.
+ * Lock state is driven by `freeGenerationsUsed >= FREE_GENERATIONS_LIFETIME_CAP`.
+ * Keep this constant in sync with the value in routes/meditations.ts.
  */
+const FREE_GENERATIONS_LIFETIME_CAP = 2;
 function freeGenerationUsed(user: User): boolean {
   if (isUnlimitedEmail(user.email)) return false;
-  return Boolean(user.meditationGeneratedAt);
+  return (user.freeGenerationsUsed ?? 0) >= FREE_GENERATIONS_LIFETIME_CAP;
 }
 
 async function publicUser(user: User) {
@@ -209,6 +208,9 @@ async function resetTestAccount(
       customVoiceName: null,
       chosenMeditationId: null,
       meditationGeneratedAt: null,
+      freeGenerationsUsed: 0,
+      paidGenerationsCount: 0,
+      paidGenerationsMonthKey: null,
       updatedAt: new Date(),
     })
     .where(eq(usersTable.id, user.id))

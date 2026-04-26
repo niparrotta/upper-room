@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { requireAuth } from "../middlewares/requireAuth";
 import {
   isMeditationLockedForUser,
+  isPremiumUser,
   isUnlimitedEmail,
 } from "../lib/access";
 import {
@@ -368,26 +369,40 @@ const MEDITATIONS: ServerMeditation[] = ALL_MEDITATIONS.filter(
 
 const MEDITATION_IDS = new Set(MEDITATIONS.map((m) => m.id));
 
-// Free tier is one-and-done: a user has used their free generation only
-// once `meditationGeneratedAt` is set — i.e. a TTS render has actually
-// completed and been persisted. Having a `customVoiceId` +
-// `chosenMeditationId` is NOT enough: clone-voice writes both fields
-// before generation runs, so treating that as "locked" would 403 every
-// brand-new user the moment they tap Generate.
-//
-// Allowlisted "unlimited" emails (e.g. the project owner) are NEVER
-// considered locked, regardless of their stored markers — they can clone
+// Free tier cap: a free user gets this many lifetime generations of
+// their chosen meditation. Once `freeGenerationsUsed` hits this number
+// the lock fires and they can no longer generate or re-clone their
+// voice. Bumped from 1 → 2 so a user who hates their first render can
+// re-record their voice and try once more before being asked to upgrade.
+const FREE_GENERATIONS_LIFETIME_CAP = 2;
+
+// Paid tier cap: hard ceiling on generations per calendar month for a
+// premium subscriber. 25 meditations × 2 full-library runs = 50. Keeps
+// the worst-case ElevenLabs spend per paying user bounded so the
+// $6.99/mo subscription stays profitable.
+const PAID_GENERATIONS_PER_MONTH_CAP = 50;
+
+/** Calendar-month key in `YYYY-MM` UTC, used to bucket paid quota. */
+function currentMonthKey(now: Date = new Date()): string {
+  const y = now.getUTCFullYear();
+  const m = String(now.getUTCMonth() + 1).padStart(2, "0");
+  return `${y}-${m}`;
+}
+
+// Free-tier lock: true once the user has burned every lifetime free
+// credit. Allowlisted "unlimited" emails (e.g. the project owner) are
+// NEVER locked, regardless of their stored counters — they can clone
 // voices and generate audio as many times as they want.
 function hasUsedFreeGeneration(user: {
   email: string;
-  meditationGeneratedAt: Date | null;
+  freeGenerationsUsed: number | null;
 }): boolean {
   if (isUnlimitedEmail(user.email)) return false;
-  return Boolean(user.meditationGeneratedAt);
+  return (user.freeGenerationsUsed ?? 0) >= FREE_GENERATIONS_LIFETIME_CAP;
 }
 
 const ALREADY_GENERATED_MESSAGE =
-  "Your free meditation has already been generated.";
+  "You've used your free generations. Upgrade to Premium to continue.";
 
 // Voice settings shape we pass to ElevenLabs. Kept loose-typed because the
 // exact set of fields differs slightly between the custom-voice and default-
@@ -683,6 +698,46 @@ router.post("/generate", requireAuth, async (req, res) => {
   //
   // Neither exception advances `meditationGeneratedAt` (the lock), so a
   // user can never burn a second free credit through this path.
+
+  // Per-user quota gates. We compute these here — AFTER the disk + cloud
+  // cache layers above (which serve already-paid-for audio) but BEFORE
+  // any check that could trigger a billable ElevenLabs render. Cache
+  // hits never count against either cap; only fresh renders do.
+  const isUnlimited = isUnlimitedEmail(user.email);
+  const isPremium = await isPremiumUser(user);
+  const monthKey = currentMonthKey();
+  const paidCountThisMonth =
+    user.paidGenerationsMonthKey === monthKey
+      ? user.paidGenerationsCount ?? 0
+      : 0;
+
+  // Paid monthly cap. Premium users can regenerate any meditation any
+  // number of times until they hit PAID_GENERATIONS_PER_MONTH_CAP for
+  // the current calendar month, then they're blocked until the month
+  // rolls over. Unlimited emails skip this entirely.
+  if (
+    !isUnlimited &&
+    isPremium &&
+    paidCountThisMonth >= PAID_GENERATIONS_PER_MONTH_CAP
+  ) {
+    req.log.info(
+      {
+        userId: user.id,
+        email: user.email,
+        monthKey,
+        paidCountThisMonth,
+        cap: PAID_GENERATIONS_PER_MONTH_CAP,
+      },
+      "[generate] paid monthly quota reached",
+    );
+    res.status(403).json({
+      error: "monthly_quota_exceeded",
+      message:
+        "You've used all your generations this month. Your quota resets next month.",
+    });
+    return;
+  }
+
   const isLocked = hasUsedFreeGeneration(user);
   if (isLocked && user.chosenMeditationId !== meditation.id) {
     res.status(403).json({
@@ -845,21 +900,37 @@ router.post("/generate", requireAuth, async (req, res) => {
       return;
     }
 
-    // Persist chosen meditation (if not yet set) AND mark the free generation
-    // as used. Runs ONLY after durable cloud persistence succeeded so a
-    // successful TTS response always locks the user — there is no path
-    // to a second free generation after this.
+    // Persist chosen meditation (if not yet set) AND advance the
+    // appropriate quota counter. Runs ONLY after durable cloud
+    // persistence succeeded so a transient persist failure never
+    // burns a credit.
     //
-    // EXCEPTION: when an already-locked user is re-rendering their existing
-    // chosen meditation (e.g. because we bumped AUDIO_RENDER_VERSION OR the
-    // self-heal path above), we must NOT touch `meditationGeneratedAt` —
-    // they already spent their free generation on this meditation; this is
-    // a regenerate, not a new one.
+    // Quota rules:
+    //   - Unlimited emails: no counters touched.
+    //   - Premium users: increment `paidGenerationsCount` and stamp
+    //     `paidGenerationsMonthKey` to the current month. If the
+    //     stored key is from a previous month, this resets the
+    //     counter (we already bucketed the load via `paidCountThisMonth`
+    //     above, which treated a stale key as 0).
+    //   - Free users: increment `freeGenerationsUsed` only when the
+    //     user is not yet locked. The "isLocked" exception path is
+    //     reserved for self-heal re-renders (renderVersion bump or
+    //     legacy seed) which must NOT consume another free credit.
     const now = new Date();
     const updates: Partial<typeof usersTable.$inferInsert> = {
       updatedAt: now,
     };
-    if (!isLocked) {
+    if (isUnlimited) {
+      // owner / unlimited bypass — no counters
+    } else if (isPremium) {
+      updates.paidGenerationsCount = paidCountThisMonth + 1;
+      updates.paidGenerationsMonthKey = monthKey;
+    } else if (!isLocked) {
+      const newFreeCount = (user.freeGenerationsUsed ?? 0) + 1;
+      updates.freeGenerationsUsed = newFreeCount;
+      // Keep `meditationGeneratedAt` as a "last generated" stamp for
+      // backward-compat with older clients / debugging — but the lock
+      // itself is now driven by `freeGenerationsUsed`.
       updates.meditationGeneratedAt = now;
     }
     if (!user.chosenMeditationId) updates.chosenMeditationId = meditation.id;

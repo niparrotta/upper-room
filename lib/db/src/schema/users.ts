@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -17,6 +17,19 @@ export const usersTable = pgTable("users", {
   meditationGeneratedAt: timestamp("meditation_generated_at", {
     withTimezone: true,
   }),
+  // Free tier cap: number of successful TTS generations a free user has
+  // burned on their chosen meditation. Lifetime cap is 2 (see
+  // FREE_GENERATIONS_LIFETIME_CAP in routes/meditations.ts). Unlimited
+  // emails bypass this check entirely.
+  freeGenerationsUsed: integer("free_generations_used").notNull().default(0),
+  // Paid tier cap: rolling per-calendar-month generation count and the
+  // month key (YYYY-MM, UTC) the count belongs to. When the key no
+  // longer matches "now" the count is reset to 0 on next generate.
+  // Unlimited emails bypass this check entirely.
+  paidGenerationsCount: integer("paid_generations_count")
+    .notNull()
+    .default(0),
+  paidGenerationsMonthKey: text("paid_generations_month_key"),
   expoPushToken: text("expo_push_token"),
   pushTokenUpdatedAt: timestamp("push_token_updated_at", {
     withTimezone: true,
