@@ -260,7 +260,24 @@ export type BulkGenStatus =
  *   • `lastRefreshError` — last manual-refresh failure message (or null).
  */
 export type RefreshVoiceLibraryResult =
-  | { ok: true; downloaded: number; skipped?: boolean }
+  | {
+      ok: true;
+      downloaded: number;
+      /** Files this user is entitled to have in their voice ("X of Y"
+       *  denominator after the refresh). 0 when the user has no
+       *  custom voice / is signed out. */
+      total: number;
+      /** Files actually present on this device after the refresh. */
+      available: number;
+      /** Convenience field — `total - available`. The Profile UI uses
+       *  this to swap a misleading "Already up to date" notice for an
+       *  actionable "N of M still need to be generated" line and a
+       *  one-tap "Generate the rest in your voice" CTA. */
+      missing: number;
+      /** True when the refresh was a no-op because the user has no
+       *  custom voice on file (or is signed out). */
+      skipped?: boolean;
+    }
   | { ok: false; error: string };
 
 export interface VoiceLibraryStatus {
@@ -1730,38 +1747,42 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     return 1;
   }, [user]);
 
-  const recomputeVoiceLibraryAvailability =
-    useCallback(async (): Promise<void> => {
-      const customVoiceId = customVoiceIdRef.current;
-      if (!customVoiceId) {
-        availableCustomIdsRef.current = new Map();
-        setVoiceLibraryStatus((prev) => ({
-          available: 0,
-          total: 0,
-          availableIds: [],
-          isRefreshing: false,
-          lastRefreshError: prev.lastRefreshError,
-        }));
-        return;
-      }
-      try {
-        const { count, availableIds, voiceByMedId } =
-          await countAvailableCustomAudio(
-            customVoiceId,
-            MEDITATIONS.map((m) => ({ id: m.id, text: m.text })),
-          );
-        availableCustomIdsRef.current = new Map(Object.entries(voiceByMedId));
-        setVoiceLibraryStatus((prev) => ({
-          available: count,
-          total: entitledTotal,
-          availableIds,
-          isRefreshing: prev.isRefreshing,
-          lastRefreshError: prev.lastRefreshError,
-        }));
-      } catch (err) {
-        console.warn("[Audio] availability scan failed:", err);
-      }
-    }, [entitledTotal]);
+  const recomputeVoiceLibraryAvailability = useCallback(async (): Promise<{
+    available: number;
+    total: number;
+  }> => {
+    const customVoiceId = customVoiceIdRef.current;
+    if (!customVoiceId) {
+      availableCustomIdsRef.current = new Map();
+      setVoiceLibraryStatus((prev) => ({
+        available: 0,
+        total: 0,
+        availableIds: [],
+        isRefreshing: false,
+        lastRefreshError: prev.lastRefreshError,
+      }));
+      return { available: 0, total: 0 };
+    }
+    try {
+      const { count, availableIds, voiceByMedId } =
+        await countAvailableCustomAudio(
+          customVoiceId,
+          MEDITATIONS.map((m) => ({ id: m.id, text: m.text })),
+        );
+      availableCustomIdsRef.current = new Map(Object.entries(voiceByMedId));
+      setVoiceLibraryStatus((prev) => ({
+        available: count,
+        total: entitledTotal,
+        availableIds,
+        isRefreshing: prev.isRefreshing,
+        lastRefreshError: prev.lastRefreshError,
+      }));
+      return { available: count, total: entitledTotal };
+    } catch (err) {
+      console.warn("[Audio] availability scan failed:", err);
+      return { available: 0, total: entitledTotal };
+    }
+  }, [entitledTotal]);
 
   // Keep the visible count in sync whenever the user's identity, voice,
   // or tier changes (the bg rehydrate effect below will also call this
@@ -1782,7 +1803,14 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       if (!customVoiceId || !token) {
         // Treated as a non-error no-op; the UI shouldn't show a
         // failure state just because the user hasn't recorded a voice.
-        return { ok: true, downloaded: 0, skipped: true };
+        return {
+          ok: true,
+          downloaded: 0,
+          available: 0,
+          total: 0,
+          missing: 0,
+          skipped: true,
+        };
       }
       setVoiceLibraryStatus((prev) => ({
         ...prev,
@@ -1808,13 +1836,20 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         // this is the same purge the cold-start rehydrate runs.
         const keep = new Set<string>([customVoiceId, ...summary.voiceIds]);
         await purgeOldCustomAudio(keep).catch(() => {});
-        await recomputeVoiceLibraryAvailability();
+        const snapshot = await recomputeVoiceLibraryAvailability();
         setVoiceLibraryStatus((prev) => ({
           ...prev,
           isRefreshing: false,
           lastRefreshError: null,
         }));
-        return { ok: true, downloaded: summary.downloaded };
+        const missing = Math.max(0, snapshot.total - snapshot.available);
+        return {
+          ok: true,
+          downloaded: summary.downloaded,
+          available: snapshot.available,
+          total: snapshot.total,
+          missing,
+        };
       } catch (err) {
         const msg =
           err instanceof Error

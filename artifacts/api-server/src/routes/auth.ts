@@ -16,6 +16,7 @@ import {
 } from "../lib/auth";
 import { requireAuth } from "../middlewares/requireAuth";
 import {
+  _clearTierCache,
   getUserTier,
   isTestAccountEmail,
   isUnlimitedEmail,
@@ -312,6 +313,20 @@ router.get("/me", requireAuth, async (req, res) => {
   if (!req.user) {
     res.status(401).json({ error: "unauthorized" });
     return;
+  }
+  // `?refresh=1` busts the per-user tier cache before recomputing the
+  // public payload. The mobile client calls /me with this flag in a
+  // short retry loop after a successful purchase / restore so the
+  // server-stamped `tier` flips to "premium" without waiting out the
+  // 60s in-process TTL on `tierCache`. Any truthy value is honoured
+  // ("1" / "true") so callers don't have to remember the exact form.
+  const refreshFlag = req.query.refresh;
+  if (
+    refreshFlag === "1" ||
+    refreshFlag === "true" ||
+    (Array.isArray(refreshFlag) && refreshFlag.includes("1"))
+  ) {
+    _clearTierCache(req.user.id);
   }
   res.json({ user: await publicUser(req.user) });
 });

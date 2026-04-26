@@ -38,7 +38,14 @@ interface AuthContextValue {
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   setUser: (u: PublicUser) => void;
-  refresh: () => Promise<PublicUser | null>;
+  /**
+   * Refetch the signed-in user's public payload from the API server
+   * and update local state. Pass `{ force: true }` to also bust the
+   * server's per-user tier cache (used by the post-purchase /
+   * post-restore retry loop so the tier flip lands without waiting
+   * out the 60-second TTL).
+   */
+  refresh: (opts?: { force?: boolean }) => Promise<PublicUser | null>;
   /**
    * Drop a pre-issued session into the auth state (Task #292). Used by
    * the password-reset flow: after `/api/auth/reset-password` returns
@@ -139,17 +146,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUserState(u);
   }, []);
 
-  const refresh = useCallback(async (): Promise<PublicUser | null> => {
-    if (!token) return null;
-    try {
-      const me = await apiMe(token);
-      setUserState(me);
-      return me;
-    } catch (err) {
-      console.warn("[Auth] refresh failed:", err);
-      return null;
-    }
-  }, [token]);
+  const refresh = useCallback(
+    async (opts?: { force?: boolean }): Promise<PublicUser | null> => {
+      if (!token) return null;
+      try {
+        const me = await apiMe(token, opts);
+        setUserState(me);
+        return me;
+      } catch (err) {
+        console.warn("[Auth] refresh failed:", err);
+        return null;
+      }
+    },
+    [token],
+  );
 
   const value = useMemo<AuthContextValue>(
     () => ({

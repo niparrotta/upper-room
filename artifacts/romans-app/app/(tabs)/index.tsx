@@ -20,6 +20,7 @@ import { AddToPlaylistSheet } from "@/components/AddToPlaylistSheet";
 import { MeditationActionsMenu } from "@/components/MeditationActionsMenu";
 import { MeditationRow } from "@/components/MeditationRow";
 import { MINI_PLAYER_HEIGHT } from "@/components/MiniPlayer";
+import { PostUpgradeVoiceCard } from "@/components/PostUpgradeVoiceCard";
 import { UpgradePromptSheet } from "@/components/UpgradePromptSheet";
 import {
   CATEGORY_ICONS,
@@ -1071,6 +1072,17 @@ export default function LibraryScreen() {
           </View>
         ) : null}
 
+        {/* Post-upgrade nudge — visible only when a Premium user with a
+            voice on file still has missing in-voice audio AND no bulk
+            generate is in flight. Renders nothing for everyone else, so
+            it never adds noise to the Library for users it doesn't
+            apply to. The card itself owns its render policy
+            (`PostUpgradeVoiceCard`) — see the component for the full
+            condition list. */}
+        <View style={styles.postUpgradeWrap}>
+          <PostUpgradeVoiceCard />
+        </View>
+
         {/* Signed-in free user: voice-CTA hero + secondary upgrade row.
             Replaces the old single "Upgrade to Premium" upsell card so
             free users see (a) their included voice generation as the
@@ -1395,6 +1407,13 @@ const styles = StyleSheet.create({
   freeHeroWrap: {
     marginTop: 16,
     gap: 16,
+  },
+  // Wrapper for the post-upgrade in-voice nudge. Same horizontal
+  // rhythm as the free-hero card directly below so the two surfaces
+  // never collide when a user transitions from free→premium during a
+  // session.
+  postUpgradeWrap: {
+    marginTop: 16,
   },
   freeHeroCard: {
     borderRadius: 18,

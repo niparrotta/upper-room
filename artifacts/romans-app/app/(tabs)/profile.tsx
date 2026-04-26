@@ -29,6 +29,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { MINI_PLAYER_HEIGHT } from "@/components/MiniPlayer";
+import { PostUpgradeVoiceCard } from "@/components/PostUpgradeVoiceCard";
 import { PromoRedeemSheet } from "@/components/PromoRedeemSheet";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -731,6 +732,18 @@ export default function ProfileScreen() {
       return;
     }
     if (result.skipped) return;
+    // "Already up to date" is only honest when this device actually
+    // holds every meditation the user is entitled to in their voice.
+    // When `missing > 0` we surface the actionable count instead — the
+    // post-upgrade card right above this row carries the matching
+    // one-tap "Generate the rest in your voice" CTA.
+    if (result.missing > 0) {
+      setVoiceLibraryNotice(
+        `${result.downloaded > 0 ? `Pulled ${result.downloaded} new file${result.downloaded === 1 ? "" : "s"}. ` : ""}` +
+          `${result.missing} of ${result.total} still need to be generated in your voice.`,
+      );
+      return;
+    }
     setVoiceLibraryNotice(
       result.downloaded > 0
         ? `Pulled ${result.downloaded} new file${result.downloaded === 1 ? "" : "s"} from the cloud.`
@@ -1613,6 +1626,16 @@ export default function ProfileScreen() {
                     </Text>
                   </View>
                 ) : null}
+                {/* Post-upgrade nudge — owns its own render policy
+                    (premium + voice on file + missing > 0 + no bulk in
+                    flight) so it disappears once the user kicks off
+                    generation or the library is fully in their voice.
+                    Sits above the BulkGenerateBlock so a freshly-upgraded
+                    user lands on a clear "Generate the remaining N"
+                    affordance before scrolling further. */}
+                <View style={{ marginBottom: 12 }}>
+                  <PostUpgradeVoiceCard />
+                </View>
                 {/* Bulk "generate all in my voice" — premium / unlimited
                     only. Free users (whose entitlement covers exactly one
                     meditation) don't see the button at all so we never

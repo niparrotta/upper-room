@@ -263,8 +263,24 @@ export async function apiSignIn(
   return body;
 }
 
-export async function apiMe(token: string): Promise<PublicUser> {
-  const res = await apiFetch(`${BASE_URL}/api/auth/me`, {
+/**
+ * Reload the signed-in user's public payload from the API server.
+ *
+ * When `opts.force` is `true`, appends `?refresh=1` so the server
+ * busts its per-user tier cache before recomputing the response.
+ * Used by the post-purchase / post-restore retry loop in the paywall
+ * so the server-stamped `tier` field flips to "premium" without the
+ * client having to wait out the 60-second in-process TTL.
+ */
+export async function apiMe(
+  token: string,
+  opts?: { force?: boolean },
+): Promise<PublicUser> {
+  const url =
+    opts?.force === true
+      ? `${BASE_URL}/api/auth/me?refresh=1`
+      : `${BASE_URL}/api/auth/me`;
+  const res = await apiFetch(url, {
     headers: { Authorization: `Bearer ${token}` },
   });
   const body = await readJson<{ user: PublicUser } & ApiError>(res);
