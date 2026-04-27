@@ -102,6 +102,40 @@ vi.mock("@/lib/revenuecat", () => ({
     appVersion: "1.0.0",
   }),
   REVENUECAT_ENTITLEMENT_IDENTIFIER: "premium",
+  // The paywall now imports these two helpers from `@/lib/revenuecat`
+  // for friendly error rendering. Tests don't care about exact wording,
+  // only that the screen mounts and the empty-state copy still appears,
+  // so we return shapes that match the real exports' interfaces.
+  extractRevenueCatErrorDetails: (err: unknown) => ({
+    code: null,
+    readableErrorCode: null,
+    underlyingErrorMessage: null,
+    message:
+      err && typeof err === "object" && "message" in err
+        ? String((err as { message?: unknown }).message ?? "")
+        : err == null
+          ? null
+          : String(err),
+  }),
+  classifyRevenueCatError: (err: unknown) => ({
+    kind: "unknown" as const,
+    // Intentionally distinct from the screen's headline copy
+    // ("We couldn't load Premium right now.") so the empty-state
+    // test's getByText still matches a single element.
+    friendlyMessage: "Subscription service unavailable.",
+    details: {
+      code: null,
+      readableErrorCode: null,
+      underlyingErrorMessage: null,
+      message:
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message?: unknown }).message ?? "")
+          : err == null
+            ? null
+            : String(err),
+    },
+    userCancelled: false,
+  }),
 }));
 
 vi.mock("@/context/AuthContext", () => ({
