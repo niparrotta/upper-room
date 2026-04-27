@@ -867,6 +867,14 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   // over the bundled default for ALL meditations, not just the chosen one.
   // For every other user this stays false → playback behavior is unchanged.
   const isOwnerRef = useRef<boolean>(isUnlimitedEmail(user?.email));
+  // Premium status mirror — drives the "any previously-generated meditation
+  // can play in the user's voice" branch. Free users (including users who
+  // were premium and have since cancelled and run out their billing period)
+  // must NOT be able to play their old custom renders for meditations
+  // other than `chosenMeditationId`. The server's `/api/meditations/audio`
+  // endpoints enforce the same rule — this client gate just keeps the
+  // resolver from optimistically fetching audio that would 404.
+  const isPremiumRef = useRef<boolean>(isPremiumUser(user));
   // Stable ref to the current auth token so the resolver / playback
   // paths can fire-and-forget a background "pull from server" restore
   // without taking `token` as a dep on their useCallback (which would
@@ -898,6 +906,9 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   useEffect(() => {
     isOwnerRef.current = isUnlimitedEmail(user?.email);
   }, [user?.email]);
+  useEffect(() => {
+    isPremiumRef.current = isPremiumUser(user);
+  }, [user]);
   useEffect(() => {
     tokenRef.current = token ?? null;
   }, [token]);
@@ -1554,7 +1565,21 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       // Owner-allowlist accounts also keep the optimistic badge for the
       // full catalogue (older affordance — preserved for clarity).
       if (isOwnerRef.current) return "custom";
-      if (availableCustomIdsRef.current.has(meditationId)) return "custom";
+      // Cloud inventory of past renders only counts for current premium
+      // users. A user who paid premium, generated all 25 in their voice,
+      // then cancelled and ran out their billing period drops back to
+      // "free" — only their `chosenMeditationId` may still be badged /
+      // played in their voice (one of the 4 free meditations). The other
+      // three free meditations and every premium meditation revert to
+      // the default narrator. Server-side `/api/meditations/audio` and
+      // `/api/meditations/audio/:meditationId` enforce the same rule so
+      // a stale local cache cannot bypass it.
+      if (
+        isPremiumRef.current &&
+        availableCustomIdsRef.current.has(meditationId)
+      ) {
+        return "custom";
+      }
       return "default";
     },
     [],
@@ -1683,11 +1708,18 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         // through to the bundled narrator below, while the restore
         // continues in the background so subsequent plays pick up
         // the user's voice.
+        // Same downgrade rule as `voiceForMeditation` above: a free user
+        // (including a former premium user past their billing period)
+        // may only restore custom audio for their `chosenMeditationId`.
+        // The cloud inventory branch is gated on current premium status
+        // so the resolver doesn't burn a 5-second wait fetching audio
+        // the server will refuse to stream.
         const expectedCustom =
           !!customVoiceId &&
           (chosenMeditationIdRef.current === meditation.id ||
             isOwnerRef.current ||
-            cloudCustomMeditationIdsRef.current.has(meditation.id));
+            (isPremiumRef.current &&
+              cloudCustomMeditationIdsRef.current.has(meditation.id)));
         if (expectedCustom) {
           const restorePromise = triggerBackgroundCustomRestore(meditation);
           let timer: ReturnType<typeof setTimeout> | null = null;

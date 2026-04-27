@@ -918,16 +918,34 @@ router.get("/audio", requireAuth, async (req, res) => {
   const user = req.user!;
   try {
     const rows = await listUserAudioAssets(user.id);
+    // Tier-aware filter: a free user (including a former premium user
+    // who has run out their billing period) may only see their cloud
+    // inventory for `chosenMeditationId`. Other previously-generated
+    // renders stay in storage but are not surfaced to the client, so
+    // the resolver / "Your voice" badge logic on mobile cannot light
+    // up for meditations the user is no longer entitled to.
+    // Premium users (and the unlimited-email allowlist, which
+    // `isPremiumUser` resolves as premium) keep the full inventory.
+    const isPremium = await isPremiumUser(user);
+    const visibleRows = isPremium
+      ? rows
+      : rows.filter(
+          (row) =>
+            !!user.chosenMeditationId &&
+            row.meditationId === user.chosenMeditationId,
+        );
     req.log.info(
       {
         userId: user.id,
         email: user.email,
         assetCount: rows.length,
+        visibleCount: visibleRows.length,
+        isPremium,
       },
       "[audio] listUserAudioAssets",
     );
     res.json({
-      assets: rows.map((row) => ({
+      assets: visibleRows.map((row) => ({
         meditationId: row.meditationId,
         voiceId: row.voiceId,
         textHash: row.textHash,
@@ -964,6 +982,34 @@ router.get("/audio/:meditationId", requireAuth, async (req, res) => {
   const meditation = await findActiveMeditationById(meditationId);
   if (!meditation) {
     res.status(404).json({ error: "Meditation not found" });
+    return;
+  }
+
+  // Tier-aware gate: a free user (including a former premium user past
+  // their billing period) may only stream their previously-rendered
+  // custom audio for `chosenMeditationId`. Other meditations they
+  // previously generated as premium stay in cloud storage but are no
+  // longer streamable. The mobile resolver catches this 403, evicts
+  // the local cache entry, and falls back to the bundled narrator.
+  // Premium users (and the unlimited-email allowlist, which
+  // `isPremiumUser` resolves as premium) hit this path with no
+  // restriction.
+  const isPremium = await isPremiumUser(user);
+  if (!isPremium && user.chosenMeditationId !== meditation.id) {
+    req.log.info(
+      {
+        userId: user.id,
+        email: user.email,
+        meditationId: meditation.id,
+        chosenMeditationId: user.chosenMeditationId,
+      },
+      "[audio] custom audio refused — non-premium user, not chosen meditation",
+    );
+    res.status(403).json({
+      error: "premium_required",
+      message:
+        "Your custom voice for this meditation is only available with Premium.",
+    });
     return;
   }
 
