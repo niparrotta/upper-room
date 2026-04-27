@@ -57,7 +57,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import React, { useEffect } from "react";
-import { AppState, type AppStateStatus } from "react-native";
+import { AppState, Platform, type AppStateStatus } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -94,7 +94,10 @@ SplashScreen.preventAutoHideAsync();
 const queryClient = new QueryClient();
 
 function GatedNav() {
-  const { ready: onboardingReady } = useOnboarding();
+  const {
+    ready: onboardingReady,
+    firstLaunchPermissionsCompleted,
+  } = useOnboarding();
   const { ready: authReady, token } = useAuth();
   const router = useRouter();
   const segments = useSegments();
@@ -140,18 +143,35 @@ function GatedNav() {
   useEffect(() => {
     if (!onboardingReady || !authReady) return;
     const inOnboarding = segments[0] === "onboarding";
-    // Voice-picker onboarding is temporarily disabled — every user (fresh
-    // install or returning) lands directly in the Library. A sensible
-    // default voice is provided silently by OnboardingContext so the rest
-    // of the app keeps working. To re-enable onboarding, restore the
-    // `needsOnboarding` check using `selectedDefaultVoice` and `user`.
-    const needsOnboarding = false;
+    // Task #369: on the very first launch of a fresh install (mobile
+    // only), route the user through the permissions intro screen so
+    // the OS mic + notification prompts fire before they reach the
+    // record screen. Web is intentionally skipped — browsers don't
+    // support pre-prompting and the existing in-page getUserMedia
+    // flow handles permission inline.
+    //
+    // Voice-picker onboarding is temporarily disabled — every user
+    // (fresh install or returning) lands directly in the Library
+    // after the permissions screen. A sensible default voice is
+    // provided silently by OnboardingContext so the rest of the app
+    // keeps working. To re-enable that onboarding step, fold a
+    // `needsVoicePicker` check (using `selectedDefaultVoice` and
+    // `user`) into `needsOnboarding` below.
+    const needsPermissions =
+      Platform.OS !== "web" && !firstLaunchPermissionsCompleted;
+    const needsOnboarding = needsPermissions;
     if (needsOnboarding && !inOnboarding) {
-      router.replace("/onboarding/voice-picker");
+      router.replace("/onboarding/permissions");
     } else if (!needsOnboarding && inOnboarding) {
       router.replace("/(tabs)");
     }
-  }, [onboardingReady, authReady, segments, router]);
+  }, [
+    onboardingReady,
+    authReady,
+    firstLaunchPermissionsCompleted,
+    segments,
+    router,
+  ]);
 
   return (
     <Stack screenOptions={{ headerShown: false }}>

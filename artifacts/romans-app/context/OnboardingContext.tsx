@@ -36,6 +36,10 @@ import type { DefaultVoice, VoicePreference } from "@/services/bundledAudio";
 
 const STORAGE_KEY_DEFAULT_NARRATOR = "romans_default_voice";
 const STORAGE_KEY_VOICE_PREFERENCE = "romans_voice_preference";
+// Task #369: a one-time flag set after the user has answered the
+// first-launch microphone + notifications prompts. Once "1", the
+// intro permissions screen never appears again on this install.
+const STORAGE_KEY_FIRST_LAUNCH_PERMISSIONS = "romans_first_launch_permissions_v1";
 const DEFAULT_FALLBACK_NARRATOR: DefaultVoice = "female";
 
 interface OnboardingContextValue {
@@ -45,6 +49,10 @@ interface OnboardingContextValue {
   defaultNarrator: DefaultVoice;
   /** True iff the user has explicitly picked a voice on this device (covers legacy storage too). */
   hasStoredPreference: boolean;
+  /** True once the user has been through the first-launch permissions intro screen (or the screen was skipped because it doesn't apply on this platform — see `app/onboarding/permissions.tsx`). */
+  firstLaunchPermissionsCompleted: boolean;
+  /** Persist the first-launch permissions flag so the intro screen never reappears. Safe to call repeatedly. */
+  markFirstLaunchPermissionsCompleted: () => Promise<void>;
   /** True once AsyncStorage hydration has completed. */
   ready: boolean;
   /**
@@ -93,21 +101,29 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     useState<VoicePreference | null>(null);
   const [defaultNarratorRaw, setDefaultNarratorRaw] =
     useState<DefaultVoice | null>(null);
+  const [
+    firstLaunchPermissionsCompleted,
+    setFirstLaunchPermissionsCompletedState,
+  ] = useState(false);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
     if (!ENABLE_STARTUP_SERVICES) {
       // Crash-isolation: skip AsyncStorage hydration. Default narrator
-      // fallback below keeps the app functional.
+      // fallback below keeps the app functional. We also pretend the
+      // first-launch permissions flag is set so this kill-switch path
+      // doesn't strand the user on the intro screen.
+      setFirstLaunchPermissionsCompletedState(true);
       setReady(true);
       return;
     }
     let cancelled = false;
     (async () => {
       try {
-        const [prefRaw, narratorRaw] = await Promise.all([
+        const [prefRaw, narratorRaw, firstLaunchRaw] = await Promise.all([
           AsyncStorage.getItem(STORAGE_KEY_VOICE_PREFERENCE),
           AsyncStorage.getItem(STORAGE_KEY_DEFAULT_NARRATOR),
+          AsyncStorage.getItem(STORAGE_KEY_FIRST_LAUNCH_PERMISSIONS),
         ]);
         if (cancelled) return;
 
@@ -139,6 +155,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
 
         setVoicePreferenceState(preference);
         setDefaultNarratorRaw(narrator);
+        setFirstLaunchPermissionsCompletedState(firstLaunchRaw === "1");
       } catch (err) {
         console.warn("[Onboarding] hydrate failed; clearing bad data:", err);
         try {
@@ -210,13 +227,22 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     [voicePreference, setVoicePreference],
   );
 
+  const markFirstLaunchPermissionsCompleted = useCallback(async () => {
+    setFirstLaunchPermissionsCompletedState(true);
+    try {
+      await AsyncStorage.setItem(STORAGE_KEY_FIRST_LAUNCH_PERMISSIONS, "1");
+    } catch {}
+  }, []);
+
   const reset = useCallback(async () => {
     setVoicePreferenceState(null);
     setDefaultNarratorRaw(null);
+    setFirstLaunchPermissionsCompletedState(false);
     try {
       await AsyncStorage.multiRemove([
         STORAGE_KEY_VOICE_PREFERENCE,
         STORAGE_KEY_DEFAULT_NARRATOR,
+        STORAGE_KEY_FIRST_LAUNCH_PERMISSIONS,
       ]);
     } catch {}
   }, []);
@@ -226,6 +252,8 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
       voicePreference,
       defaultNarrator,
       hasStoredPreference,
+      firstLaunchPermissionsCompleted,
+      markFirstLaunchPermissionsCompleted,
       selectedDefaultVoice: defaultNarrator,
       ready,
       setVoicePreference,
@@ -237,6 +265,8 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
       voicePreference,
       defaultNarrator,
       hasStoredPreference,
+      firstLaunchPermissionsCompleted,
+      markFirstLaunchPermissionsCompleted,
       ready,
       setVoicePreference,
       ensureVoicePreference,

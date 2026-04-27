@@ -9,6 +9,7 @@ import {
   Alert,
   Animated,
   Easing,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -362,6 +363,38 @@ export default function UpgradeRecordScreen() {
     setState("idle");
   };
 
+  // Task #369: surface the existing "please grant mic access" alert
+  // with a clear "Open Settings" affordance and reset the recording
+  // state machine cleanly so the screen never ends up needing a
+  // reload after a denied prompt. Used by both the native
+  // already-denied branch and the web getUserMedia rejection path.
+  const showMicDeniedAlert = useCallback(() => {
+    setState("idle");
+    setCountdownIndex(0);
+    setActiveSegment(-1);
+    stopTimer();
+    if (Platform.OS === "web") {
+      Alert.alert(
+        "Microphone access",
+        "Please allow microphone access in your browser to record your voice.",
+      );
+      return;
+    }
+    Alert.alert(
+      "Microphone access needed",
+      "Recording needs permission to use the microphone. Open Settings to allow access, then come back and try again.",
+      [
+        { text: "Not now", style: "cancel" },
+        {
+          text: "Open Settings",
+          onPress: () => {
+            void Linking.openSettings().catch(() => {});
+          },
+        },
+      ],
+    );
+  }, [stopTimer]);
+
   const beginRecordingCapture = async () => {
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
@@ -396,25 +429,28 @@ export default function UpgradeRecordScreen() {
         setState("recording");
         startTimer();
       } catch {
-        Alert.alert(
-          "Microphone access",
-          "Please allow microphone access to record your voice.",
-        );
-        setState("idle");
-        setCountdownIndex(0);
+        showMicDeniedAlert();
       }
       return;
     }
 
     try {
-      const { granted } = await ExpoAudio.requestPermissionsAsync();
-      if (!granted) {
-        Alert.alert(
-          "Microphone access",
-          "Please allow microphone access to record your voice.",
-        );
-        setState("idle");
-        setCountdownIndex(0);
+      // Task #369: check the OS state first instead of always calling
+      // `requestPermissionsAsync`. When permission has already been
+      // denied (returned silently as "denied" by iOS without showing
+      // a prompt), surface our in-app alert with an "Open Settings"
+      // button and reset the screen state cleanly so no reload is
+      // needed. The first-launch permissions intro screen normally
+      // moves the prompt out of this flow entirely, but this branch
+      // still has to handle returning users who denied previously.
+      const existing = await ExpoAudio.getPermissionsAsync();
+      let status = existing.status;
+      if (status !== "granted" && existing.canAskAgain) {
+        const requested = await ExpoAudio.requestPermissionsAsync();
+        status = requested.status;
+      }
+      if (status !== "granted") {
+        showMicDeniedAlert();
         return;
       }
       await ExpoAudio.setAudioModeAsync({
