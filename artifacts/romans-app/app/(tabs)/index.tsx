@@ -691,7 +691,7 @@ export default function LibraryScreen() {
                 },
               ]}
             >
-              Unlock playlists and unlimited access
+              Unlock playlists and Premium access
             </Text>
             <View
               style={[
