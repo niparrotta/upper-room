@@ -383,6 +383,8 @@
       document.getElementById("screen-3"),
     ];
     const dots = document.querySelectorAll("#progress .dot");
+    const params = new URLSearchParams(window.location.search);
+    const initialScreen = Math.min(3, Math.max(1, parseInt(params.get("screen") || "1", 10) || 1));
     let current = 1;
 
     function goTo(n) {
@@ -396,6 +398,12 @@
     document.querySelectorAll("[data-next]").forEach(btn => {
       btn.addEventListener("click", () => goTo(parseInt(btn.dataset.next, 10)));
     });
+
+    // Apply ?screen=N from URL (used by canvas to navigate the iframe).
+    if (initialScreen !== 1) {
+      // Defer so screen-2 listeners (Try It Now) are wired before navigating.
+      setTimeout(() => goTo(initialScreen), 0);
+    }
 
     document.getElementById("skipTop").addEventListener("click", () => alert("Skipped onboarding."));
     document.getElementById("skipBottom").addEventListener("click", () => alert("Skipped — going to home."));
