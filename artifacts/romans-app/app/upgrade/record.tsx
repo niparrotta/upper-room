@@ -501,7 +501,12 @@ export default function UpgradeRecordScreen() {
   const isFast =
     wordsPerSecond !== null && wordsPerSecond > FAST_THRESHOLD_WPS;
 
-  if (!chosenMeditationId) return null;
+  // Voice-only mode (Task #342 / #366) intentionally has no chosen
+  // meditation — the user is just saving / replacing their cloned
+  // voice from Profile. The redirect-effect above already exempts
+  // voice-only mode; this render-time guard must do the same or the
+  // screen renders blank with no way for the user to recover.
+  if (!chosenMeditationId && !isVoiceOnly) return null;
 
   const dotScale = pulseAnim.interpolate({
     inputRange: [0, 1],
