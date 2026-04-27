@@ -110,7 +110,11 @@ interface MeditationContextType {
 
   currentQueue: number[];
 
-  startQueue: (indices: number[], loop: boolean) => void;
+  startQueue: (
+    indices: number[],
+    loop: boolean,
+    shuffleOnLoop?: boolean,
+  ) => void;
   stopPlayback: () => void;
   pause: () => void;
   resume: () => void;
@@ -646,6 +650,20 @@ const BETWEEN_TRACK_PAUSE_MS = 4000;
 // screen and app-switch on its own — task-328.
 const IS_NATIVE = Platform.OS !== "web";
 
+// Fisher–Yates shuffle. Used by Loop All / Loop Category so each pass
+// through the loop reorders the meditations instead of replaying the
+// same sequence forever (task-345). Returns a new array — never mutates
+// the input. User-built playlists do NOT go through this helper; they
+// must always play in the user's arranged order.
+function shuffleArray<T>(arr: T[]): T[] {
+  const out = arr.slice();
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
 // ─── Context ────────────────────────────────────────────────────────────────
 
 const MeditationContext = createContext<MeditationContextType | null>(null);
@@ -683,6 +701,22 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   const queueRef = useRef<number[]>([]);
   const queuePosRef = useRef(-1);
   const loopModeRef = useRef<LoopMode>("off");
+  // True when the active loop should re-shuffle the queue on every
+  // wrap-around (Loop All / Loop Category). False for user-built
+  // playlists (`loopMeditationsByIds`) and for plain non-loop "Play
+  // All" — those keep their original order. Lives on a ref because the
+  // RNTP PlaybackQueueEnded listener (set up once at provider mount)
+  // and the web wrap-around block both need to read the latest value
+  // without re-subscribing. See task-345.
+  const shuffleOnLoopRef = useRef<boolean>(false);
+  // Latest `runNativeQueue` callback. Held in a ref so the
+  // PlaybackQueueEnded listener (subscribed once at mount) can call
+  // the up-to-date version without re-subscribing on every render. The
+  // listener uses this to re-launch a freshly shuffled queue when
+  // shuffle-on-loop is active.
+  const runNativeQueueRef = useRef<
+    ((indices: number[], startQueuePos: number) => void) | null
+  >(null);
   const defaultVoiceRef = useRef<DefaultVoice>(defaultVoice);
   // Active voice preference. Drives the resolver / cache-key choice
   // between bundled narrator and the user's cloned voice. `null` means
@@ -825,10 +859,35 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
 
         subscriptions.push(
           TP.addEventListener(tp.TPEvent.PlaybackQueueEnded, () => {
-            // RepeatMode.Queue means RNTP wraps automatically; this
-            // event only fires on a non-looping queue ending. Mirror
-            // the JS runner's "end of queue" cleanup.
-            if (loopModeRef.current === "queue") return;
+            // Two cases when this fires:
+            //   1. Non-looping queue (`loopMode === "off"`) ended →
+            //      mirror the JS runner's "end of queue" cleanup.
+            //   2. Loop All / Loop Category (`loopMode === "queue"` AND
+            //      shuffleOnLoopRef === true) finished a pass — RNTP is
+            //      in RepeatMode.Off for these (see runNativeQueue) so
+            //      we drive the wrap-around in JS, re-shuffle the
+            //      indices, and restart the queue. This implements the
+            //      shuffle-each-loop behaviour from task-345.
+            //   3. Looping playlist (`loopMode === "queue"` with
+            //      shuffleOnLoopRef === false) — RNTP is in
+            //      RepeatMode.Queue and wraps internally without firing
+            //      this event, so we never reach here in that case. The
+            //      early return is just a safety belt.
+            if (loopModeRef.current === "queue") {
+              if (
+                shuffleOnLoopRef.current &&
+                queueRef.current.length > 0 &&
+                !stoppedRef.current
+              ) {
+                const shuffled =
+                  queueRef.current.length > 1
+                    ? shuffleArray(queueRef.current)
+                    : queueRef.current.slice();
+                const runFn = runNativeQueueRef.current;
+                if (runFn) runFn(shuffled, 0);
+              }
+              return;
+            }
             stoppedRef.current = true;
             setIsPlaying(false);
             setIsPaused(false);
@@ -1223,30 +1282,48 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     [toastOpacity],
   );
 
-  const setLoopMode = useCallback((m: LoopMode) => {
-    setLoopModeState(m);
-    if (IS_NATIVE) {
-      // Apply the new repeat mode natively. `applyLoopMode` skips
-      // the inter-track silence pad first when switching to "one"
-      // so we don't loop silence forever — see audioPlayerNative.
-      import("@/services/audioPlayerNative")
-        .then((tp) => tp.applyLoopMode(m).catch(() => {}))
-        .catch(() => {});
-    }
+  // When the active loop is a shuffle-on-loop one (Loop All / Loop
+  // Category — task-345), we drive the wrap-around in JS via the
+  // PlaybackQueueEnded listener so we can re-shuffle each pass. RNTP
+  // therefore must NOT be told RepeatMode.Queue in that case (it would
+  // wrap silently and skip our handler). Translate "queue" → "off" for
+  // the native side whenever shuffle-on-loop is active. All other
+  // modes pass through unchanged. The user-facing `loopMode` state is
+  // unaffected — UI still shows the loop badge.
+  const effectiveNativeLoopMode = useCallback((m: LoopMode): LoopMode => {
+    if (m === "queue" && shuffleOnLoopRef.current) return "off";
+    return m;
   }, []);
+
+  const setLoopMode = useCallback(
+    (m: LoopMode) => {
+      setLoopModeState(m);
+      if (IS_NATIVE) {
+        // Apply the new repeat mode natively. `applyLoopMode` skips
+        // the inter-track silence pad first when switching to "one"
+        // so we don't loop silence forever — see audioPlayerNative.
+        const native = effectiveNativeLoopMode(m);
+        import("@/services/audioPlayerNative")
+          .then((tp) => tp.applyLoopMode(native).catch(() => {}))
+          .catch(() => {});
+      }
+    },
+    [effectiveNativeLoopMode],
+  );
 
   const toggleLoopMode = useCallback(() => {
     setLoopModeState((prev) => {
       const next: LoopMode =
         prev === "off" ? "one" : prev === "one" ? "queue" : "off";
       if (IS_NATIVE) {
+        const native = effectiveNativeLoopMode(next);
         import("@/services/audioPlayerNative")
-          .then((tp) => tp.applyLoopMode(next).catch(() => {}))
+          .then((tp) => tp.applyLoopMode(native).catch(() => {}))
           .catch(() => {});
       }
       return next;
     });
-  }, []);
+  }, [effectiveNativeLoopMode]);
 
   const voiceForMeditation = useCallback(
     (meditationId: string): "default" | "custom" => {
@@ -1942,6 +2019,12 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     setCurrentMeditationIndex(-1);
     currentIndexRef.current = -1;
     queuePosRef.current = -1;
+    // Drop the shuffle-on-loop flag so a brand-new playback session
+    // (single tap, playlist, plain Play All) doesn't inherit a stale
+    // shuffle directive from a previous Loop All / Loop Category. The
+    // next startQueue call sets this fresh anyway; this is a safety
+    // belt for paths that bypass startQueue (playMeditation, etc.).
+    shuffleOnLoopRef.current = false;
 
     if (pauseTimerRef.current) {
       clearTimeout(pauseTimerRef.current);
@@ -2123,7 +2206,12 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       try {
         const tp = await import("@/services/audioPlayerNative");
         if (stoppedRef.current) return;
-        await tp.setQueueAndPlay(items, loopModeRef.current, mappedStart);
+        // For shuffle-on-loop queues we drive the wrap-around in JS
+        // (PlaybackQueueEnded → re-shuffle → restart) so RNTP must
+        // be told RepeatMode.Off rather than RepeatMode.Queue. Other
+        // modes pass through unchanged. See task-345.
+        const nativeLoopMode = effectiveNativeLoopMode(loopModeRef.current);
+        await tp.setQueueAndPlay(items, nativeLoopMode, mappedStart);
       } catch (err) {
         console.warn("[Audio] native queue start failed:", err);
         setIsPlaying(false);
@@ -2132,7 +2220,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         queuePosRef.current = -1;
       }
     },
-    [resolveMeditationUri, showPlaybackError, isPreparing],
+    [resolveMeditationUri, showPlaybackError, isPreparing, effectiveNativeLoopMode],
   );
 
   // Web-only queue runner. The legacy JS-managed queue with
@@ -2177,6 +2265,15 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         if (nextPos < queue.length) {
           runWebQueueFrom(nextPos, newConsecutive);
         } else if (loopModeRef.current === "queue") {
+          // Wrap-around via the failure path. Re-shuffle here too when
+          // shuffle-on-loop is active so even a queue that stumbles
+          // its way to the end still plays the next pass in a fresh
+          // order. See task-345.
+          if (shuffleOnLoopRef.current && queueRef.current.length > 1) {
+            const shuffled = shuffleArray(queueRef.current);
+            queueRef.current = shuffled;
+            setCurrentQueue(shuffled);
+          }
           runWebQueueFrom(0, 0);
         } else {
           setIsPlaying(false);
@@ -2215,6 +2312,16 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           }, BETWEEN_TRACK_PAUSE_MS);
         });
         if (stoppedRef.current) return;
+        // Loop wrap-around. For Loop All / Loop Category we re-shuffle
+        // the queue here so each pass through plays the meditations in
+        // a fresh random order (task-345). User-built playlists keep
+        // shuffleOnLoopRef === false and therefore replay in the same
+        // arranged order, as required.
+        if (shuffleOnLoopRef.current && queueRef.current.length > 1) {
+          const shuffled = shuffleArray(queueRef.current);
+          queueRef.current = shuffled;
+          setCurrentQueue(shuffled);
+        }
         runWebQueueFrom(0, 0);
       } else {
         setIsPlaying(false);
@@ -2226,8 +2333,15 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     [playAudioUrlWeb, resolveMeditationUri, showPlaybackError],
   );
 
+  // Keep the ref in sync so the long-lived PlaybackQueueEnded listener
+  // (subscribed once at mount) can invoke the latest closure without
+  // resubscribing — needed for shuffle-on-loop wrap-around.
+  useEffect(() => {
+    runNativeQueueRef.current = runNativeQueue;
+  }, [runNativeQueue]);
+
   const startQueue = useCallback(
-    async (indices: number[], loop: boolean) => {
+    async (indices: number[], loop: boolean, shuffleOnLoop = false) => {
       stopPlayback();
       await new Promise<void>((r) => setTimeout(r, 0));
       if (indices.length === 0) return;
@@ -2236,6 +2350,10 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       queueRef.current = indices;
       const mode = loop ? "queue" : "off";
       loopModeRef.current = mode;
+      // Only meaningful when loop === true. We still clear the ref when
+      // loop === false so a non-loop "Play All" right after a Loop All
+      // doesn't accidentally retain the previous shuffle-on-loop flag.
+      shuffleOnLoopRef.current = loop && shuffleOnLoop;
       setLoopModeState(mode);
       setCurrentQueue(indices);
       if (IS_NATIVE) {
@@ -2521,6 +2639,32 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     return [chosenIdx, ...indices.filter((i) => i !== chosenIdx)];
   }, []);
 
+  // Initial-play ordering for Loop All / Loop Category. Each pass
+  // through the loop should reorder the meditations (task-345), and
+  // the very first play is also shuffled. The "chosen meditation
+  // first" rule (custom voice + chosen meditation) is preserved on
+  // this initial play only — the chosen track stays anchored at index
+  // 0 and the rest are shuffled around it. Subsequent loop passes
+  // (handled by the wrap-around in runWebQueueFrom and the native
+  // PlaybackQueueEnded listener) re-shuffle the entire queue freely
+  // so the chosen meditation can land anywhere.
+  const shuffleForLoopStart = useCallback(
+    (indices: number[]): number[] => {
+      if (indices.length <= 1) return indices.slice();
+      const ordered = orderForFullQueue(indices);
+      const chosen = chosenMeditationIdRef.current;
+      const hasChosenFirst =
+        !!chosen &&
+        !!customVoiceIdRef.current &&
+        MEDITATIONS[ordered[0]]?.id === chosen;
+      if (hasChosenFirst) {
+        return [ordered[0], ...shuffleArray(ordered.slice(1))];
+      }
+      return shuffleArray(ordered);
+    },
+    [orderForFullQueue],
+  );
+
   // Drop meditations the current user can't actually play (locked
   // premium meditations for non-premium users). Free users now SEE the
   // full catalogue (locked rows are visible in lists), but the queue
@@ -2546,8 +2690,10 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
 
   const loopAll = useCallback(() => {
     const indices = filterPlayableIndices(MEDITATIONS.map((_, i) => i));
-    startQueue(orderForFullQueue(indices), true);
-  }, [startQueue, orderForFullQueue, filterPlayableIndices]);
+    // Initial play is shuffled (chosen-first preserved); each loop
+    // wrap re-shuffles. See task-345 / shuffleForLoopStart.
+    startQueue(shuffleForLoopStart(indices), true, true);
+  }, [startQueue, shuffleForLoopStart, filterPlayableIndices]);
 
   const playCategory = useCallback(
     (category: MeditationCategory) => {
@@ -2568,9 +2714,11 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           (i) => i !== -1,
         ),
       );
-      startQueue(orderForFullQueue(indices), true);
+      // Initial play is shuffled (chosen-first preserved); each loop
+      // wrap re-shuffles. See task-345 / shuffleForLoopStart.
+      startQueue(shuffleForLoopStart(indices), true, true);
     },
-    [startQueue, orderForFullQueue, filterPlayableIndices],
+    [startQueue, shuffleForLoopStart, filterPlayableIndices],
   );
 
   // Generic playback for an arbitrary list of meditation ids (used by
