@@ -102,22 +102,43 @@ function buildObjectFile(storageKey: string) {
 }
 
 /**
- * Issue a v4 presigned PUT URL the admin client can upload bytes to
- * directly. Expires in 15 minutes — long enough for a slow connection
- * but short enough that a leaked URL isn't a long-lived problem.
+ * Server-side upload: stream the bytes the admin posted into App
+ * Storage under `storageKey`. Returns `true` on success, `false` on
+ * a transient GCS failure so the route handler can surface a clean
+ * error to the client.
+ *
+ * Why this and not a presigned PUT URL? The Replit App Storage
+ * sidecar issues short-lived external_account credentials that have
+ * no `client_email`, so v4 URL signing fails with `Cannot sign data
+ * without 'client_email'`. The existing default-audio path uploads
+ * server-side via `file.save()` for the same reason; we mirror that
+ * here for cover images.
  */
-export async function getImageUploadUrl(args: {
+export async function uploadImageBytes(args: {
   storageKey: string;
+  bytes: Buffer;
   contentType: string;
-}): Promise<string> {
-  const file = buildObjectFile(args.storageKey);
-  const [url] = await file.getSignedUrl({
-    version: "v4",
-    action: "write",
-    expires: Date.now() + 15 * 60 * 1000,
-    contentType: args.contentType,
-  });
-  return url;
+  log?: Logger;
+}): Promise<boolean> {
+  try {
+    const file = buildObjectFile(args.storageKey);
+    await file.save(args.bytes, {
+      contentType: args.contentType,
+      resumable: false,
+      metadata: { contentType: args.contentType },
+    });
+    args.log?.info?.(
+      { storageKey: args.storageKey, bytes: args.bytes.length },
+      "[meditationImageStore] uploaded image",
+    );
+    return true;
+  } catch (err) {
+    args.log?.warn?.(
+      { err, storageKey: args.storageKey },
+      "[meditationImageStore] upload failed",
+    );
+    return false;
+  }
 }
 
 /**

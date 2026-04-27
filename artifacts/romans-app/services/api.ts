@@ -712,16 +712,22 @@ export async function apiAdminRegenerateAllStatus(
 }
 
 /**
- * Two-step image upload: ask the server for a presigned URL keyed to
- * the meditation id + chosen content type, then PUT the bytes to that
- * URL. The returned `storageKey` is what the admin then attaches via
- * create/update.
+ * Single-step server-side image upload: post the bytes (as base64)
+ * along with the meditation id + content type. The server writes
+ * them straight into App Storage and returns the storage key the
+ * admin then attaches via create/update.
+ *
+ * (Originally this was a two-step "ask for a presigned PUT URL, then
+ * PUT bytes there" flow, but the server cannot mint v4 signed URLs
+ * with the Replit App Storage sidecar's external_account credentials.
+ * One round-trip is also nicer on flaky networks.)
  */
-export async function apiAdminImageUploadUrl(
+export async function apiAdminUploadImage(
   token: string,
   meditationId: string,
   contentType: string,
-): Promise<{ uploadUrl: string; storageKey: string; contentType: string }> {
+  base64: string,
+): Promise<{ storageKey: string; contentType: string }> {
   const res = await apiFetch(
     `${BASE_URL}/api/admin/meditations/image-upload`,
     {
@@ -730,17 +736,13 @@ export async function apiAdminImageUploadUrl(
         "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ meditationId, contentType }),
+      body: JSON.stringify({ meditationId, contentType, base64 }),
     },
   );
   if (!res.ok) {
-    throw await httpErrorFromResponse(res, "Could not start image upload");
+    throw await httpErrorFromResponse(res, "Could not upload image");
   }
-  return readJson<{
-    uploadUrl: string;
-    storageKey: string;
-    contentType: string;
-  }>(res);
+  return readJson<{ storageKey: string; contentType: string }>(res);
 }
 
 /**
@@ -781,28 +783,6 @@ export async function apiAdminResetUserGenerations(
     );
   }
   return readJson<AdminResetUserGenerationsResult>(res);
-}
-
-/**
- * Stream a binary blob to the presigned URL. Caller hands us the raw
- * bytes (typically read from the device picker via FileSystem) and the
- * matching content type the presign was issued for.
- */
-export async function apiPutImageBytes(
-  uploadUrl: string,
-  bytes: ArrayBuffer | Blob,
-  contentType: string,
-): Promise<void> {
-  const res = await fetch(uploadUrl, {
-    method: "PUT",
-    headers: { "Content-Type": contentType },
-    body: bytes as any,
-  });
-  if (!res.ok) {
-    throw new Error(
-      `Image upload failed (HTTP ${res.status}). Try again in a moment.`,
-    );
-  }
 }
 
 // ─── Promo codes (Task #304) ──────────────────────────────────────────────

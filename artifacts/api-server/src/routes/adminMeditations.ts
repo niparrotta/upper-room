@@ -46,8 +46,8 @@ import {
   ALLOWED_IMAGE_MIME_TYPES,
   buildImageStorageKey,
   deleteImage,
-  getImageUploadUrl,
   imageExists,
+  uploadImageBytes,
 } from "../lib/meditationImageStore";
 import {
   DEFAULT_VOICES,
@@ -98,13 +98,16 @@ async function resolveUniqueSlug(desired: string): Promise<string> {
 // ─── Per-tuple audio render helper ───────────────────────────────────────
 //
 // Render a single (voiceType, meditationId) tuple end-to-end:
-//   1. delete any prior cloud object for the previous textHash (so a
-//      text-edit doesn't leave the old MP3 lingering — admin path
-//      always wants the live render to be the latest text),
-//   2. call ElevenLabs at the current bitrate-with-fallback policy,
-//   3. upload the bytes to the canonical (voiceType, meditationId,
+//   1. call ElevenLabs at the current bitrate-with-fallback policy,
+//   2. upload the bytes to the canonical (voiceType, meditationId,
 //      textHash) key.
 // Returns a discriminated result the caller can summarize.
+//
+// NOTE: this helper does NOT sweep prior cloud objects — that has to
+// happen once *before* iterating over voices, otherwise the second
+// voice's pre-sweep would delete the freshly-uploaded first-voice MP3.
+// Callers (per-row regenerate, batch regenerate-all) call
+// `deleteAllDefaultAudioForMeditation` once per meditation up front.
 async function renderAndUploadOne(args: {
   voiceType: DefaultVoiceType;
   meditationId: string;
@@ -115,15 +118,6 @@ async function renderAndUploadOne(args: {
   | { ok: false; reason: string }
 > {
   const textHash = meditationVersion(args.text);
-
-  // Best-effort sweep of any prior cloud objects for this meditation
-  // (any voice, any prior textHash). Cheap relative to the ElevenLabs
-  // render that follows, and ensures a text edit doesn't leave a
-  // forgotten MP3 in storage forever.
-  await deleteAllDefaultAudioForMeditation({
-    meditationId: args.meditationId,
-    log: args.log,
-  });
 
   const tts = await ttsWithBitrateFallback(
     DEFAULT_VOICES[args.voiceType],
@@ -194,6 +188,25 @@ const batchJob: BatchJob = {
   errors: [],
 };
 
+/**
+ * Synchronously flip the singleton batch job into the "running" state
+ * with a fresh counter snapshot. Called from the kickoff handler BEFORE
+ * the response is sent so the JSON body, the next status poll, and a
+ * concurrent kickoff attempt all see the same "we're running" state
+ * without needing to await the actual render loop.
+ */
+function initBatchJob(): void {
+  batchJob.total = 0;
+  batchJob.completed = 0;
+  batchJob.generated = 0;
+  batchJob.failed = 0;
+  batchJob.errors = [];
+  batchJob.status = "running";
+  batchJob.startedAt = new Date().toISOString();
+  batchJob.finishedAt = null;
+  batchJob.currentMeditationId = null;
+}
+
 async function runBatchRegenerate(log: {
   info?: (...args: unknown[]) => void;
   warn: (...args: unknown[]) => void;
@@ -203,17 +216,17 @@ async function runBatchRegenerate(log: {
     const all = await getAllMeditations();
     const targets = all.filter((m) => m.isActive);
     batchJob.total = targets.length * VOICE_TYPES.length;
-    batchJob.completed = 0;
-    batchJob.generated = 0;
-    batchJob.failed = 0;
-    batchJob.errors = [];
-    batchJob.status = "running";
-    batchJob.startedAt = new Date().toISOString();
-    batchJob.finishedAt = null;
-    batchJob.currentMeditationId = null;
 
     for (const m of targets) {
       batchJob.currentMeditationId = m.id;
+      // Sweep once per meditation so any prior-textHash MP3s are gone
+      // BEFORE we render either voice. Doing this inside the per-voice
+      // loop would let the second voice's sweep wipe the first voice's
+      // freshly-uploaded current-textHash MP3.
+      await deleteAllDefaultAudioForMeditation({
+        meditationId: m.id,
+        log,
+      });
       for (const voiceType of VOICE_TYPES) {
         const result = await renderAndUploadOne({
           voiceType,
@@ -299,6 +312,14 @@ const imageUploadSchema = z.object({
     .max(80)
     .regex(/^[a-z0-9-]+$/),
   contentType: z.string().trim().min(1).max(100),
+  // Base64-encoded image bytes the admin client read from the device
+  // picker. We accept up to ~10 MiB of base64 (≈ 7.5 MiB raw image)
+  // which is well above the picker's quality=0.85 output and well
+  // below the 50 MiB Express body limit.
+  base64: z
+    .string()
+    .min(1, "Image bytes are required")
+    .max(10 * 1024 * 1024, "Image is too large"),
 });
 
 // ─── Routes ──────────────────────────────────────────────────────────────
@@ -587,6 +608,14 @@ router.post("/:id/regenerate", requireAuth, async (req, res) => {
     res.status(404).json({ error: "not_found", message: "Meditation not found" });
     return;
   }
+  // Sweep prior-textHash MP3s once before rendering either voice. The
+  // per-voice helper intentionally does NOT do its own sweep — if it
+  // did, the second voice would wipe the first voice's just-uploaded
+  // MP3.
+  await deleteAllDefaultAudioForMeditation({
+    meditationId: id,
+    log: req.log,
+  });
   const results: Record<DefaultVoiceType, { ok: boolean; reason?: string }> = {
     female: { ok: false },
     male: { ok: false },
@@ -618,6 +647,10 @@ router.post("/regenerate-all", requireAuth, (req, res) => {
     res.status(409).json({ error: "in_progress", batchJob });
     return;
   }
+  // Flip state to "running" synchronously so the response we're about
+  // to send and any concurrent kickoff or status poll see a coherent
+  // snapshot. The async loop below resumes on the next microtask.
+  initBatchJob();
   // Fire-and-forget — the handler returns immediately and the work
   // continues on the event loop. Errors land in `batchJob.errors`.
   void runBatchRegenerate(req.log);
@@ -639,9 +672,15 @@ router.get("/regenerate-all/status", requireAuth, (req, res) => {
 
 /**
  * POST /api/admin/meditations/image-upload
- * Owner: ask for a presigned PUT URL the client can stream image
- * bytes directly to. Returns the storage key the admin should send
- * back via the create / update endpoint after the upload completes.
+ * Owner: server-side image upload. Body is JSON with the meditation
+ * id, content type, and base64-encoded image bytes. We decode and
+ * stream them straight into App Storage, returning the storage key
+ * the admin should attach via the create / update endpoint.
+ *
+ * (Originally this returned a v4 presigned PUT URL, but the Replit
+ * App Storage sidecar issues credentials with no `client_email`, so
+ * URL signing is unavailable — we mirror the server-side `file.save`
+ * pattern used by the default-audio store instead.)
  */
 router.post("/image-upload", requireAuth, async (req, res) => {
   if (!ensureOwner(req.user)) {
@@ -663,18 +702,42 @@ router.post("/image-upload", requireAuth, async (req, res) => {
       .json({ error: "unsupported_media_type", message: `Unsupported contentType: ${ct}` });
     return;
   }
+  let bytes: Buffer;
+  try {
+    bytes = Buffer.from(parsed.data.base64, "base64");
+  } catch {
+    res
+      .status(400)
+      .json({ error: "invalid_image_bytes", message: "Image bytes were not valid base64" });
+    return;
+  }
+  if (bytes.length === 0) {
+    res
+      .status(400)
+      .json({ error: "invalid_image_bytes", message: "Image bytes were empty" });
+    return;
+  }
   try {
     const storageKey = buildImageStorageKey(parsed.data.meditationId, ct);
-    const uploadUrl = await getImageUploadUrl({
+    const ok = await uploadImageBytes({
       storageKey,
+      bytes,
       contentType: ct,
+      log: req.log,
     });
-    res.json({ storageKey, uploadUrl, contentType: ct });
+    if (!ok) {
+      res.status(500).json({
+        error: "internal_error",
+        message: "Could not save image",
+      });
+      return;
+    }
+    res.json({ storageKey, contentType: ct });
   } catch (err) {
-    req.log.error({ err }, "[adminMeditations] image-upload presign failed");
+    req.log.error({ err }, "[adminMeditations] image-upload failed");
     res.status(500).json({
       error: "internal_error",
-      message: "Could not create upload URL",
+      message: "Could not save image",
     });
   }
 });

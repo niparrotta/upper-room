@@ -56,14 +56,13 @@ import { isOwnerEmail } from "@/services/access";
 import {
   apiAdminCreateMeditation,
   apiAdminDeleteMeditation,
-  apiAdminImageUploadUrl,
   apiAdminListMeditations,
   apiAdminRegenerateAll,
   apiAdminRegenerateAllStatus,
   apiAdminRegenerateMeditation,
   apiAdminResetUserGenerations,
   apiAdminUpdateMeditation,
-  apiPutImageBytes,
+  apiAdminUploadImage,
   meditationImageAbsoluteUrl,
   type AdminBatchJob,
   type AdminMeditation,
@@ -254,29 +253,31 @@ export default function MeditationsAdminScreen() {
         return;
       }
 
-      const { uploadUrl, storageKey, contentType } = await apiAdminImageUploadUrl(
+      // Read the bytes as base64 and POST them server-side. We can't
+      // mint a presigned PUT URL with the App Storage sidecar, so the
+      // server itself writes the bytes into storage.
+      let base64: string;
+      if (Platform.OS === "web") {
+        const res = await fetch(asset.uri);
+        const buf = await res.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let binary = "";
+        for (let i = 0; i < bytes.length; i++) {
+          binary += String.fromCharCode(bytes[i]);
+        }
+        base64 = btoa(binary);
+      } else {
+        base64 = await FileSystem.readAsStringAsync(asset.uri, {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+      }
+
+      const { storageKey } = await apiAdminUploadImage(
         token,
         meditationId,
         mime,
+        base64,
       );
-
-      // Read file as base64 then convert to bytes for the PUT.
-      // expo-file-system/legacy works on both iOS and Android without
-      // SAF detours.
-      let body: ArrayBuffer | Blob;
-      if (Platform.OS === "web") {
-        const res = await fetch(asset.uri);
-        body = await res.blob();
-      } else {
-        const base64 = await FileSystem.readAsStringAsync(asset.uri, {
-          encoding: FileSystem.EncodingType.Base64,
-        });
-        const binary = atob(base64);
-        const buf = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i++) buf[i] = binary.charCodeAt(i);
-        body = buf.buffer;
-      }
-      await apiPutImageBytes(uploadUrl, body, contentType);
 
       setDraft((d) => ({
         ...d,
