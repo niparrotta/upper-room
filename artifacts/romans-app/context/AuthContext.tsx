@@ -34,8 +34,25 @@ interface AuthContextValue {
   user: PublicUser | null;
   token: string | null;
   ready: boolean;
-  signUp: (email: string, password: string, name: string) => Promise<void>;
-  signIn: (email: string, password: string) => Promise<void>;
+  /**
+   * Create the account, persist the bearer, and return the freshly
+   * issued user payload (Task #350). Callers that need to branch on
+   * the just-signed-in user's server-side state — e.g. the upgrade
+   * flow checking for an existing custom voice — should consume this
+   * return value rather than the still-stale `user` from context,
+   * which only updates after React re-renders.
+   */
+  signUp: (
+    email: string,
+    password: string,
+    name: string,
+  ) => Promise<PublicUser>;
+  /**
+   * Sign in, persist the bearer, and return the freshly fetched user
+   * payload (Task #350). See `signUp` above for why callers should
+   * use the return value instead of the not-yet-updated context.
+   */
+  signIn: (email: string, password: string) => Promise<PublicUser>;
   signOut: () => Promise<void>;
   setUser: (u: PublicUser) => void;
   /**
@@ -97,21 +114,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signUp = useCallback(
-    async (email: string, password: string, name: string) => {
+    async (
+      email: string,
+      password: string,
+      name: string,
+    ): Promise<PublicUser> => {
       const { token: t, user: u } = await apiSignUp(email, password, name);
       await secureSet(STORAGE_KEY_TOKEN, t);
       setToken(t);
       setUserState(u);
+      return u;
     },
     [],
   );
 
-  const signIn = useCallback(async (email: string, password: string) => {
-    const { token: t, user: u } = await apiSignIn(email, password);
-    await secureSet(STORAGE_KEY_TOKEN, t);
-    setToken(t);
-    setUserState(u);
-  }, []);
+  const signIn = useCallback(
+    async (email: string, password: string): Promise<PublicUser> => {
+      const { token: t, user: u } = await apiSignIn(email, password);
+      await secureSet(STORAGE_KEY_TOKEN, t);
+      setToken(t);
+      setUserState(u);
+      return u;
+    },
+    [],
+  );
 
   const applySession = useCallback(
     async (t: string, u: PublicUser) => {

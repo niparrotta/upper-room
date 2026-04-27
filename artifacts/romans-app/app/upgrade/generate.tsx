@@ -50,9 +50,25 @@ export default function UpgradeGenerateScreen() {
   const originatingContextRef = useRef(originatingContext);
   const completedRef = useRef(false);
 
+  // Returning-user fast path (Task #350). Users who already have a
+  // cloned voice on the server can skip the recording step entirely:
+  // /upgrade/auth replaces straight into this screen for them with
+  // recordingUri = null. The clone-voice call is also skipped — we
+  // generate against the existing customVoiceId instead.
+  const hasExistingVoice = Boolean(user?.customVoiceId);
+  const skipClone = !recordingUri && hasExistingVoice;
+
   useEffect(() => {
     if (startedRef.current) return;
-    if (!meditation || !recordingUri || !token) {
+    if (!meditation || !token) {
+      router.replace("/upgrade");
+      return;
+    }
+    // Without a recording AND without an existing voice on file
+    // there's nothing to generate against — bounce back to the
+    // picker. (The recording step would normally have populated
+    // recordingUri before we got here.)
+    if (!recordingUri && !hasExistingVoice) {
       router.replace("/upgrade");
       return;
     }
@@ -97,28 +113,37 @@ export default function UpgradeGenerateScreen() {
 
   const run = async () => {
     setError(null);
-    setStage("uploading");
-    let currentStage: Stage = "uploading";
+    let currentStage: Stage = skipClone ? "generating" : "uploading";
+    setStage(currentStage);
     try {
-      const base64 = await readRecordingAsBase64(recordingUri!);
+      // Returning-user fast path (Task #350): the account already has
+      // a cloned voice on the server. Skip recording upload + clone and
+      // generate the chosen meditation against the existing voice.
+      let voiceIdForGeneration: string;
+      if (skipClone) {
+        voiceIdForGeneration = user!.customVoiceId!;
+      } else {
+        const base64 = await readRecordingAsBase64(recordingUri!);
 
-      currentStage = "cloning";
-      setStage("cloning");
-      // Pass through the recorded mime type (Task #74) so the server can
-      // label the multipart upload to ElevenLabs accurately. Falls back
-      // to a sensible per-platform default on the server if missing.
-      const cloneResult = await apiCloneVoice(
-        token!,
-        base64,
-        meditation!.id,
-        deriveVoiceName(user?.email),
-        recordingMimeType ??
-          (Platform.OS === "web" ? "audio/webm" : "audio/mp4"),
-      );
+        currentStage = "cloning";
+        setStage("cloning");
+        // Pass through the recorded mime type (Task #74) so the server can
+        // label the multipart upload to ElevenLabs accurately. Falls back
+        // to a sensible per-platform default on the server if missing.
+        const cloneResult = await apiCloneVoice(
+          token!,
+          base64,
+          meditation!.id,
+          deriveVoiceName(user?.email),
+          recordingMimeType ??
+            (Platform.OS === "web" ? "audio/webm" : "audio/mp4"),
+        );
 
-      // Refresh user so customVoiceId/chosenMeditationId are current for
-      // the rest of the app (Library tag, Profile status, etc.).
-      await refresh();
+        // Refresh user so customVoiceId/chosenMeditationId are current for
+        // the rest of the app (Library tag, Profile status, etc.).
+        await refresh();
+        voiceIdForGeneration = cloneResult.voice_id;
+      }
 
       currentStage = "generating";
       setStage("generating");
@@ -128,7 +153,7 @@ export default function UpgradeGenerateScreen() {
       // see customVoiceId === null and bail out.
       const uri = await generateCustomAudioForChosen(
         meditation!.id,
-        cloneResult.voice_id,
+        voiceIdForGeneration,
       );
       if (!uri) throw new Error("Voice generation returned no audio");
       // Task #332: flip the active voice preference to "original" so the
@@ -194,7 +219,11 @@ export default function UpgradeGenerateScreen() {
             { color: colors.cream, fontFamily: "Inter_600SemiBold" },
           ]}
         >
-          {stage === "done" ? "Your voice is ready" : "Cloning your voice"}
+          {stage === "done"
+            ? "Your voice is ready"
+            : skipClone
+              ? "Generating your meditation"
+              : "Cloning your voice"}
         </Text>
         <Text
           style={[
@@ -204,7 +233,9 @@ export default function UpgradeGenerateScreen() {
         >
           {stage === "done"
             ? `“${meditation?.title}” will play first in your own voice, followed by the rest of your library.`
-            : "Hang tight while we send your recording to ElevenLabs and generate your meditation. This usually takes under a minute."}
+            : skipClone
+              ? "Hang tight while we generate your meditation in your own voice. This usually takes under a minute."
+              : "Hang tight while we send your recording to ElevenLabs and generate your meditation. This usually takes under a minute."}
         </Text>
 
         <View
@@ -216,18 +247,22 @@ export default function UpgradeGenerateScreen() {
             },
           ]}
         >
-          <ProgressRow
-            label="Uploading recording"
-            done={stageOrder(stage) > stageOrder("uploading")}
-            active={stage === "uploading"}
-            colors={colors}
-          />
-          <ProgressRow
-            label="Cloning your voice"
-            done={stageOrder(stage) > stageOrder("cloning")}
-            active={stage === "cloning"}
-            colors={colors}
-          />
+          {skipClone ? null : (
+            <>
+              <ProgressRow
+                label="Uploading recording"
+                done={stageOrder(stage) > stageOrder("uploading")}
+                active={stage === "uploading"}
+                colors={colors}
+              />
+              <ProgressRow
+                label="Cloning your voice"
+                done={stageOrder(stage) > stageOrder("cloning")}
+                active={stage === "cloning"}
+                colors={colors}
+              />
+            </>
+          )}
           <ProgressRow
             label={`Generating "${meditation?.title ?? "meditation"}"`}
             done={stage === "done"}
@@ -283,26 +318,32 @@ export default function UpgradeGenerateScreen() {
           </Pressable>
         ) : stage === "error" ? (
           <View style={styles.actionRow}>
-            <Pressable
-              onPress={() => router.replace("/upgrade/record")}
-              style={({ pressed }) => [
-                styles.secondaryCta,
-                {
-                  backgroundColor: "rgba(255,255,255,0.025)",
-                  borderColor: "rgba(212,175,55,0.28)",
-                  opacity: pressed ? 0.85 : 1,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.secondaryText,
-                  { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            {skipClone ? null : (
+              // Re-record only makes sense when we actually have a
+              // recording to replace. The returning-user fast path
+              // (Task #350) skips the recording step entirely, so
+              // show only the "Try again" CTA in that case.
+              <Pressable
+                onPress={() => router.replace("/upgrade/record")}
+                style={({ pressed }) => [
+                  styles.secondaryCta,
+                  {
+                    backgroundColor: "rgba(255,255,255,0.025)",
+                    borderColor: "rgba(212,175,55,0.28)",
+                    opacity: pressed ? 0.85 : 1,
+                  },
                 ]}
               >
-                Re-record
-              </Text>
-            </Pressable>
+                <Text
+                  style={[
+                    styles.secondaryText,
+                    { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                  ]}
+                >
+                  Re-record
+                </Text>
+              </Pressable>
+            )}
             <Pressable
               onPress={() => {
                 startedRef.current = false;

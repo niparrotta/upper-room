@@ -18,12 +18,14 @@ import { useAuth } from "@/context/AuthContext";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { useUpgrade } from "@/context/UpgradeContext";
 import { useColors } from "@/hooks/useColors";
+import { isPremiumUser } from "@/services/access";
+import { hasUsedFreeGeneration } from "@/services/api";
 
 export default function UpgradeAuthScreen() {
   const colors = useColors();
   const router = useRouter();
   const { signUp, signIn } = useAuth();
-  const { hasStoredPreference } = useOnboarding();
+  const { hasStoredPreference, ensureVoicePreference } = useOnboarding();
   const { reset: resetUpgrade } = useUpgrade();
   const params = useLocalSearchParams<{ entry?: string }>();
   // Two entry points launch this screen as the only step on the modal
@@ -84,11 +86,10 @@ export default function UpgradeAuthScreen() {
     }
     setBusy(true);
     try {
-      if (mode === "signup") {
-        await signUp(email.trim(), password, name.trim());
-      } else {
-        await signIn(email.trim(), password);
-      }
+      const signedInUser =
+        mode === "signup"
+          ? await signUp(email.trim(), password, name.trim())
+          : await signIn(email.trim(), password);
       // Each entry point has its own post-auth destination. We compute
       // it once here so the post-sign-in narrator picker (Task #274)
       // can stand in front of the same destinations consistently.
@@ -102,6 +103,54 @@ export default function UpgradeAuthScreen() {
         : fromTryVoice
           ? "upgrade"
           : "record";
+
+      // Returning-user short-circuit (Task #350). A signed-in user
+      // whose account already owns a custom voice on the server has
+      // already made every choice the post-sign-in narrator picker
+      // exists to ask — and the upgrade flow's record step would only
+      // ask them to clone a voice they already have. So we:
+      //   1. Default the on-device voice preference to "original" if
+      //      this device hasn't stored an explicit pick yet, so any
+      //      meditation they previously generated plays back in their
+      //      cloned voice immediately. `ensureVoicePreference` is a
+      //      no-op when the user has already chosen Female / Male /
+      //      Original on this device, so it never overrides an
+      //      intentional pick (covered by the spec).
+      //   2. Skip the picker entirely.
+      //   3. For the picker → auth → record → generate flow, route
+      //      past the recording step to /upgrade. /upgrade renders the
+      //      "your free voice meditation is ready" branch when the
+      //      user is locked, the "you have Premium" branch for paid
+      //      tiers, and otherwise hands the user to /upgrade/generate
+      //      below via the existing-voice fast path so the chosen
+      //      meditation can be generated against the existing voice.
+      const hasExistingVoice = Boolean(signedInUser.customVoiceId);
+      if (hasExistingVoice) {
+        await ensureVoicePreference("original");
+        if (next === "dismiss") {
+          if (router.canDismiss()) {
+            router.dismissAll();
+          } else {
+            router.back();
+          }
+        } else if (next === "upgrade") {
+          router.replace("/upgrade");
+        } else {
+          // Picker → auth → record → generate flow. If the account is
+          // locked (free tier with the one free generation already
+          // used), the /upgrade index renders the locked / "ready"
+          // state. Premium and unlocked free accounts can still
+          // generate the chosen meditation — route them straight into
+          // /upgrade/generate, which now supports the no-recording
+          // path for users who already have a cloned voice on file.
+          const locked =
+            !isPremiumUser(signedInUser) &&
+            hasUsedFreeGeneration(signedInUser);
+          router.replace(locked ? "/upgrade" : "/upgrade/generate");
+        }
+        return;
+      }
+
       // First-time-on-this-device guard: a user who has never picked a
       // narrator gets the picker BEFORE the destination so they don't
       // start playback under the silent fallback. Returning users with
