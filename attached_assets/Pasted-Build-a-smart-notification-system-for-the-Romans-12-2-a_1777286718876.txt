@@ -1,0 +1,87 @@
+Build a smart notification system for the Romans 12:2 app.
+
+Do not break any existing features, auth, RevenueCat, audio playback, voice generation, saved meditations, playlists, translations, or database fields.
+
+Goal:
+Send peaceful, emotionally relevant push notifications that bring users back to listen, especially if they have not listened today.
+
+Core rule:
+Only send a notification if the user has not listened today.
+If the user already listened today, skip the notification.
+
+Notification categories:
+
+Morning notifications:
+Use between 7:00 AM and 10:00 AM local time.
+Examples:
+“Start your day with peace.”
+“Renew your mind in 3 minutes.”
+“Hear peace in your own voice today.”
+“Press play and reset your spirit.”
+
+Afternoon notifications:
+Use between 12:00 PM and 5:00 PM local time.
+Examples:
+“Stress building? Pause here.”
+“Overthinking again? Come back.”
+“Feeling anxious? Press play.”
+“Take 3 minutes to renew your mind.”
+
+Night notifications:
+Use between 8:00 PM and 11:00 PM local time.
+Examples:
+“Can’t sleep? Let peace speak.”
+“End your day in stillness.”
+“Come back to what calms you.”
+“Return to peace tonight.”
+
+Reactivation notifications:
+Use only if the user has not listened for 3 or more days.
+Examples:
+“God’s peace is still here.”
+“Return to peace today.”
+“Let truth speak louder today.”
+“Your next meditation is waiting.”
+
+Personalization:
+If the user has generated their own voice, sometimes use:
+“Hear peace in your own voice today.”
+“Let your own voice speak truth today.”
+“Your voice is ready to guide you back.”
+
+If the user has not generated their own voice yet, use:
+“Create your voice and hear truth personally.”
+“Hear biblical meditations in your own voice.”
+“Your first voice meditation is waiting.”
+
+Technical requirements:
+1. Add notification permission request in a calm, non pushy way.
+2. Do not ask for notification permission immediately on first app open.
+3. Ask after the user has played at least one meditation or visited the profile voice section.
+4. Track last listened date.
+5. Track whether the user listened today.
+6. Track whether the user has generated their own voice.
+7. Track consecutive missed days.
+8. Schedule notifications locally if possible.
+9. Avoid duplicate notifications.
+10. Do not send more than one notification per day.
+11. Make sure notifications work for both free and paid users.
+12. Keep all wording available in English, Spanish, and Italian.
+13. Do not hardcode only English if the app already uses translations.
+
+Notification permission prompt copy:
+“Want a gentle reminder to renew your mind each day?”
+
+Button:
+“Enable reminders”
+
+Fallback:
+“Maybe later”
+
+Settings/Profile copy:
+“Daily reminders help you return to peace when life gets noisy.”
+
+Important:
+Keep the implementation simple and stable. Do not create a complex notification dashboard yet. Add only the foundation needed for smart reminders.
+
+Use the existing app structure, styling, and translation system. Keep the design consistent with the current Romans 12:2 app.
