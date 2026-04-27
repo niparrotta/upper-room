@@ -77,6 +77,7 @@ import { logActivateApp } from "@/services/metaAnalytics";
 import {
   addNotificationListeners,
   registerForPushNotifications,
+  scheduleNextSmartReminder,
 } from "@/services/notifications";
 
 SplashScreen.preventAutoHideAsync();
@@ -98,7 +99,7 @@ function GatedNav() {
     ready: onboardingReady,
     firstLaunchPermissionsCompleted,
   } = useOnboarding();
-  const { ready: authReady, token } = useAuth();
+  const { ready: authReady, token, user } = useAuth();
   const router = useRouter();
   const segments = useSegments();
 
@@ -117,28 +118,48 @@ function GatedNav() {
   // first call already happened inside `initMetaAnalytics()` at boot;
   // here we only need to handle subsequent foregrounds. Safe no-op when
   // Meta tracking is not configured.
+  //
+  // Also recompute the smart-reminder schedule on every foreground
+  // transition. This keeps the next reminder accurate across day
+  // boundaries (e.g. user backgrounds the app at 11pm, opens it at
+  // 8am the next day — without this the previously-queued reminder
+  // could fire even though they're already engaged) and after the
+  // user toggles the OS-level notification permission from system
+  // Settings without coming back through the in-app prompt.
   useEffect(() => {
     if (!ENABLE_STARTUP_SERVICES) return;
     let lastState: AppStateStatus = AppState.currentState;
     const sub = AppState.addEventListener("change", (next) => {
       if (lastState !== "active" && next === "active") {
         logActivateApp();
+        void scheduleNextSmartReminder({
+          hasOwnVoice: Boolean(user?.customVoiceId),
+        });
       }
       lastState = next;
     });
     return () => sub.remove();
-  }, []);
+  }, [user?.customVoiceId]);
 
   // Register / re-register the device's push token whenever the auth
   // token changes (sign-in, token refresh, account swap). The
   // registration helper internally dedupes against AsyncStorage so this
   // is cheap on cold-starts where the same user signs back in.
+  //
+  // Also (re)compute the smart-reminder schedule on the same trigger
+  // so a fresh sign-in immediately picks up the new user's
+  // hasOwnVoice profile and the existing opt-in flag (if any). The
+  // scheduler is a no-op when reminders haven't been enabled yet, so
+  // there's no risk of nudging a brand new account.
   useEffect(() => {
     if (!ENABLE_STARTUP_SERVICES) return;
     if (!authReady) return;
     if (!token) return;
     void registerForPushNotifications(token);
-  }, [authReady, token]);
+    void scheduleNextSmartReminder({
+      hasOwnVoice: Boolean(user?.customVoiceId),
+    });
+  }, [authReady, token, user?.customVoiceId]);
 
   useEffect(() => {
     if (!onboardingReady || !authReady) return;

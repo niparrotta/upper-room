@@ -12,7 +12,7 @@ import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -21,6 +21,7 @@ import {
   Platform,
   Pressable,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -31,6 +32,7 @@ import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollV
 import { MINI_PLAYER_HEIGHT } from "@/components/MiniPlayer";
 import { PostUpgradeVoiceCard } from "@/components/PostUpgradeVoiceCard";
 import { PromoRedeemSheet } from "@/components/PromoRedeemSheet";
+import { ReminderPromptSheet } from "@/components/ReminderPromptSheet";
 import { useAuth } from "@/context/AuthContext";
 import {
   MEDITATIONS,
@@ -53,6 +55,17 @@ import {
 } from "@/services/api";
 import type { DefaultVoice, VoicePreference } from "@/services/bundledAudio";
 import { openContactSupport } from "@/services/contactSupport";
+import {
+  disableSmartReminders,
+  enableSmartReminders,
+  getNotificationPermissionStatus,
+  getReminderPromptShown,
+  getRemindersEnabled,
+  markReminderPromptShown,
+} from "@/services/notifications";
+import {
+  PROFILE_REMINDERS_COPY,
+} from "@/services/notificationsCopy";
 
 // ─── Bulk-generate sub-component ──────────────────────────────────────────
 // Lives in this file (kept colocated with the only screen that renders it)
@@ -870,6 +883,120 @@ export default function ProfileScreen() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     router.push("/paywall");
   };
+
+  // ─── Daily reminders (Task #371) ────────────────────────────────────────
+  //
+  // `remindersOn` mirrors the persisted opt-in toggle, hydrated on
+  // mount. `remindersBusy` blocks concurrent toggles while the OS
+  // permission sheet / scheduler call is in-flight. `promptVisible`
+  // gates the calm in-app permission prompt — surfaced when the user
+  // opens Profile, has a custom voice (i.e. has reached the "Your
+  // Voice" section organically), the OS perm is undetermined, and the
+  // prompt has not been shown before. The first-listen path inside
+  // MeditationContext uses the same AsyncStorage flag so the prompt
+  // never double-fires.
+  const [remindersOn, setRemindersOn] = useState(false);
+  const [remindersBusy, setRemindersBusy] = useState(false);
+  const [promptVisible, setPromptVisible] = useState(false);
+  const hasOwnVoice = Boolean(user?.customVoiceId);
+
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    let cancelled = false;
+    (async () => {
+      const enabled = await getRemindersEnabled();
+      if (!cancelled) setRemindersOn(enabled);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Surface the calm prompt the first time a signed-in user lands on
+  // Profile while their voice section is visible (i.e. they've
+  // engaged enough that asking about reminders feels relevant rather
+  // than premature). Single-fire — `markReminderPromptShown` runs
+  // from both branches of the prompt below.
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    if (!user) return;
+    let cancelled = false;
+    (async () => {
+      const [shown, status, enabled] = await Promise.all([
+        getReminderPromptShown(),
+        getNotificationPermissionStatus(),
+        getRemindersEnabled(),
+      ]);
+      if (cancelled) return;
+      if (shown) return;
+      if (enabled) return;
+      // Only surface when the OS hasn't asked the user yet — prompting
+      // a user who already denied would just waste a slot.
+      if (status !== "undetermined") return;
+      setPromptVisible(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  const handlePromptEnable = useCallback(async () => {
+    setPromptVisible(false);
+    await markReminderPromptShown();
+    setRemindersBusy(true);
+    try {
+      const status = await enableSmartReminders({ hasOwnVoice });
+      setRemindersOn(status === "granted");
+    } finally {
+      setRemindersBusy(false);
+    }
+  }, [hasOwnVoice]);
+
+  const handlePromptLater = useCallback(async () => {
+    setPromptVisible(false);
+    await markReminderPromptShown();
+  }, []);
+
+  const handleToggleReminders = useCallback(
+    async (next: boolean) => {
+      if (remindersBusy) return;
+      Haptics.selectionAsync();
+      setRemindersBusy(true);
+      try {
+        if (next) {
+          await markReminderPromptShown();
+          const status = await enableSmartReminders({ hasOwnVoice });
+          if (status === "granted") {
+            setRemindersOn(true);
+          } else {
+            setRemindersOn(false);
+            // Permission was denied at the OS level — surface a path
+            // to system Settings so the user can flip it back on
+            // without us having to keep re-prompting.
+            Alert.alert(
+              "Notifications are off",
+              "Enable notifications for Romans 12:2 in your device settings to receive daily reminders.",
+              [
+                { text: "Not now", style: "cancel" },
+                {
+                  text: "Open Settings",
+                  onPress: () => {
+                    Linking.openSettings().catch(() => {});
+                  },
+                },
+              ],
+            );
+          }
+        } else {
+          await disableSmartReminders();
+          setRemindersOn(false);
+        }
+      } finally {
+        setRemindersBusy(false);
+      }
+    },
+    [hasOwnVoice, remindersBusy],
+  );
 
   // Promo-code redemption sheet (Task #304). Surfaced from a row in the
   // Plan card so any signed-in user can redeem without needing to find
@@ -2078,6 +2205,78 @@ export default function ProfileScreen() {
             </>
             ) : null}
 
+            {/* Daily reminders (Task #371). Calm, opt-in toggle that
+                schedules one local notification per day in a smart
+                window (morning/afternoon/night), skipping days the
+                user has already listened. The OS permission sheet
+                fires only when the user flips the toggle ON for the
+                first time — never speculatively. */}
+            {Platform.OS !== "web" ? (
+              <>
+                <SectionHeader
+                  title={PROFILE_REMINDERS_COPY.sectionTitle}
+                  subtitle={PROFILE_REMINDERS_COPY.sectionBody}
+                  colors={colors}
+                />
+                <View
+                  style={[
+                    styles.card,
+                    {
+                      backgroundColor: "rgba(255,255,255,0.025)",
+                      borderColor: "rgba(212,175,55,0.40)",
+                    },
+                  ]}
+                >
+                  <View style={styles.reminderRow}>
+                    <View style={styles.reminderRowText}>
+                      <Text
+                        style={[
+                          styles.cardTitle,
+                          {
+                            color: colors.cream,
+                            fontFamily: "Inter_600SemiBold",
+                          },
+                        ]}
+                      >
+                        {remindersOn
+                          ? PROFILE_REMINDERS_COPY.toggleLabelOn
+                          : PROFILE_REMINDERS_COPY.toggleLabelOff}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.cardBody,
+                          {
+                            color: colors.creamMuted,
+                            fontFamily: "Inter_400Regular",
+                          },
+                        ]}
+                      >
+                        One peaceful note a day, only when you haven't
+                        listened.
+                      </Text>
+                    </View>
+                    <Switch
+                      value={remindersOn}
+                      onValueChange={handleToggleReminders}
+                      disabled={remindersBusy}
+                      trackColor={{
+                        false: "rgba(255,255,255,0.18)",
+                        true: colors.gold,
+                      }}
+                      thumbColor={
+                        Platform.OS === "android"
+                          ? remindersOn
+                            ? colors.deepNavy
+                            : colors.cream
+                          : undefined
+                      }
+                      accessibilityLabel="Toggle daily reminders"
+                    />
+                  </View>
+                </View>
+              </>
+            ) : null}
+
             {/* Default voice section. Sits below Your Voice for signed-in
                 users (per task #324) so the more personal "Your Voice" card
                 leads. With a recorded custom voice this expands to a
@@ -2340,6 +2539,16 @@ export default function ProfileScreen() {
       <PromoRedeemSheet
         visible={promoSheetVisible}
         onClose={() => setPromoSheetVisible(false)}
+      />
+
+      {/* Calm in-app permission prompt for daily reminders (Task
+          #371). Mounted at the root so it sits above the entire
+          Profile and shrugs off scroll position. Single-fire — both
+          buttons mark the prompt as shown. */}
+      <ReminderPromptSheet
+        visible={promptVisible}
+        onEnable={handlePromptEnable}
+        onLater={handlePromptLater}
       />
     </View>
   );
@@ -2657,6 +2866,17 @@ const styles = StyleSheet.create({
 
   // Default voice cards
   voiceRow: { flexDirection: "row", gap: 12 },
+
+  // Daily reminders toggle row inside the Profile reminders card.
+  // Mirrors the cardTitle / cardBody pairing used elsewhere in the
+  // section but adds a Switch on the right; the text column flexes
+  // so multi-line bodies wrap cleanly without pushing the switch.
+  reminderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 16,
+  },
+  reminderRowText: { flex: 1, gap: 4 },
   voiceCard: {
     flex: 1,
     padding: 14,

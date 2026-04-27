@@ -23,8 +23,33 @@ import Constants from "expo-constants";
 import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
 import { BASE_URL } from "@/services/api";
+import {
+  consecutiveMissedDays,
+  hasListenedToday,
+} from "@/services/listeningTracker";
+import {
+  pickMessage,
+  type ReminderWindow,
+} from "@/services/notificationsCopy";
 
 const TOKEN_CACHE_KEY = "romans_expo_push_token";
+
+/** Marker we attach to every locally-scheduled smart reminder so we can
+ *  cancel only the ones owned by this feature without touching push
+ *  notifications scheduled by other parts of the app. */
+const SMART_REMINDER_KIND = "smart-reminder";
+
+/** Persists the user's "Daily reminders" toggle. When `false` the
+ *  scheduler is a no-op until the user re-enables. */
+const KEY_REMINDERS_ENABLED = "romans_reminders_enabled";
+
+/** Persists whether we've already shown the calm in-app permission
+ *  prompt so it never re-appears once the user dismissed or accepted. */
+const KEY_PROMPT_SHOWN = "romans_reminder_prompt_shown";
+
+/** Persists the most recently used copy key so the next reminder
+ *  doesn't repeat the same line back-to-back. */
+const KEY_LAST_COPY_KEY = "romans_reminder_last_copy_key";
 
 let foregroundHandlerSet = false;
 
@@ -215,4 +240,328 @@ export function addNotificationListeners(): () => void {
     receivedSub.remove();
     responseSub.remove();
   };
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Smart reminders (Task #371)
+// ────────────────────────────────────────────────────────────────────────────
+//
+// A small local-notification scheduler that nudges the user once per
+// day to come back, only on days they haven't already listened. It
+// uses `expo-notifications`' local scheduling (no server cron) and
+// always cancels-then-reschedules so we can never queue more than one
+// pending reminder. The "smart" part is:
+//   • Window-aware copy: morning / afternoon / night / reactivation.
+//   • Personalization variants: with-own-voice vs no-own-voice.
+//   • Skips today if the user already listened today.
+//   • Switches to the reactivation pool after 3+ missed days.
+//
+// Web is a no-op (we don't ship web push).
+
+/** Inclusive start hour and exclusive end hour, in 24h device-local
+ *  time, for each reminder window. */
+const WINDOWS: Record<ReminderWindow, { start: number; end: number }> = {
+  morning: { start: 7, end: 10 },
+  afternoon: { start: 12, end: 17 },
+  night: { start: 20, end: 23 },
+};
+
+const WINDOW_ORDER: ReminderWindow[] = ["morning", "afternoon", "night"];
+
+/** Pick a random minute (0-59) inside the half-open [start, end)
+ *  window in device-local time. Returns the resulting Date. */
+function randomTimeInWindow(
+  base: Date,
+  window: ReminderWindow,
+): Date {
+  const { start, end } = WINDOWS[window];
+  // Random hour in [start, end). When end === start + 1 this is a
+  // single hour and the math collapses to that one hour, which is
+  // intentional — the windows above all span at least 3 hours.
+  const hour = start + Math.floor(Math.random() * (end - start));
+  const minute = Math.floor(Math.random() * 60);
+  const out = new Date(base);
+  out.setHours(hour, minute, 0, 0);
+  return out;
+}
+
+/**
+ * Compute the next eligible reminder fire time + window, given the
+ * current device-local time and whether the user has already listened
+ * today.
+ *
+ *   • If the user has NOT listened today and `now` is before the
+ *     end of today's last window, schedule for the next remaining
+ *     window today.
+ *   • Otherwise schedule for tomorrow's morning window.
+ */
+function computeNextWindow(
+  now: Date,
+  alreadyListenedToday: boolean,
+): { fireAt: Date; window: ReminderWindow } {
+  const hour = now.getHours();
+  if (!alreadyListenedToday) {
+    for (const w of WINDOW_ORDER) {
+      const { end } = WINDOWS[w];
+      if (hour < end) {
+        const fireAt = randomTimeInWindow(now, w);
+        // If the random minute landed in the past (e.g. now=08:30,
+        // window=morning [7,10), random=08:10), bump to a fresh
+        // random minute strictly after `now`.
+        if (fireAt.getTime() <= now.getTime()) {
+          const minRemaining = (WINDOWS[w].end - hour) * 60;
+          const minutesAhead = Math.max(
+            1,
+            Math.floor(Math.random() * Math.max(1, minRemaining)),
+          );
+          fireAt.setTime(now.getTime() + minutesAhead * 60 * 1000);
+        }
+        return { fireAt, window: w };
+      }
+    }
+  }
+  // Either already listened today, or past tonight's window.
+  // Schedule for tomorrow morning.
+  const tomorrow = new Date(now);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const fireAt = randomTimeInWindow(tomorrow, "morning");
+  return { fireAt, window: "morning" };
+}
+
+/** Cancel every pending local notification owned by the smart-reminder
+ *  feature. Identifies them by the `data.kind === "smart-reminder"`
+ *  marker so push notifications scheduled by other features stay
+ *  intact. */
+export async function cancelSmartReminders(): Promise<void> {
+  if (Platform.OS === "web") return;
+  try {
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    const ours = scheduled.filter((n) => {
+      const data = n.content?.data as { kind?: unknown } | undefined;
+      return data?.kind === SMART_REMINDER_KIND;
+    });
+    await Promise.all(
+      ours.map((n) =>
+        Notifications.cancelScheduledNotificationAsync(n.identifier).catch(
+          () => {},
+        ),
+      ),
+    );
+  } catch (err) {
+    console.warn("[Notifications] cancelSmartReminders failed:", err);
+  }
+}
+
+/** Whether the user has enabled the daily-reminders toggle in Profile.
+ *  Default `false` — the scheduler only ever fires for users who have
+ *  opted in (either via the in-app prompt or the Profile toggle). */
+export async function getRemindersEnabled(): Promise<boolean> {
+  try {
+    const v = await AsyncStorage.getItem(KEY_REMINDERS_ENABLED);
+    return v === "1";
+  } catch {
+    return false;
+  }
+}
+
+export async function setRemindersEnabled(enabled: boolean): Promise<void> {
+  try {
+    await AsyncStorage.setItem(KEY_REMINDERS_ENABLED, enabled ? "1" : "0");
+  } catch {
+    // best effort
+  }
+}
+
+/** Whether the calm in-app permission prompt has been shown to (and
+ *  resolved by) the user. Once `true` we never show it again. */
+export async function getReminderPromptShown(): Promise<boolean> {
+  try {
+    return (await AsyncStorage.getItem(KEY_PROMPT_SHOWN)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export async function markReminderPromptShown(): Promise<void> {
+  try {
+    await AsyncStorage.setItem(KEY_PROMPT_SHOWN, "1");
+  } catch {
+    // best effort
+  }
+}
+
+/** Read OS notification permission status without prompting. Returns
+ *  the literal `Notifications.PermissionStatus` so callers can branch
+ *  on the "undetermined" / "granted" / "denied" tri-state. */
+export async function getNotificationPermissionStatus(): Promise<
+  Notifications.PermissionStatus
+> {
+  if (Platform.OS === "web") {
+    return "denied" as Notifications.PermissionStatus;
+  }
+  try {
+    const res = await Notifications.getPermissionsAsync();
+    return res.status;
+  } catch {
+    return "undetermined" as Notifications.PermissionStatus;
+  }
+}
+
+/** Trigger the OS permission sheet and return the resulting status. */
+export async function requestNotificationPermission(): Promise<
+  Notifications.PermissionStatus
+> {
+  if (Platform.OS === "web") {
+    return "denied" as Notifications.PermissionStatus;
+  }
+  try {
+    if (Platform.OS === "android") {
+      await Notifications.setNotificationChannelAsync("default", {
+        name: "default",
+        importance: Notifications.AndroidImportance.DEFAULT,
+        sound: "default",
+      });
+    }
+    const res = await Notifications.requestPermissionsAsync();
+    return res.status;
+  } catch (err) {
+    console.warn("[Notifications] requestPermissionsAsync failed:", err);
+    return "undetermined" as Notifications.PermissionStatus;
+  }
+}
+
+/**
+ * Recompute and schedule the next smart reminder for this user.
+ * Always cancels any previously-scheduled smart reminder first so we
+ * never queue more than one pending notification (the "max one per
+ * day" rule from the task).
+ *
+ * No-op when:
+ *   • Platform is web (we don't support web push).
+ *   • OS notification permission is not granted.
+ *   • The user has the Profile toggle off.
+ *
+ * `hasOwnVoice` lets the caller pick the personalization pool — pass
+ * `Boolean(user.customVoiceId)` from the auth context.
+ */
+export async function scheduleNextSmartReminder(opts: {
+  hasOwnVoice: boolean;
+}): Promise<void> {
+  if (Platform.OS === "web") return;
+  try {
+    const enabled = await getRemindersEnabled();
+    if (!enabled) {
+      await cancelSmartReminders();
+      return;
+    }
+    const status = await getNotificationPermissionStatus();
+    if (status !== "granted") {
+      await cancelSmartReminders();
+      return;
+    }
+
+    // Always start from a clean slate so we can never accidentally
+    // queue more than one pending reminder (the one-per-day rule).
+    await cancelSmartReminders();
+
+    const now = new Date();
+    const listenedToday = await hasListenedToday(now);
+    const { fireAt, window } = computeNextWindow(now, listenedToday);
+    const missed = await consecutiveMissedDays(now);
+    // Brand new user (never listened) → standard time-of-day copy.
+    // Returning user with 3+ missed days → reactivation pool.
+    const isReactivation = Number.isFinite(missed) && missed >= 3;
+
+    let lastUsedKey: string | null = null;
+    try {
+      lastUsedKey = await AsyncStorage.getItem(KEY_LAST_COPY_KEY);
+    } catch {
+      // ignore
+    }
+
+    const { copy, key } = pickMessage({
+      window,
+      hasOwnVoice: opts.hasOwnVoice,
+      isReactivation,
+      lastUsedKey,
+    });
+
+    const secondsUntilFire = Math.max(
+      1,
+      Math.round((fireAt.getTime() - now.getTime()) / 1000),
+    );
+
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: copy.title,
+        body: copy.body,
+        sound: "default",
+        data: {
+          kind: SMART_REMINDER_KIND,
+          window,
+          isReactivation,
+          copyKey: key,
+        },
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+        seconds: secondsUntilFire,
+        repeats: false,
+        ...(Platform.OS === "android" ? { channelId: "default" } : {}),
+      } as Notifications.TimeIntervalTriggerInput,
+    });
+
+    try {
+      await AsyncStorage.setItem(KEY_LAST_COPY_KEY, key);
+    } catch {
+      // ignore
+    }
+
+    if (__DEV__) {
+      console.log(
+        "[Notifications] scheduled smart reminder",
+        {
+          fireAt: fireAt.toISOString(),
+          window,
+          isReactivation,
+          copyKey: key,
+          secondsUntilFire,
+        },
+      );
+    }
+  } catch (err) {
+    console.warn("[Notifications] scheduleNextSmartReminder failed:", err);
+  }
+}
+
+/**
+ * Convenience: enable reminders + (re)schedule. The Profile toggle
+ * and the in-app prompt both call this after the user opts in.
+ *
+ * Returns the resolved permission status so the caller can branch:
+ * if it isn't `granted`, we leave the toggle visually-on but no
+ * notifications fire — the user can fix it from system Settings.
+ */
+export async function enableSmartReminders(opts: {
+  hasOwnVoice: boolean;
+}): Promise<Notifications.PermissionStatus> {
+  const status = await requestNotificationPermission();
+  if (status !== "granted") {
+    // Don't flip the toggle on if the user denied — keeps the
+    // Profile UI honest.
+    await setRemindersEnabled(false);
+    return status;
+  }
+  await setRemindersEnabled(true);
+  await scheduleNextSmartReminder(opts);
+  return status;
+}
+
+/**
+ * Convenience: disable reminders + cancel anything pending. Used by
+ * the Profile toggle's OFF path and by sign-out.
+ */
+export async function disableSmartReminders(): Promise<void> {
+  await setRemindersEnabled(false);
+  await cancelSmartReminders();
 }

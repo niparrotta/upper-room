@@ -24,7 +24,10 @@ import {
   apiSignUp,
   type PublicUser,
 } from "@/services/api";
-import { unregisterPushNotifications } from "@/services/notifications";
+import {
+  cancelSmartReminders,
+  unregisterPushNotifications,
+} from "@/services/notifications";
 import { secureDelete, secureGet, secureSet } from "@/services/secureStorage";
 import { ENABLE_STARTUP_SERVICES } from "@/constants/featureFlags";
 
@@ -149,6 +152,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const signOut = useCallback(async () => {
+    // Cancel any pending smart-reminder local notifications BEFORE we
+    // revoke the bearer. These are device-local (not server-state),
+    // so we don't need a network round-trip — but we do want to make
+    // sure a signed-out device doesn't keep nudging the user with
+    // copy that assumes they're logged in.
+    try {
+      await cancelSmartReminders();
+    } catch (err) {
+      console.warn("[Auth] cancelSmartReminders error:", err);
+    }
     if (token) {
       // Best effort: tell the server to forget this device's push token
       // BEFORE we revoke the bearer (the backend route requires auth).

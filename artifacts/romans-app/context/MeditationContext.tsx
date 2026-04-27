@@ -33,6 +33,8 @@ import {
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
+import { recordListened } from "@/services/listeningTracker";
+import { scheduleNextSmartReminder } from "@/services/notifications";
 import { useAuth } from "@/context/AuthContext";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { isPremiumUser, isUnlimitedEmail } from "@/services/access";
@@ -903,6 +905,28 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   // Pre-warm the bundled MP3 cache so first-tap playback is instant.
   useEffect(() => {
     preloadBundledAudio().catch(() => {});
+  }, []);
+
+  // ─── Smart-reminder hook (Task #371) ─────────────────────────────────────
+  //
+  // Called from every play-start path (single playMeditation, native
+  // queue runner, web queue runner) to:
+  //   1. Stamp "user listened just now" into AsyncStorage.
+  //   2. Re-run the reminder scheduler — which reads the freshly
+  //      stamped timestamp, sees `hasListenedToday === true`, and
+  //      shifts the next reminder to tomorrow's morning window.
+  //
+  // Wrapped in useCallback so the play paths can list it as a stable
+  // dependency. Best-effort: any failure inside the helpers is
+  // already swallowed at the service layer.
+  const noteListeningStarted = useCallback(() => {
+    void recordListened()
+      .then(() =>
+        scheduleNextSmartReminder({
+          hasOwnVoice: Boolean(customVoiceIdRef.current),
+        }),
+      )
+      .catch(() => {});
   }, []);
 
   // ─── Server library sync (Task #347) ──────────────────────────────────
@@ -2385,6 +2409,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       setCurrentMeditationIndex(currentIndexRef.current);
       setIsPlaying(true);
       setIsPaused(false);
+      noteListeningStarted();
 
       try {
         const tp = await import("@/services/audioPlayerNative");
@@ -2403,7 +2428,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         queuePosRef.current = -1;
       }
     },
-    [resolveMeditationUri, showPlaybackError, isPreparing, effectiveNativeLoopMode],
+    [resolveMeditationUri, showPlaybackError, isPreparing, effectiveNativeLoopMode, noteListeningStarted],
   );
 
   // Web-only queue runner. The legacy JS-managed queue with
@@ -2424,6 +2449,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       setCurrentMeditationIndex(meditationIndex);
       currentIndexRef.current = meditationIndex;
       setIsPlaying(true);
+      noteListeningStarted();
 
       const resolved = await resolveMeditationUri(meditationIndex, true);
 
@@ -2513,7 +2539,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         queuePosRef.current = -1;
       }
     },
-    [playAudioUrlWeb, resolveMeditationUri, showPlaybackError],
+    [playAudioUrlWeb, resolveMeditationUri, showPlaybackError, noteListeningStarted],
   );
 
   // Keep the ref in sync so the long-lived PlaybackQueueEnded listener
@@ -2620,6 +2646,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       setCurrentMeditationIndex(index);
       currentIndexRef.current = index;
       setIsPlaying(true);
+      noteListeningStarted();
 
       if (IS_NATIVE) {
         // Native: hand the single-track queue to RNTP. With only one
@@ -2699,6 +2726,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       playAudioUrlWeb,
       resolveMeditationUri,
       showPlaybackError,
+      noteListeningStarted,
     ],
   );
 
