@@ -35,10 +35,37 @@ import Purchases, {
   type PurchasesPackage,
 } from "react-native-purchases";
 
-const REVENUECAT_TEST_API_KEY = process.env.EXPO_PUBLIC_REVENUECAT_TEST_API_KEY;
-const REVENUECAT_IOS_API_KEY = process.env.EXPO_PUBLIC_REVENUECAT_IOS_API_KEY;
-const REVENUECAT_ANDROID_API_KEY =
-  process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY;
+import {
+  androidApiKey as BAKED_ANDROID_API_KEY,
+  iosApiKey as BAKED_IOS_API_KEY,
+  testApiKey as BAKED_TEST_API_KEY,
+} from "@/constants/revenuecatKeys";
+
+/**
+ * Resolve a key by preferring the EAS-provided env var (per-build-profile
+ * override) and falling back to the committed constant. Either source
+ * may legitimately be empty; we normalise empty strings to `null` so
+ * callers can use a simple boolean check.
+ */
+function _pickKey(envValue: string | undefined, baked: string): string | null {
+  const env = envValue?.trim();
+  if (env) return env;
+  const trimmed = baked.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+const REVENUECAT_TEST_API_KEY = _pickKey(
+  process.env.EXPO_PUBLIC_REVENUECAT_TEST_API_KEY,
+  BAKED_TEST_API_KEY,
+);
+const REVENUECAT_IOS_API_KEY = _pickKey(
+  process.env.EXPO_PUBLIC_REVENUECAT_IOS_API_KEY,
+  BAKED_IOS_API_KEY,
+);
+const REVENUECAT_ANDROID_API_KEY = _pickKey(
+  process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY,
+  BAKED_ANDROID_API_KEY,
+);
 
 export const REVENUECAT_ENTITLEMENT_IDENTIFIER = "premium";
 
@@ -54,10 +81,10 @@ function getRevenueCatApiKey(): string | null {
     Platform.OS === "web" ||
     Constants.executionEnvironment === "storeClient";
 
-  if (useTestKey) return REVENUECAT_TEST_API_KEY ?? null;
-  if (Platform.OS === "ios") return REVENUECAT_IOS_API_KEY ?? null;
-  if (Platform.OS === "android") return REVENUECAT_ANDROID_API_KEY ?? null;
-  return REVENUECAT_TEST_API_KEY ?? null;
+  if (useTestKey) return REVENUECAT_TEST_API_KEY;
+  if (Platform.OS === "ios") return REVENUECAT_IOS_API_KEY;
+  if (Platform.OS === "android") return REVENUECAT_ANDROID_API_KEY;
+  return REVENUECAT_TEST_API_KEY;
 }
 
 /** True when the active RC API key is the Test Store key. Drives the

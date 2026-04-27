@@ -154,19 +154,27 @@ its token yet — check the Metro / device log for the `[Notifications]`
 warnings to see why (most commonly: still on the placeholder project id, or
 permission denied).
 
-## RevenueCat Premium — Required EAS Env Vars
+## RevenueCat Premium — Keys & EAS Env Vars
 
 The Premium screen (`app/paywall.tsx`) loads its plans by calling
 `Purchases.getOfferings()`. For that call to succeed on a real device
 (TestFlight or App Store / Play Store build) the app needs the right
-public RevenueCat SDK key baked into the bundle at build time **and**
-the EAS build profile needs to be told which environment to pull EAS
-secrets from.
+public RevenueCat SDK key baked into the bundle at build time.
 
-### The env vars
+### Where the keys live
 
-The keys are stored in EAS environment variables (not committed to the
-repo) and read by `lib/revenuecat.tsx`:
+The single source of truth is the committed file
+`constants/revenuecatKeys.ts`. RevenueCat's iOS / Android / Test keys
+are **publishable** client keys (designed to ship in app binaries), so
+keeping them in version control is safe and means every fresh zip
+download already has them — there is nothing to re-paste.
+
+`lib/revenuecat.tsx` will still honour the `EXPO_PUBLIC_REVENUECAT_*`
+env vars below as a per-build-profile override (useful if you want a
+preview build to point at a different RevenueCat project), but they
+are no longer required.
+
+### Optional EAS env-var overrides
 
 | Env var                                  | Used for                                  | EAS environment   |
 | ---------------------------------------- | ----------------------------------------- | ----------------- |
