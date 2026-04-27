@@ -3,6 +3,7 @@ import * as Haptics from "expo-haptics";
 import React, { useEffect, useState } from "react";
 import {
   Alert,
+  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -108,18 +109,26 @@ export function PlaylistCardMenu({ visible, playlistId, onClose }: Props) {
       animationType="fade"
       onRequestClose={handleClose}
     >
-      <Pressable style={styles.backdrop} onPress={handleClose}>
-        <Pressable
-          onPress={() => {}}
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: colors.midNavy,
-              borderColor: "rgba(212,175,55,0.28)",
-              paddingBottom: Platform.OS === "web" ? 16 : insets.bottom + 12,
-            },
-          ]}
-        >
+      {/* Wrap in KeyboardAvoidingView so the rename TextInput rises
+          above the keyboard on iOS. Android resizes the window and
+          web ignores the wrapper. */}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        style={styles.kavRoot}
+        pointerEvents="box-none"
+      >
+        <Pressable style={styles.backdrop} onPress={handleClose}>
+          <Pressable
+            onPress={() => {}}
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: colors.midNavy,
+                borderColor: "rgba(212,175,55,0.28)",
+                paddingBottom: Platform.OS === "web" ? 16 : insets.bottom + 12,
+              },
+            ]}
+          >
           <View style={styles.handleWrap}>
             <View
               style={[styles.handle, { backgroundColor: colors.creamMuted }]}
@@ -242,8 +251,9 @@ export function PlaylistCardMenu({ visible, playlistId, onClose }: Props) {
               />
             </>
           )}
+          </Pressable>
         </Pressable>
-      </Pressable>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -304,6 +314,9 @@ function ActionRow({
 }
 
 const styles = StyleSheet.create({
+  kavRoot: {
+    flex: 1,
+  },
   backdrop: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.55)",

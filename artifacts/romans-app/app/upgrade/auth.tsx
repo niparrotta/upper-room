@@ -6,7 +6,6 @@ import {
   Alert,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -14,6 +13,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollViewCompat";
 import { useAuth } from "@/context/AuthContext";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { useUpgrade } from "@/context/UpgradeContext";
@@ -131,7 +131,11 @@ export default function UpgradeAuthScreen() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <KeyboardAwareScrollViewCompat
+        contentContainerStyle={styles.scroll}
+        bottomOffset={24}
+        keyboardShouldPersistTaps="handled"
+      >
         <Pressable
           onPress={() => {
             // From Profile (entry=profile or entry=tryVoice): auth is the
@@ -399,7 +403,7 @@ export default function UpgradeAuthScreen() {
             </Text>
           )}
         </Pressable>
-      </ScrollView>
+      </KeyboardAwareScrollViewCompat>
     </SafeAreaView>
   );
 }

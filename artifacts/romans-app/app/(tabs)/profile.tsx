@@ -20,7 +20,6 @@ import {
   Linking,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -28,6 +27,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollViewCompat";
 import { MINI_PLAYER_HEIGHT } from "@/components/MiniPlayer";
 import { PostUpgradeVoiceCard } from "@/components/PostUpgradeVoiceCard";
 import { PromoRedeemSheet } from "@/components/PromoRedeemSheet";
@@ -1019,12 +1019,14 @@ export default function ProfileScreen() {
         style={StyleSheet.absoluteFillObject}
       />
 
-      <ScrollView
+      <KeyboardAwareScrollViewCompat
         contentContainerStyle={[
           styles.scroll,
           { paddingTop: topPad, paddingBottom: botPad },
         ]}
         showsVerticalScrollIndicator={false}
+        bottomOffset={24}
+        keyboardShouldPersistTaps="handled"
       >
         {/* Hero header — mirrors Library */}
         <View style={styles.header}>
@@ -2231,7 +2233,7 @@ export default function ProfileScreen() {
             color={colors.creamMuted}
           />
         </Pressable>
-      </ScrollView>
+      </KeyboardAwareScrollViewCompat>
 
       {/* Promo-code redemption sheet (Task #304). Mounted at the screen
           root so it overlays everything regardless of which Plan-card

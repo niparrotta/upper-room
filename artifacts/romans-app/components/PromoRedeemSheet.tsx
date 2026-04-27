@@ -20,6 +20,7 @@ import * as Haptics from "expo-haptics";
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -147,18 +148,28 @@ export function PromoRedeemSheet({ visible, onClose, onRedeemed }: Props) {
       animationType="slide"
       onRequestClose={handleClose}
     >
-      <Pressable style={styles.backdrop} onPress={handleClose}>
-        <Pressable
-          onPress={() => {}}
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: colors.midNavy,
-              borderColor: "rgba(212,175,55,0.40)",
-              paddingBottom: Platform.OS === "web" ? 24 : insets.bottom + 16,
-            },
-          ]}
-        >
+      {/* KeyboardAvoidingView wraps the backdrop+sheet so the bottom
+          sheet rises above the keyboard on iOS (where soft-input
+          resize doesn't apply to overlays) and stays anchored on
+          Android. `pointerEvents="box-none"` keeps the backdrop
+          tap-to-dismiss working through the wrapper. */}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        style={styles.kavRoot}
+        pointerEvents="box-none"
+      >
+        <Pressable style={styles.backdrop} onPress={handleClose}>
+          <Pressable
+            onPress={() => {}}
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: colors.midNavy,
+                borderColor: "rgba(212,175,55,0.40)",
+                paddingBottom: Platform.OS === "web" ? 24 : insets.bottom + 16,
+              },
+            ]}
+          >
           <View style={styles.handleWrap}>
             <View
               style={[styles.handle, { backgroundColor: colors.creamMuted }]}
@@ -343,13 +354,17 @@ export function PromoRedeemSheet({ visible, onClose, onRedeemed }: Props) {
               </Pressable>
             </>
           )}
+          </Pressable>
         </Pressable>
-      </Pressable>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  kavRoot: {
+    flex: 1,
+  },
   backdrop: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.55)",

@@ -29,7 +29,6 @@ import {
   Alert,
   Pressable,
   RefreshControl,
-  ScrollView,
   Share,
   StyleSheet,
   Text,
@@ -38,6 +37,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollViewCompat";
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
 import { isOwnerEmail } from "@/services/access";
@@ -302,7 +302,7 @@ export default function PromoCodesScreen() {
         <View style={styles.headerBtn} />
       </View>
 
-      <ScrollView
+      <KeyboardAwareScrollViewCompat
         contentContainerStyle={styles.scroll}
         refreshControl={
           <RefreshControl
@@ -311,6 +311,7 @@ export default function PromoCodesScreen() {
             tintColor={colors.gold}
           />
         }
+        bottomOffset={24}
         keyboardShouldPersistTaps="handled"
       >
         {/* ── Mint a new code ──────────────────────────────────────── */}
@@ -808,7 +809,7 @@ export default function PromoCodesScreen() {
         })}
 
         <View style={{ height: 32 }} />
-      </ScrollView>
+      </KeyboardAwareScrollViewCompat>
     </SafeAreaView>
   );
 }

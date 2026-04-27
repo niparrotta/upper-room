@@ -19,7 +19,6 @@ import {
   ActivityIndicator,
   Image,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -27,6 +26,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollViewCompat";
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
 import { apiResetPassword, isApiHttpError } from "@/services/api";
@@ -108,7 +108,11 @@ export default function ResetPasswordScreen() {
         style={StyleSheet.absoluteFillObject}
       />
       <SafeAreaView style={styles.safe}>
-        <ScrollView contentContainerStyle={styles.scroll}>
+        <KeyboardAwareScrollViewCompat
+          contentContainerStyle={styles.scroll}
+          bottomOffset={24}
+          keyboardShouldPersistTaps="handled"
+        >
           {showInvalid ? (
             <View>
               <View
@@ -314,7 +318,7 @@ export default function ResetPasswordScreen() {
               </Pressable>
             </View>
           )}
-        </ScrollView>
+        </KeyboardAwareScrollViewCompat>
       </SafeAreaView>
     </View>
   );
@@ -323,7 +327,12 @@ export default function ResetPasswordScreen() {
 const styles = StyleSheet.create({
   host: { flex: 1, backgroundColor: "#0A0E1A" },
   safe: { flex: 1, backgroundColor: "transparent" },
-  scroll: { padding: 24, paddingBottom: 60, flexGrow: 1, justifyContent: "center" },
+  // Note: previously this was a centered layout (`flexGrow: 1,
+  // justifyContent: "center"`), but that fights keyboard-avoidance —
+  // when the keyboard rises, the centered content can't scroll into
+  // view. Top-aligned content lets the wrapper push the focused field
+  // up cleanly on every form factor.
+  scroll: { padding: 24, paddingBottom: 60 },
   iconBubble: {
     alignSelf: "flex-start",
     width: 56,

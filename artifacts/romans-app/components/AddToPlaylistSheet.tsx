@@ -2,6 +2,7 @@ import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import React, { useMemo, useState } from "react";
 import {
+  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -95,18 +96,26 @@ export function AddToPlaylistSheet({ visible, meditationId, onClose }: Props) {
       animationType="slide"
       onRequestClose={handleClose}
     >
-      <Pressable style={styles.backdrop} onPress={handleClose}>
-        <Pressable
-          onPress={() => {}}
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: colors.midNavy,
-              borderColor: "rgba(212,175,55,0.28)",
-              paddingBottom: Platform.OS === "web" ? 24 : insets.bottom + 16,
-            },
-          ]}
-        >
+      {/* Wrap in KeyboardAvoidingView so the inline "Name your playlist"
+          input rises above the keyboard on iOS — Android handles soft
+          input via window resize, and web ignores the wrapper entirely. */}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        style={styles.kavRoot}
+        pointerEvents="box-none"
+      >
+        <Pressable style={styles.backdrop} onPress={handleClose}>
+          <Pressable
+            onPress={() => {}}
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: colors.midNavy,
+                borderColor: "rgba(212,175,55,0.28)",
+                paddingBottom: Platform.OS === "web" ? 24 : insets.bottom + 16,
+              },
+            ]}
+          >
           <View style={styles.handleWrap}>
             <View
               style={[styles.handle, { backgroundColor: colors.creamMuted }]}
@@ -377,13 +386,17 @@ export function AddToPlaylistSheet({ visible, meditationId, onClose }: Props) {
               </Text>
             )}
           </ScrollView>
+          </Pressable>
         </Pressable>
-      </Pressable>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  kavRoot: {
+    flex: 1,
+  },
   backdrop: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.55)",
