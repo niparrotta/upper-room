@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Romans 12:2 — Onboarding</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            navy: {
+              950: "#050B17",
+              900: "#0A1628",
+              800: "#0F1F36",
+              700: "#172A45",
+            },
+            gold: {
+              400: "#E8C97A",
+              500: "#D4AF6B",
+              600: "#B8924D",
+            },
+            cream: "#F5F1E8",
+          },
+          fontFamily: {
+            serif: ['"Cormorant Garamond"', "serif"],
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+        }
+      }
+    }
+  </script>
+  <style>
+    html, body { height: 100%; }
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background: #050B17;
+      -webkit-font-smoothing: antialiased;
+      overscroll-behavior: none;
+    }
+
+    .screen {
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 360ms ease, transform 360ms ease;
+      pointer-events: none;
+      position: absolute;
+      inset: 0;
+    }
+    .screen.active {
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+
+    /* Soft golden glow used behind hero elements */
+    .glow {
+      background: radial-gradient(closest-side, rgba(212,175,107,0.18), rgba(212,175,107,0) 70%);
+      filter: blur(2px);
+    }
+
+    /* Animated waveform bars */
+    @keyframes wave {
+      0%, 100% { transform: scaleY(0.35); }
+      50%      { transform: scaleY(1); }
+    }
+    .bar {
+      width: 3px;
+      background: linear-gradient(to top, #B8924D, #E8C97A);
+      border-radius: 2px;
+      transform-origin: center;
+      animation: wave 1.4s ease-in-out infinite;
+    }
+
+    /* Pulsing recording ring */
+    @keyframes pulse-ring {
+      0%   { transform: scale(0.95); opacity: 0.7; }
+      80%  { transform: scale(1.6);  opacity: 0; }
+      100% { transform: scale(1.6);  opacity: 0; }
+    }
+    .pulse-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 9999px;
+      border: 2px solid rgba(232,201,122,0.55);
+      animation: pulse-ring 1.8s cubic-bezier(0.215,0.61,0.355,1) infinite;
+    }
+
+    /* Subtle drift on hero glow */
+    @keyframes drift {
+      0%, 100% { transform: translate3d(0,0,0); }
+      50%      { transform: translate3d(0,-6px,0); }
+    }
+    .drift { animation: drift 7s ease-in-out infinite; }
+
+    /* Step card hover */
+    .step-card {
+      transition: background 240ms ease, border-color 240ms ease, transform 240ms ease;
+    }
+    .step-card:hover {
+      background: rgba(212,175,107,0.06);
+      border-color: rgba(212,175,107,0.35);
+      transform: translateY(-1px);
+    }
+
+    /* Progress dots */
+    .dot {
+      width: 6px; height: 6px; border-radius: 9999px;
+      background: rgba(245,241,232,0.18);
+      transition: all 280ms ease;
+    }
+    .dot.active {
+      width: 22px;
+      background: #D4AF6B;
+    }
+
+    /* Big gold button */
+    .btn-gold {
+      background: linear-gradient(180deg, #E8C97A 0%, #D4AF6B 60%, #B8924D 100%);
+      color: #0A1628;
+      box-shadow:
+        0 10px 30px -10px rgba(212,175,107,0.55),
+        inset 0 1px 0 rgba(255,255,255,0.35);
+      transition: transform 200ms ease, box-shadow 200ms ease, filter 200ms ease;
+    }
+    .btn-gold:active { transform: translateY(1px); filter: brightness(0.96); }
+    .btn-gold:hover  { box-shadow: 0 14px 36px -10px rgba(212,175,107,0.7), inset 0 1px 0 rgba(255,255,255,0.4); }
+
+    /* Phone frame */
+    .phone {
+      background: linear-gradient(180deg, #0F1F36 0%, #0A1628 100%);
+      border: 1px solid rgba(212,175,107,0.18);
+      box-shadow:
+        0 30px 80px -30px rgba(0,0,0,0.8),
+        0 0 0 1px rgba(255,255,255,0.02) inset;
+    }
+
+    .verse {
+      font-family: 'Cormorant Garamond', serif;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+    }
+
+    /* Hide scrollbar on small screens */
+    ::-webkit-scrollbar { display: none; }
+  </style>
+</head>
+<body class="text-cream">
+
+  <!-- Phone-sized stage -->
+  <main class="relative mx-auto h-[100dvh] w-full max-w-[430px] overflow-hidden bg-gradient-to-b from-navy-900 via-navy-950 to-black">
+
+    <!-- Ambient gold glow top -->
+    <div class="pointer-events-none absolute -top-32 left-1/2 -translate-x-1/2 h-80 w-80 glow drift"></div>
+
+    <!-- Top bar: progress dots + skip -->
+    <header class="relative z-20 flex items-center justify-between px-6 pt-[max(env(safe-area-inset-top),20px)] pb-3">
+      <div id="progress" class="flex items-center gap-1.5">
+        <span class="dot active"></span>
+        <span class="dot"></span>
+        <span class="dot"></span>
+      </div>
+      <button id="skipTop" class="text-[13px] font-medium text-cream/50 hover:text-cream/80 transition">Skip</button>
+    </header>
+
+    <!-- Screens stage -->
+    <section class="relative h-[calc(100dvh-64px)]">
+
+      <!-- =========================================================
+           SCREEN 1 — Welcome
+      ========================================================== -->
+      <div id="screen-1" class="screen active flex flex-col items-center px-7 pt-6 pb-[max(env(safe-area-inset-bottom),28px)]">
+
+        <!-- Crest -->
+        <div class="relative mt-6 mb-10">
+          <div class="absolute inset-0 -m-8 glow"></div>
+          <div class="relative h-20 w-20 rounded-full border border-gold-500/40 bg-navy-800/60 backdrop-blur flex items-center justify-center">
+            <!-- Open book / scripture mark -->
+            <svg viewBox="0 0 24 24" class="h-9 w-9 text-gold-400" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 5.5C3 4.7 3.7 4 4.5 4H10a2 2 0 0 1 2 2v13a1.5 1.5 0 0 0-1.5-1.5H3V5.5Z"/>
+              <path d="M21 5.5C21 4.7 20.3 4 19.5 4H14a2 2 0 0 0-2 2v13a1.5 1.5 0 0 1 1.5-1.5H21V5.5Z"/>
+            </svg>
+          </div>
+        </div>
+
+        <!-- Eyebrow -->
+        <p class="text-[11px] font-medium uppercase tracking-[0.28em] text-gold-400/80 mb-4">Romans 12:2</p>
+
+        <!-- Title -->
+        <h1 class="verse text-[40px] leading-[1.05] text-center text-cream">
+          Welcome to<br/>
+          <span class="text-gold-400">Romans 12:2</span>
+        </h1>
+
+        <!-- Subtitle -->
+        <p class="mt-5 max-w-[320px] text-center text-[15px] leading-relaxed text-cream/65">
+          Renew your mind daily with truth in your own voice.
+        </p>
+
+        <!-- Verse whisper -->
+        <p class="mt-10 max-w-[300px] text-center verse text-[17px] italic text-cream/55 leading-snug">
+          “Be transformed by the renewing of your mind.”
+        </p>
+
+        <!-- Spacer -->
+        <div class="flex-1"></div>
+
+        <!-- CTA -->
+        <button data-next="2" class="btn-gold w-full rounded-2xl py-4 text-[16px] font-semibold tracking-wide">
+          Let’s Begin
+        </button>
+        <p class="mt-4 text-[11px] text-cream/35 tracking-wide">Takes less than a minute</p>
+      </div>
+
+      <!-- =========================================================
+           SCREEN 2 — The Magic
+      ========================================================== -->
+      <div id="screen-2" class="screen flex flex-col items-center px-7 pt-2 pb-[max(env(safe-area-inset-bottom),28px)]">
+
+        <!-- Title -->
+        <h2 class="verse text-[30px] leading-[1.1] text-center text-cream mt-2">
+          Hear Scripture in<br/>
+          <span class="text-gold-400">Your Own Voice</span>
+        </h2>
+        <p class="mt-3 max-w-[300px] text-center text-[14px] text-cream/60">
+          This is what makes Romans 12:2 different.
+        </p>
+
+        <!-- Phone mockup -->
+        <div class="relative mt-6 mb-6">
+          <div class="absolute -inset-6 glow"></div>
+          <div class="phone relative h-[230px] w-[200px] rounded-[34px] p-4 flex flex-col">
+
+            <!-- Status bar -->
+            <div class="flex items-center justify-between text-[9px] text-cream/40 px-1">
+              <span>9:41</span>
+              <span class="flex items-center gap-1">
+                <span class="h-1 w-1 rounded-full bg-gold-400"></span>
+                Live
+              </span>
+            </div>
+
+            <!-- Verse -->
+            <div class="mt-4 text-center">
+              <p class="text-[10px] uppercase tracking-[0.22em] text-gold-400/80">Now Playing</p>
+              <p class="verse mt-2 text-[15px] leading-snug text-cream">
+                God Gives Me<br/>Strength &amp; Peace
+              </p>
+            </div>
+
+            <!-- Waveform -->
+            <div id="waveform" class="mt-auto flex items-end justify-center gap-[3px] h-12">
+              <!-- bars injected via JS -->
+            </div>
+
+            <!-- Progress -->
+            <div class="mt-3 flex items-center gap-2">
+              <span class="text-[9px] text-cream/40">0:42</span>
+              <div class="flex-1 h-[3px] rounded-full bg-cream/10 overflow-hidden">
+                <div class="h-full w-2/5 bg-gradient-to-r from-gold-400 to-gold-500"></div>
+              </div>
+              <span class="text-[9px] text-cream/40">2:10</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Steps -->
+        <div class="w-full space-y-2.5">
+          <div class="step-card flex items-center gap-3 rounded-xl border border-cream/10 bg-cream/[0.02] px-3.5 py-3">
+            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gold-500/12 border border-gold-500/30">
+              <!-- mic -->
+              <svg viewBox="0 0 24 24" class="h-4 w-4 text-gold-400" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="9" y="3" width="6" height="12" rx="3"/>
+                <path d="M5 11a7 7 0 0 0 14 0"/>
+                <path d="M12 18v3"/>
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <p class="text-[13px] font-semibold text-cream">Record your voice</p>
+              <p class="text-[11.5px] text-cream/50 leading-snug">A short sample — about 30 seconds.</p>
+            </div>
+          </div>
+
+          <div class="step-card flex items-center gap-3 rounded-xl border border-cream/10 bg-cream/[0.02] px-3.5 py-3">
+            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gold-500/12 border border-gold-500/30">
+              <!-- sparkle -->
+              <svg viewBox="0 0 24 24" class="h-4 w-4 text-gold-400" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3v4M12 17v4M3 12h4M17 12h4"/>
+                <path d="M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/>
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <p class="text-[13px] font-semibold text-cream">We turn Scripture into audio</p>
+              <p class="text-[11.5px] text-cream/50 leading-snug">In your voice, ready in moments.</p>
+            </div>
+          </div>
+
+          <div class="step-card flex items-center gap-3 rounded-xl border border-cream/10 bg-cream/[0.02] px-3.5 py-3">
+            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gold-500/12 border border-gold-500/30">
+              <!-- headphones -->
+              <svg viewBox="0 0 24 24" class="h-4 w-4 text-gold-400" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 14a8 8 0 0 1 16 0"/>
+                <rect x="3" y="14" width="4" height="6" rx="1.5"/>
+                <rect x="17" y="14" width="4" height="6" rx="1.5"/>
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <p class="text-[13px] font-semibold text-cream">Listen and feel the difference</p>
+              <p class="text-[11.5px] text-cream/50 leading-snug">Truth in the voice you trust most.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex-1"></div>
+
+        <!-- CTA -->
+        <button id="tryNow" class="btn-gold w-full rounded-2xl py-4 text-[16px] font-semibold tracking-wide flex items-center justify-center gap-2">
+          <svg id="tryNowIcon" viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="3" width="6" height="12" rx="3"/>
+            <path d="M5 11a7 7 0 0 0 14 0"/>
+            <path d="M12 18v3"/>
+          </svg>
+          <span id="tryNowLabel">Try It Now</span>
+        </button>
+      </div>
+
+      <!-- =========================================================
+           SCREEN 3 — Ready
+      ========================================================== -->
+      <div id="screen-3" class="screen flex flex-col items-center px-7 pt-6 pb-[max(env(safe-area-inset-bottom),28px)]">
+
+        <!-- Big crest with pulse ring -->
+        <div class="relative mt-10 mb-12">
+          <div class="absolute -inset-12 glow"></div>
+          <div class="relative h-28 w-28 rounded-full border border-gold-500/40 bg-navy-800/60 backdrop-blur flex items-center justify-center">
+            <span class="pulse-ring"></span>
+            <!-- check / heart blend -->
+            <svg viewBox="0 0 24 24" class="h-12 w-12 text-gold-400" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 12.5l4.5 4.5L19 7.5"/>
+            </svg>
+          </div>
+        </div>
+
+        <h2 class="verse text-[44px] leading-[1] text-center text-cream">
+          You’re <span class="text-gold-400">ready</span>
+        </h2>
+
+        <p class="mt-5 max-w-[300px] text-center text-[15px] leading-relaxed text-cream/65">
+          Your first personalized meditation is waiting.
+        </p>
+
+        <p class="mt-8 max-w-[280px] text-center verse italic text-[16px] text-cream/45 leading-snug">
+          “Do not conform — be transformed.”
+        </p>
+
+        <div class="flex-1"></div>
+
+        <!-- CTA -->
+        <button id="finish" class="btn-gold w-full rounded-2xl py-4 text-[16px] font-semibold tracking-wide flex items-center justify-center gap-2">
+          <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="3" width="6" height="12" rx="3"/>
+            <path d="M5 11a7 7 0 0 0 14 0"/>
+            <path d="M12 18v3"/>
+          </svg>
+          Record My Voice &amp; Start
+        </button>
+
+        <button id="skipBottom" class="mt-4 text-[13px] text-cream/45 hover:text-cream/75 transition underline-offset-4 hover:underline">
+          Skip for now
+        </button>
+      </div>
+
+    </section>
+  </main>
+
+  <script>
+    // ---------- Screen navigation ----------
+    const screens = [
+      document.getElementById("screen-1"),
+      document.getElementById("screen-2"),
+      document.getElementById("screen-3"),
+    ];
+    const dots = document.querySelectorAll("#progress .dot");
+    let current = 1;
+
+    function goTo(n) {
+      current = n;
+      screens.forEach((s, i) => s.classList.toggle("active", i + 1 === n));
+      dots.forEach((d, i) => d.classList.toggle("active", i + 1 === n));
+      // reset Try It Now state if leaving screen 2
+      if (n !== 2) resetTryNow();
+    }
+
+    document.querySelectorAll("[data-next]").forEach(btn => {
+      btn.addEventListener("click", () => goTo(parseInt(btn.dataset.next, 10)));
+    });
+
+    document.getElementById("skipTop").addEventListener("click", () => alert("Skipped onboarding."));
+    document.getElementById("skipBottom").addEventListener("click", () => alert("Skipped — going to home."));
+    document.getElementById("finish").addEventListener("click", () => alert("Starting voice recording…"));
+
+    // Swipe support (left/right)
+    let touchStartX = null;
+    document.querySelector("main").addEventListener("touchstart", e => {
+      touchStartX = e.touches[0].clientX;
+    }, { passive: true });
+    document.querySelector("main").addEventListener("touchend", e => {
+      if (touchStartX == null) return;
+      const dx = e.changedTouches[0].clientX - touchStartX;
+      if (dx < -50 && current < 3) goTo(current + 1);
+      if (dx >  50 && current > 1) goTo(current - 1);
+      touchStartX = null;
+    });
+
+    // ---------- Waveform bars ----------
+    const wf = document.getElementById("waveform");
+    const BARS = 28;
+    for (let i = 0; i < BARS; i++) {
+      const bar = document.createElement("div");
+      bar.className = "bar";
+      const h = 8 + Math.round(Math.random() * 30);
+      bar.style.height = h + "px";
+      bar.style.animationDelay = (i * 0.06).toFixed(2) + "s";
+      bar.style.animationDuration = (1.0 + Math.random() * 0.8).toFixed(2) + "s";
+      wf.appendChild(bar);
+    }
+
+    // ---------- Try It Now (simulated record) ----------
+    const tryBtn = document.getElementById("tryNow");
+    const tryLabel = document.getElementById("tryNowLabel");
+    const tryIcon = document.getElementById("tryNowIcon");
+    let recording = false;
+    let recordTimer = null;
+
+    function resetTryNow() {
+      recording = false;
+      tryBtn.classList.remove("relative");
+      tryLabel.textContent = "Try It Now";
+      tryBtn.style.filter = "";
+      const ring = tryBtn.querySelector(".pulse-ring");
+      if (ring) ring.remove();
+      if (recordTimer) { clearTimeout(recordTimer); recordTimer = null; }
+    }
+
+    tryBtn.addEventListener("click", () => {
+      if (recording) return;
+      recording = true;
+      tryBtn.classList.add("relative");
+      const ring = document.createElement("span");
+      ring.className = "pulse-ring";
+      tryBtn.appendChild(ring);
+      let count = 3;
+      tryLabel.textContent = "Listening… " + count;
+      const tick = () => {
+        count -= 1;
+        if (count <= 0) {
+          tryLabel.textContent = "Got it ✓";
+          setTimeout(() => { resetTryNow(); goTo(3); }, 700);
+        } else {
+          tryLabel.textContent = "Listening… " + count;
+          recordTimer = setTimeout(tick, 800);
+        }
+      };
+      recordTimer = setTimeout(tick, 800);
+    });
+
+    // ---------- Keyboard nav (desktop preview) ----------
+    document.addEventListener("keydown", e => {
+      if (e.key === "ArrowRight" && current < 3) goTo(current + 1);
+      if (e.key === "ArrowLeft"  && current > 1) goTo(current - 1);
+    });
+  </script>
+</body>
+</html>
