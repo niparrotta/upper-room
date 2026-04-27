@@ -1,0 +1,893 @@
+/**
+ * Owner-only Users Admin (Task #370).
+ *
+ * Reached from the "Manage users" row in Profile, which only renders
+ * for the owner email. The screen itself re-checks owner status and
+ * politely backs out for anyone else who somehow lands here, so this
+ * never leaks even if a future deep link forgets to gate.
+ *
+ * Capabilities:
+ *   - Look up a user by exact email (case-insensitive on the server).
+ *     Result card shows email, name, tier, free/paid generation
+ *     counters, and the current month key.
+ *   - Reset that user's generation quotas (free + paid). Confirmation
+ *     dialog before the destructive write. Refreshes the visible
+ *     counters from the server's response.
+ *   - Reset that user's password to a value the owner types. Requires
+ *     a "confirm password" field, plus a confirmation dialog. After
+ *     success the server has already revoked every prior session for
+ *     that user, so any device they had signed in is bounced back to
+ *     the sign-in screen on its next request.
+ *
+ * Visual style mirrors `meditations-admin.tsx` — same header chrome,
+ * same gold-on-navy card treatment, same eyebrow / title / body
+ * pattern — so the two owner screens feel like one tool.
+ */
+
+import { Feather } from "@expo/vector-icons";
+import * as Haptics from "expo-haptics";
+import { useRouter } from "expo-router";
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+
+import { useAuth } from "@/context/AuthContext";
+import { useColors } from "@/hooks/useColors";
+import { isOwnerEmail } from "@/services/access";
+import {
+  apiAdminLookupUser,
+  apiAdminResetUserGenerations,
+  apiAdminSetUserPassword,
+  type AdminUserView,
+} from "@/services/api";
+
+export default function UsersAdminScreen() {
+  const colors = useColors();
+  const router = useRouter();
+  const { token, user, ready } = useAuth();
+
+  const isOwner = isOwnerEmail(user?.email);
+
+  // ─── Lookup state ────────────────────────────────────────────────
+  const [lookupEmail, setLookupEmail] = useState("");
+  const [looking, setLooking] = useState(false);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [target, setTarget] = useState<AdminUserView | null>(null);
+
+  // ─── Quota reset state ───────────────────────────────────────────
+  const [resettingQuotas, setResettingQuotas] = useState(false);
+  const [quotaError, setQuotaError] = useState<string | null>(null);
+  const [quotaSuccess, setQuotaSuccess] = useState<string | null>(null);
+
+  // ─── Password reset state ────────────────────────────────────────
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [resettingPassword, setResettingPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
+
+  // Bounce non-owners.
+  useEffect(() => {
+    if (!ready) return;
+    if (!isOwner) router.replace("/(tabs)/profile");
+  }, [ready, isOwner, router]);
+
+  const clearActionState = useCallback(() => {
+    setQuotaError(null);
+    setQuotaSuccess(null);
+    setPasswordError(null);
+    setPasswordSuccess(null);
+    setNewPassword("");
+    setConfirmPassword("");
+  }, []);
+
+  const handleLookup = async () => {
+    if (!token || looking) return;
+    const email = lookupEmail.trim();
+    if (!email) {
+      setLookupError("Type the user's email first.");
+      return;
+    }
+    setLooking(true);
+    setLookupError(null);
+    clearActionState();
+    try {
+      const found = await apiAdminLookupUser(token, email);
+      setTarget(found);
+      try {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      } catch {}
+    } catch (err) {
+      setTarget(null);
+      try {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      } catch {}
+      setLookupError(
+        err instanceof Error
+          ? err.message
+          : "Could not look that user up.",
+      );
+    } finally {
+      setLooking(false);
+    }
+  };
+
+  const handleResetQuotas = () => {
+    if (!target || resettingQuotas) return;
+    Alert.alert(
+      "Reset generation quotas?",
+      `This zeros ${target.email}'s lifetime free counter and this-month paid counter. They'll be able to render fresh audio immediately. This can't be undone.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Reset quotas",
+          style: "destructive",
+          onPress: async () => {
+            if (!token || !target) return;
+            setResettingQuotas(true);
+            setQuotaError(null);
+            setQuotaSuccess(null);
+            try {
+              const result = await apiAdminResetUserGenerations(
+                token,
+                target.email,
+              );
+              setTarget((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      freeGenerationsUsed: result.user.freeGenerationsUsed,
+                      paidGenerationsCount: result.user.paidGenerationsCount,
+                      paidGenerationsMonthKey:
+                        result.user.paidGenerationsMonthKey,
+                    }
+                  : prev,
+              );
+              setQuotaSuccess(
+                `Quotas reset — ${result.user.email} now has 0 free / 0 paid this month.`,
+              );
+              try {
+                Haptics.notificationAsync(
+                  Haptics.NotificationFeedbackType.Success,
+                );
+              } catch {}
+            } catch (err) {
+              try {
+                Haptics.notificationAsync(
+                  Haptics.NotificationFeedbackType.Error,
+                );
+              } catch {}
+              setQuotaError(
+                err instanceof Error
+                  ? err.message
+                  : "Could not reset quotas for that user.",
+              );
+            } finally {
+              setResettingQuotas(false);
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  const handleResetPassword = () => {
+    if (!target || resettingPassword) return;
+    setPasswordError(null);
+    setPasswordSuccess(null);
+    if (newPassword.length < 6) {
+      setPasswordError("Password must be at least 6 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError("The two passwords don't match.");
+      return;
+    }
+    Alert.alert(
+      "Reset this user's password?",
+      `Sets a new password for ${target.email} and signs them out of every device. They'll need the new password to sign in again. This can't be undone.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Reset password",
+          style: "destructive",
+          onPress: async () => {
+            if (!token || !target) return;
+            setResettingPassword(true);
+            setPasswordError(null);
+            setPasswordSuccess(null);
+            try {
+              const updated = await apiAdminSetUserPassword(
+                token,
+                target.email,
+                newPassword,
+              );
+              setTarget(updated);
+              setNewPassword("");
+              setConfirmPassword("");
+              setPasswordSuccess(
+                `Password reset — ${updated.email} has been signed out of every device.`,
+              );
+              try {
+                Haptics.notificationAsync(
+                  Haptics.NotificationFeedbackType.Success,
+                );
+              } catch {}
+            } catch (err) {
+              try {
+                Haptics.notificationAsync(
+                  Haptics.NotificationFeedbackType.Error,
+                );
+              } catch {}
+              setPasswordError(
+                err instanceof Error
+                  ? err.message
+                  : "Could not reset the password.",
+              );
+            } finally {
+              setResettingPassword(false);
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  if (!ready || !isOwner) {
+    return (
+      <SafeAreaView
+        style={[styles.container, { backgroundColor: colors.deepNavy }]}
+      >
+        <ActivityIndicator color={colors.gold} style={{ marginTop: 32 }} />
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView
+      style={[styles.container, { backgroundColor: colors.deepNavy }]}
+      edges={["top", "left", "right"]}
+    >
+      <View style={styles.header}>
+        <Pressable
+          onPress={() => router.back()}
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+          hitSlop={12}
+          style={({ pressed }) => [
+            styles.headerBtn,
+            { opacity: pressed ? 0.6 : 1 },
+          ]}
+        >
+          <Feather name="x" size={20} color={colors.cream} />
+        </Pressable>
+        <Text
+          style={[
+            styles.headerTitle,
+            { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+          ]}
+        >
+          Manage Users
+        </Text>
+        <View style={styles.headerBtn} />
+      </View>
+
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+      >
+        {/* ── Lookup card ─────────────────────────────────────── */}
+        <View
+          style={[
+            styles.card,
+            {
+              backgroundColor: colors.midNavy,
+              borderColor: "rgba(212,175,55,0.30)",
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.eyebrow,
+              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            LOOK UP A USER
+          </Text>
+          <Text
+            style={[
+              styles.cardTitle,
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            Find someone by email
+          </Text>
+          <Text
+            style={[
+              styles.cardBody,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            Type the exact email address. Lookup is case-insensitive but
+            must otherwise match.
+          </Text>
+
+          <Text
+            style={[
+              styles.fieldLabel,
+              { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
+            ]}
+          >
+            User email
+          </Text>
+          <TextInput
+            value={lookupEmail}
+            onChangeText={setLookupEmail}
+            placeholder="user@example.com"
+            placeholderTextColor={colors.mutedForeground}
+            editable={!looking}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="email-address"
+            style={[
+              styles.input,
+              {
+                color: colors.cream,
+                backgroundColor: "rgba(255,255,255,0.04)",
+                borderColor: "rgba(212,175,55,0.30)",
+                fontFamily: "Inter_500Medium",
+              },
+            ]}
+            maxLength={254}
+            onSubmitEditing={handleLookup}
+            returnKeyType="search"
+          />
+
+          {lookupError ? (
+            <Text
+              style={[
+                styles.errorText,
+                {
+                  color: colors.destructive,
+                  fontFamily: "Inter_500Medium",
+                },
+              ]}
+            >
+              {lookupError}
+            </Text>
+          ) : null}
+
+          <Pressable
+            onPress={handleLookup}
+            disabled={looking}
+            accessibilityRole="button"
+            accessibilityLabel="Look up user"
+            style={({ pressed }) => [
+              styles.cta,
+              {
+                backgroundColor: "rgba(212,175,55,0.18)",
+                borderWidth: 1,
+                borderColor: colors.gold,
+                opacity: looking ? 0.5 : pressed ? 0.85 : 1,
+                marginTop: 12,
+              },
+            ]}
+          >
+            {looking ? (
+              <ActivityIndicator size="small" color={colors.gold} />
+            ) : (
+              <Feather name="search" size={16} color={colors.gold} />
+            )}
+            <Text
+              style={[
+                styles.ctaText,
+                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              {looking ? "Looking…" : "Look up"}
+            </Text>
+          </Pressable>
+        </View>
+
+        {/* ── Result card ─────────────────────────────────────── */}
+        {target ? (
+          <View
+            style={[
+              styles.card,
+              {
+                backgroundColor: colors.midNavy,
+                borderColor: "rgba(212,175,55,0.40)",
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.eyebrow,
+                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              MATCHED USER
+            </Text>
+            <Text
+              style={[
+                styles.cardTitle,
+                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              {target.name?.trim() || "(no name)"}
+            </Text>
+            <Text
+              style={[
+                styles.itemSubtitle,
+                {
+                  color: colors.creamMuted,
+                  fontFamily: "Inter_400Regular",
+                },
+              ]}
+            >
+              {target.email}
+            </Text>
+
+            <View style={styles.detailRow}>
+              <DetailPill
+                label="Tier"
+                value={target.tier === "premium" ? "Premium" : "Free"}
+                accent={target.tier === "premium" ? colors.gold : colors.creamMuted}
+                colors={colors}
+              />
+              <DetailPill
+                label="Free used"
+                value={String(target.freeGenerationsUsed)}
+                accent={colors.creamMuted}
+                colors={colors}
+              />
+              <DetailPill
+                label="Paid this month"
+                value={String(target.paidGenerationsCount)}
+                accent={colors.creamMuted}
+                colors={colors}
+              />
+              <DetailPill
+                label="Month key"
+                value={target.paidGenerationsMonthKey ?? "—"}
+                accent={colors.creamMuted}
+                colors={colors}
+              />
+            </View>
+
+            <Text
+              style={[
+                styles.itemId,
+                {
+                  color: colors.mutedForeground,
+                  fontFamily: "Inter_400Regular",
+                },
+              ]}
+            >
+              id: {target.id}
+            </Text>
+          </View>
+        ) : null}
+
+        {/* ── Reset quotas action ─────────────────────────────── */}
+        {target ? (
+          <View
+            style={[
+              styles.card,
+              {
+                backgroundColor: colors.midNavy,
+                borderColor: "rgba(212,175,55,0.20)",
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.eyebrow,
+                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              RESET QUOTAS
+            </Text>
+            <Text
+              style={[
+                styles.cardTitle,
+                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Give them more generations
+            </Text>
+            <Text
+              style={[
+                styles.cardBody,
+                {
+                  color: colors.creamMuted,
+                  fontFamily: "Inter_400Regular",
+                },
+              ]}
+            >
+              Zeros the lifetime free counter and the current-month paid
+              counter. Useful when someone's hit a cap and you want to
+              gift them more without minting a promo code.
+            </Text>
+
+            {quotaError ? (
+              <Text
+                style={[
+                  styles.errorText,
+                  {
+                    color: colors.destructive,
+                    fontFamily: "Inter_500Medium",
+                  },
+                ]}
+              >
+                {quotaError}
+              </Text>
+            ) : null}
+            {quotaSuccess ? (
+              <View
+                style={[
+                  styles.successBox,
+                  {
+                    borderColor: colors.gold,
+                    backgroundColor: "rgba(212,175,55,0.10)",
+                  },
+                ]}
+              >
+                <Feather name="check-circle" size={14} color={colors.gold} />
+                <Text
+                  style={[
+                    styles.successText,
+                    { color: colors.cream, fontFamily: "Inter_500Medium" },
+                  ]}
+                >
+                  {quotaSuccess}
+                </Text>
+              </View>
+            ) : null}
+
+            <Pressable
+              onPress={handleResetQuotas}
+              disabled={resettingQuotas}
+              accessibilityRole="button"
+              accessibilityLabel="Reset generation quotas"
+              style={({ pressed }) => [
+                styles.cta,
+                {
+                  backgroundColor: "rgba(212,175,55,0.18)",
+                  borderWidth: 1,
+                  borderColor: colors.gold,
+                  opacity: resettingQuotas ? 0.5 : pressed ? 0.85 : 1,
+                  marginTop: 12,
+                },
+              ]}
+            >
+              {resettingQuotas ? (
+                <ActivityIndicator size="small" color={colors.gold} />
+              ) : (
+                <Feather name="rotate-ccw" size={16} color={colors.gold} />
+              )}
+              <Text
+                style={[
+                  styles.ctaText,
+                  { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                {resettingQuotas ? "Resetting…" : "Reset quotas"}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {/* ── Reset password action ───────────────────────────── */}
+        {target ? (
+          <View
+            style={[
+              styles.card,
+              {
+                backgroundColor: colors.midNavy,
+                borderColor: "rgba(212,175,55,0.20)",
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.eyebrow,
+                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              RESET PASSWORD
+            </Text>
+            <Text
+              style={[
+                styles.cardTitle,
+                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Set a new password
+            </Text>
+            <Text
+              style={[
+                styles.cardBody,
+                {
+                  color: colors.creamMuted,
+                  fontFamily: "Inter_400Regular",
+                },
+              ]}
+            >
+              Replaces the user's password with what you type below and
+              signs them out of every device. Tell them the new password
+              securely — we don't email it.
+            </Text>
+
+            <Text
+              style={[
+                styles.fieldLabel,
+                { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
+              ]}
+            >
+              New password (6+ characters)
+            </Text>
+            <TextInput
+              value={newPassword}
+              onChangeText={setNewPassword}
+              placeholder="••••••••"
+              placeholderTextColor={colors.mutedForeground}
+              editable={!resettingPassword}
+              autoCapitalize="none"
+              autoCorrect={false}
+              secureTextEntry
+              style={[
+                styles.input,
+                {
+                  color: colors.cream,
+                  backgroundColor: "rgba(255,255,255,0.04)",
+                  borderColor: "rgba(212,175,55,0.30)",
+                  fontFamily: "Inter_500Medium",
+                },
+              ]}
+              maxLength={128}
+            />
+
+            <Text
+              style={[
+                styles.fieldLabel,
+                { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
+              ]}
+            >
+              Confirm new password
+            </Text>
+            <TextInput
+              value={confirmPassword}
+              onChangeText={setConfirmPassword}
+              placeholder="••••••••"
+              placeholderTextColor={colors.mutedForeground}
+              editable={!resettingPassword}
+              autoCapitalize="none"
+              autoCorrect={false}
+              secureTextEntry
+              style={[
+                styles.input,
+                {
+                  color: colors.cream,
+                  backgroundColor: "rgba(255,255,255,0.04)",
+                  borderColor: "rgba(212,175,55,0.30)",
+                  fontFamily: "Inter_500Medium",
+                },
+              ]}
+              maxLength={128}
+            />
+
+            {passwordError ? (
+              <Text
+                style={[
+                  styles.errorText,
+                  {
+                    color: colors.destructive,
+                    fontFamily: "Inter_500Medium",
+                  },
+                ]}
+              >
+                {passwordError}
+              </Text>
+            ) : null}
+            {passwordSuccess ? (
+              <View
+                style={[
+                  styles.successBox,
+                  {
+                    borderColor: colors.gold,
+                    backgroundColor: "rgba(212,175,55,0.10)",
+                  },
+                ]}
+              >
+                <Feather name="check-circle" size={14} color={colors.gold} />
+                <Text
+                  style={[
+                    styles.successText,
+                    { color: colors.cream, fontFamily: "Inter_500Medium" },
+                  ]}
+                >
+                  {passwordSuccess}
+                </Text>
+              </View>
+            ) : null}
+
+            <Pressable
+              onPress={handleResetPassword}
+              disabled={resettingPassword}
+              accessibilityRole="button"
+              accessibilityLabel="Reset password"
+              style={({ pressed }) => [
+                styles.cta,
+                {
+                  backgroundColor: "rgba(212,175,55,0.18)",
+                  borderWidth: 1,
+                  borderColor: colors.gold,
+                  opacity: resettingPassword ? 0.5 : pressed ? 0.85 : 1,
+                  marginTop: 12,
+                },
+              ]}
+            >
+              {resettingPassword ? (
+                <ActivityIndicator size="small" color={colors.gold} />
+              ) : (
+                <Feather name="key" size={16} color={colors.gold} />
+              )}
+              <Text
+                style={[
+                  styles.ctaText,
+                  { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                {resettingPassword ? "Resetting…" : "Reset password"}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        <View style={{ height: 32 }} />
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+function DetailPill({
+  label,
+  value,
+  accent,
+  colors,
+}: {
+  label: string;
+  value: string;
+  accent: string;
+  colors: ReturnType<typeof useColors>;
+}) {
+  return (
+    <View
+      style={[
+        styles.pill,
+        {
+          backgroundColor: "rgba(255,255,255,0.04)",
+          borderColor: "rgba(212,175,55,0.20)",
+        },
+      ]}
+    >
+      <Text
+        style={[
+          styles.pillLabel,
+          { color: colors.mutedForeground, fontFamily: "Inter_500Medium" },
+        ]}
+      >
+        {label}
+      </Text>
+      <Text
+        style={[
+          styles.pillValue,
+          { color: accent, fontFamily: "Inter_600SemiBold" },
+        ]}
+      >
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  headerBtn: {
+    width: 36,
+    height: 36,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  headerTitle: { fontSize: 17, letterSpacing: 0.2 },
+  scroll: {
+    paddingHorizontal: 16,
+    paddingBottom: 24,
+    gap: 16,
+  },
+  card: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 16,
+    gap: 6,
+  },
+  eyebrow: {
+    fontSize: 11,
+    letterSpacing: 1.6,
+    textTransform: "uppercase",
+  },
+  cardTitle: { fontSize: 18, lineHeight: 24, marginTop: 2 },
+  cardBody: { fontSize: 13, lineHeight: 19, marginBottom: 4 },
+  fieldLabel: {
+    fontSize: 12,
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
+    marginTop: 8,
+    marginBottom: 6,
+  },
+  input: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 15,
+  },
+  errorText: { fontSize: 13, lineHeight: 18, marginTop: 8 },
+  cta: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 14,
+  },
+  ctaText: { fontSize: 15, letterSpacing: 0.2 },
+  itemSubtitle: { fontSize: 13, marginTop: 2 },
+  itemId: { fontSize: 11, marginTop: 6 },
+  detailRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginTop: 10,
+  },
+  pill: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    minWidth: 96,
+  },
+  pillLabel: {
+    fontSize: 10,
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
+  },
+  pillValue: { fontSize: 14, marginTop: 2 },
+  successBox: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    padding: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginTop: 10,
+  },
+  successText: { fontSize: 12, lineHeight: 17, flex: 1 },
+});

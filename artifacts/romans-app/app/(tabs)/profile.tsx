@@ -892,6 +892,10 @@ export default function ProfileScreen() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     router.push("/meditations-admin");
   };
+  const openUsersAdmin = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    router.push("/users-admin");
+  };
 
   const goToSignIn = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -1582,6 +1586,51 @@ export default function ProfileScreen() {
                       ]}
                     >
                       Manage meditations
+                    </Text>
+                  </Pressable>
+                </View>
+
+                {/* Owner-only Users admin entry (Task #370). Same gating
+                    as Meditation Library — server re-checks owner status
+                    on every request, this row is just the entry point. */}
+                <SectionHeader
+                  title="Users"
+                  subtitle="Owner-only — reset passwords + generation quotas"
+                  colors={colors}
+                />
+                <View
+                  style={[
+                    styles.card,
+                    {
+                      backgroundColor: "rgba(255,255,255,0.025)",
+                      borderColor: "rgba(212,175,55,0.40)",
+                    },
+                  ]}
+                >
+                  <Pressable
+                    onPress={openUsersAdmin}
+                    accessibilityRole="button"
+                    accessibilityLabel="Manage users"
+                    style={({ pressed }) => [
+                      styles.btnSecondary,
+                      {
+                        borderColor: "rgba(212,175,55,0.45)",
+                        backgroundColor: "rgba(212,175,55,0.10)",
+                        opacity: pressed ? 0.85 : 1,
+                      },
+                    ]}
+                  >
+                    <Feather name="users" size={14} color={colors.gold} />
+                    <Text
+                      style={[
+                        styles.btnSecondaryText,
+                        {
+                          color: colors.gold,
+                          fontFamily: "Inter_600SemiBold",
+                        },
+                      ]}
+                    >
+                      Manage users
                     </Text>
                   </Pressable>
                 </View>

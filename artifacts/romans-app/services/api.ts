@@ -785,6 +785,74 @@ export async function apiAdminResetUserGenerations(
   return readJson<AdminResetUserGenerationsResult>(res);
 }
 
+// ─── Admin: manage users (Task #370) ──────────────────────────────────────
+//
+// Owner-only support tools for resetting a user's password and zeroing
+// out their generation quotas. Both client functions mirror the same
+// owner-gating contract the server enforces — non-owners get a 403
+// from the server, and the mobile UI never surfaces the entry point
+// to anyone but the owner.
+
+export interface AdminUserView {
+  id: string;
+  email: string;
+  name: string | null;
+  tier: UserTier;
+  freeGenerationsUsed: number;
+  paidGenerationsCount: number;
+  paidGenerationsMonthKey: string | null;
+}
+
+/**
+ * Look a user up by exact email (case-insensitive). Returns the
+ * minimal "result card" view the admin screen renders. Throws a 404
+ * `ApiHttpError` when no row matches.
+ */
+export async function apiAdminLookupUser(
+  token: string,
+  email: string,
+): Promise<AdminUserView> {
+  const url = `${BASE_URL}/api/admin/users/lookup?email=${encodeURIComponent(
+    email,
+  )}`;
+  const res = await apiFetch(url, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not look up user");
+  }
+  const body = await readJson<{ user: AdminUserView }>(res);
+  return body.user;
+}
+
+/**
+ * Reset the target user's password to a value the owner picks. The
+ * server validates the new password against the same rules as signup,
+ * hashes it with scrypt, writes the new hash, and revokes ALL existing
+ * sessions belonging to that user. Response carries the refreshed
+ * user view (never the password) so the screen can re-render the
+ * "Looked up" card without a follow-up round-trip.
+ */
+export async function apiAdminSetUserPassword(
+  token: string,
+  email: string,
+  newPassword: string,
+): Promise<AdminUserView> {
+  const res = await apiFetch(`${BASE_URL}/api/admin/users/set-password`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ email, password: newPassword }),
+  });
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not reset password");
+  }
+  const body = await readJson<{ ok: true; user: AdminUserView }>(res);
+  return body.user;
+}
+
 // ─── Promo codes (Task #304) ──────────────────────────────────────────────
 
 export type PromoDurationKind =
