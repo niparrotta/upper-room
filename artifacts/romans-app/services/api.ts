@@ -353,7 +353,15 @@ export interface CloneVoiceResponse {
 export async function apiCloneVoice(
   token: string,
   audioBase64: string,
-  meditationId: string,
+  /**
+   * Meditation to attach as the user's chosen-meditation when the clone
+   * succeeds. Required for the free-trial upgrade flow (the saved voice
+   * is anchored to one specific meditation that's then generated for
+   * free). Pass `null` for the Premium voice-record flow (Task #342),
+   * where the user is just saving / replacing their voice — no
+   * meditation gets stamped or generated as a side-effect.
+   */
+  meditationId: string | null,
   name?: string,
   /**
    * Mime type of the recorded sample (e.g. "audio/webm", "audio/mp4").
@@ -374,7 +382,9 @@ export async function apiCloneVoice(
       name,
       description: "Custom voice for Romans 12:2 meditation app",
       audioBase64,
-      meditationId,
+      // Server treats `meditationId` as optional — only stamps
+      // `chosenMeditationId` when present (see clone-voice route).
+      meditationId: meditationId ?? undefined,
       audioMimeType,
     }),
   });

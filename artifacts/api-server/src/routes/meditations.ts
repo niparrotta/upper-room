@@ -1329,8 +1329,16 @@ router.post("/clone-voice", requireAuth, async (req, res) => {
       : DEFAULT_CLONE_MIME;
 
   // One-and-done lock applies to the clone endpoint too — otherwise a
-  // locked user could replace their voice and effectively re-generate.
-  if (hasUsedFreeGeneration(user)) {
+  // FREE locked user could replace their voice and effectively
+  // re-generate. Premium users (and unlimited-email accounts) are
+  // exempt: they need to be able to record / re-record their voice
+  // from the Profile tab without ever hitting this gate (Task #342).
+  // `hasUsedFreeGeneration` already short-circuits to `false` for
+  // unlimited emails, so the explicit `isPremium` check here covers
+  // paying RC subscribers and promo-redeemed users who happened to
+  // exhaust their free generations before upgrading.
+  const isPremium = await isPremiumUser(user);
+  if (!isPremium && hasUsedFreeGeneration(user)) {
     res.status(403).json({
       error: "already_generated",
       message: ALREADY_GENERATED_MESSAGE,

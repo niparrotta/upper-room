@@ -2,7 +2,7 @@ import { Feather } from "@expo/vector-icons";
 import { Audio as ExpoAudio } from "expo-av";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -21,6 +21,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuth } from "@/context/AuthContext";
 import { useUpgrade } from "@/context/UpgradeContext";
 import { useColors } from "@/hooks/useColors";
+import { isPremiumUser } from "@/services/access";
 import { hasUsedFreeGeneration } from "@/services/api";
 
 const MIN_RECORDING_SECONDS = 30;
@@ -128,6 +129,18 @@ export default function UpgradeRecordScreen() {
   const { user } = useAuth();
   const { chosenMeditationId, setRecordingUri, recordingUri } = useUpgrade();
 
+  // Voice-only mode (Task #342): Premium users entering from Profile's
+  // "Record your voice" / "Re-record" buttons skip the meditation
+  // picker and the post-record "generate one meditation" step. They
+  // just want to save (or replace) their cloned voice. The mode is
+  // declared by `?mode=voice-only` so we can keep the existing
+  // free-trial flow (record → generate one meditation) untouched and
+  // route the new entry point through the same recording UI.
+  const params = useLocalSearchParams<{ mode?: string }>();
+  const isVoiceOnly =
+    (Array.isArray(params.mode) ? params.mode[0] : params.mode) === "voice-only";
+  const premium = isPremiumUser(user);
+
   // Default upload mime by platform — matches the on-disk format produced
   // by each recording branch below. Sent up to /clone-voice (Task #74) so
   // ElevenLabs labels the multipart upload accurately instead of
@@ -180,21 +193,29 @@ export default function UpgradeRecordScreen() {
   useEffect(() => () => stopTimer(), [stopTimer]);
 
   useEffect(() => {
+    // Voice-only mode (Premium re-record from Profile) does not need a
+    // chosen meditation — the user is just saving their cloned voice.
+    if (isVoiceOnly) return;
     if (!chosenMeditationId) {
       router.replace("/upgrade");
     }
-  }, [chosenMeditationId, router]);
+  }, [chosenMeditationId, router, isVoiceOnly]);
 
-  // Locked users can never reach the recording step — the picker should
-  // already short-circuit, but if a user lands here via deep link or back
-  // stack, redirect them straight to the paywall (the only forward path
-  // for someone who has already used their free generation). Going to
-  // `/upgrade` would just bounce them through the locked screen first.
+  // Locked users can never reach the recording step in the FREE flow —
+  // the picker should already short-circuit, but if a user lands here
+  // via deep link or back stack, redirect them straight to the paywall
+  // (the only forward path for someone who has already used their free
+  // generation). Premium users (and unlimited-email accounts) bypass
+  // this gate entirely — `hasUsedFreeGeneration` returns false for
+  // unlimited emails and the explicit `premium` check covers paying
+  // RC subscribers who exhausted their free generations before
+  // upgrading (Task #342).
   useEffect(() => {
+    if (premium) return;
     if (hasUsedFreeGeneration(user)) {
       router.replace("/paywall");
     }
-  }, [user, router]);
+  }, [user, router, premium]);
 
   // Slow breathing pulse — drives the dot the user can read along with
   // during the pre-recording countdown, and a subtle pulse inside the
@@ -460,7 +481,11 @@ export default function UpgradeRecordScreen() {
       );
       return;
     }
-    router.push("/upgrade/generate");
+    // Voice-only mode (Task #342) skips the per-meditation generation
+    // step — the user is just saving / replacing their cloned voice
+    // from the Profile tab. We hand off to /upgrade/save-voice which
+    // does the clone-only call and dismisses back to Profile.
+    router.push(isVoiceOnly ? "/upgrade/save-voice" : "/upgrade/generate");
   };
 
   // Estimated words-per-second over the recording. Used to surface a

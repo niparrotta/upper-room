@@ -854,6 +854,18 @@ export default function ProfileScreen() {
     router.push("/upgrade");
   };
 
+  // Premium voice-only entry point (Task #342). Bypasses /upgrade
+  // (which dead-ends on a "You have Premium / Close" screen for paid
+  // users) and routes straight into the recording UI in voice-only
+  // mode — no meditation picker, no post-record per-meditation
+  // generation. Used by Profile's "Record your voice" and "Re-record"
+  // buttons for Premium users. Free users continue to flow through
+  // `startUpgrade` so the existing free-trial pipeline is untouched.
+  const startVoiceRecord = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    router.push("/upgrade/record?mode=voice-only");
+  };
+
   const openPaywall = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     router.push("/paywall");
@@ -1771,7 +1783,7 @@ export default function ProfileScreen() {
                 <View style={styles.voiceStatusActions}>
                   {isLocked ? null : (
                     <Pressable
-                      onPress={startUpgrade}
+                      onPress={isPremium ? startVoiceRecord : startUpgrade}
                       accessibilityRole="button"
                       accessibilityLabel="Re-record your voice"
                       style={({ pressed }) => [
@@ -1931,12 +1943,12 @@ export default function ProfileScreen() {
                     },
                   ]}
                 >
-                  Affirmations land deeper in your own voice. Record a short
-                  sample and we'll generate one meditation in your voice —
-                  free.
+                  {isPremium
+                    ? "Affirmations land deeper in your own voice. Record a short sample and we'll save it as your custom voice for every meditation."
+                    : "Affirmations land deeper in your own voice. Record a short sample and we'll generate one meditation in your voice — free."}
                 </Text>
                 <Pressable
-                  onPress={startUpgrade}
+                  onPress={isPremium ? startVoiceRecord : startUpgrade}
                   accessibilityRole="button"
                   accessibilityLabel="Record your voice"
                   style={({ pressed }) => [
