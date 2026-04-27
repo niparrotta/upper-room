@@ -171,28 +171,35 @@
       <!-- =========================================================
            SCREEN 1 — Welcome
       ========================================================== -->
-      <div id="screen-1" class="screen active flex flex-col items-center px-7 pt-6 pb-[max(env(safe-area-inset-bottom),28px)]">
+      <div id="screen-1" class="screen active flex flex-col items-center px-7 pt-8 pb-[max(env(safe-area-inset-bottom),28px)]">
 
-        <!-- Eyebrow -->
-        <p class="mt-10 text-[11px] font-medium uppercase tracking-[0.32em] text-gold-400/80">Romans 12:2</p>
+        <!-- Crest -->
+        <div class="relative mt-6 mb-10">
+          <div class="absolute inset-0 -m-10 glow"></div>
+          <div class="relative h-20 w-20 rounded-full border border-gold-500/40 bg-navy-800/60 backdrop-blur flex items-center justify-center">
+            <!-- Open book -->
+            <svg viewBox="0 0 24 24" class="h-9 w-9 text-gold-400" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 5.5C3 4.7 3.7 4 4.5 4H10a2 2 0 0 1 2 2v13a1.5 1.5 0 0 0-1.5-1.5H3V5.5Z"/>
+              <path d="M21 5.5C21 4.7 20.3 4 19.5 4H14a2 2 0 0 0-2 2v13a1.5 1.5 0 0 1 1.5-1.5H21V5.5Z"/>
+            </svg>
+          </div>
+        </div>
 
-        <!-- Hero: punchy promise -->
-        <h1 class="verse text-[52px] leading-[0.95] text-center text-cream mt-6">
-          Renew<br/>your mind.
+        <!-- Title -->
+        <h1 class="verse text-[40px] leading-[1.05] text-center text-cream">
+          Welcome to<br/>
+          <span class="text-gold-400">Romans 12:2</span>
         </h1>
-        <p class="verse text-[28px] leading-[1.1] text-center text-gold-400 mt-3">
-          In your own voice.
-        </p>
 
         <!-- Subtitle -->
-        <p class="mt-7 max-w-[320px] text-center text-[15px] leading-relaxed text-cream/70">
-          Speak God’s truth over your life — and hear it back in the voice you trust most.
+        <p class="mt-6 max-w-[320px] text-center text-[15px] leading-relaxed text-cream/70">
+          Biblical meditations that renew your mind.
         </p>
 
         <!-- Verse whisper -->
-        <p class="mt-9 max-w-[300px] text-center verse text-[16px] italic text-cream/45 leading-snug">
+        <p class="mt-12 max-w-[300px] text-center verse text-[16px] italic text-cream/50 leading-snug">
           “Be transformed by the renewing of your mind.”
-          <span class="block not-italic mt-1 text-[11px] tracking-[0.18em] uppercase text-gold-400/60">Romans 12:2</span>
+          <span class="block not-italic mt-1.5 text-[10.5px] tracking-[0.22em] uppercase text-gold-400/60">Romans 12:2</span>
         </p>
 
         <!-- Spacer -->
@@ -202,72 +209,77 @@
         <button data-next="2" class="btn-gold w-full rounded-2xl py-4 text-[16px] font-semibold tracking-wide">
           Let’s Begin
         </button>
-        <p class="mt-4 text-[11px] text-cream/35 tracking-wide">Takes less than a minute</p>
       </div>
 
       <!-- =========================================================
-           SCREEN 2 — The Magic (Recording demo)
+           SCREEN 2 — How It Works
       ========================================================== -->
-      <div id="screen-2" class="screen flex flex-col items-center px-7 pt-2 pb-[max(env(safe-area-inset-bottom),28px)]">
+      <div id="screen-2" class="screen flex flex-col items-center px-7 pt-4 pb-[max(env(safe-area-inset-bottom),28px)]">
 
         <!-- Title -->
-        <h2 class="verse text-[30px] leading-[1.1] text-center text-cream mt-2">
-          Speak Scripture<br/>
-          <span class="text-gold-400">Hear It Back in You</span>
+        <h2 class="verse text-[36px] leading-[1.05] text-center text-cream mt-2">
+          It’s <span class="text-gold-400">simple</span>
         </h2>
-        <p class="mt-3 max-w-[300px] text-center text-[13.5px] text-cream/60">
-          Read one short passage. We do the rest.
-        </p>
 
-        <!-- Recording phone mockup -->
-        <div class="relative mt-5 mb-5">
+        <!-- Phone mockup: playing audio in your voice -->
+        <div class="relative mt-6 mb-6">
           <div class="absolute -inset-6 glow"></div>
-          <div class="phone relative h-[260px] w-[210px] rounded-[34px] p-4 flex flex-col">
+          <div class="phone relative h-[210px] w-[190px] rounded-[34px] p-4 flex flex-col">
 
             <!-- Status bar -->
             <div class="flex items-center justify-between text-[9px] text-cream/40 px-1">
               <span>9:41</span>
               <span class="flex items-center gap-1">
-                <span class="relative flex h-1.5 w-1.5">
-                  <span class="absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-75 animate-ping"></span>
-                  <span class="relative inline-flex h-1.5 w-1.5 rounded-full bg-red-500"></span>
-                </span>
-                <span class="text-red-400 font-semibold tracking-wider">REC</span>
+                <span class="h-1 w-1 rounded-full bg-gold-400"></span>
+                Your voice
               </span>
             </div>
 
-            <!-- Mic with pulsing ring -->
-            <div class="relative mx-auto mt-3 h-14 w-14 rounded-full border border-gold-500/50 bg-gold-500/10 flex items-center justify-center">
-              <span class="pulse-ring"></span>
-              <svg viewBox="0 0 24 24" class="h-6 w-6 text-gold-400" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="9" y="3" width="6" height="12" rx="3"/>
-                <path d="M5 11a7 7 0 0 0 14 0"/>
-                <path d="M12 18v3"/>
-              </svg>
+            <!-- Now Playing -->
+            <div class="mt-3 text-center">
+              <p class="text-[10px] uppercase tracking-[0.22em] text-gold-400/80">Now Playing</p>
+              <p class="verse mt-1.5 text-[14px] leading-snug text-cream">
+                God Gives Me<br/>Strength &amp; Peace
+              </p>
             </div>
 
-            <!-- Teleprompter line -->
-            <p class="verse mt-3 text-center text-[12.5px] leading-snug text-cream/85 px-1">
-              <span class="text-gold-400">“Be transformed by the</span><br/>
-              renewing of your mind.”
-            </p>
-
-            <!-- Live waveform -->
+            <!-- Waveform -->
             <div id="waveform" class="mt-auto flex items-end justify-center gap-[3px] h-10">
               <!-- bars injected via JS -->
             </div>
 
-            <!-- Timer -->
-            <div class="mt-2 flex items-center justify-center text-[9px]">
-              <span class="text-red-400 font-semibold">● Recording 0:18</span>
+            <!-- Progress -->
+            <div class="mt-2.5 flex items-center gap-2">
+              <span class="text-[9px] text-cream/40">0:42</span>
+              <div class="flex-1 h-[3px] rounded-full bg-cream/10 overflow-hidden">
+                <div class="h-full w-2/5 bg-gradient-to-r from-gold-400 to-gold-500"></div>
+              </div>
+              <span class="text-[9px] text-cream/40">2:10</span>
             </div>
           </div>
         </div>
 
-        <!-- Steps -->
+        <!-- Steps (Choose → Record → Listen, matching the real app flow) -->
         <div class="w-full space-y-2.5">
+
+          <!-- Step 1: Choose a meditation -->
           <div class="step-card flex items-center gap-3 rounded-xl border border-cream/10 bg-cream/[0.02] px-3.5 py-3">
-            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gold-500/12 border border-gold-500/30">
+            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gold-500/12 border border-gold-500/30 relative">
+              <span class="absolute -top-1 -left-1 h-4 w-4 rounded-full bg-navy-900 border border-gold-500/40 flex items-center justify-center text-[9px] font-bold text-gold-400">1</span>
+              <!-- list / book -->
+              <svg viewBox="0 0 24 24" class="h-4 w-4 text-gold-400" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 6h16M4 12h16M4 18h10"/>
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <p class="text-[13.5px] font-semibold text-cream">Choose a meditation</p>
+            </div>
+          </div>
+
+          <!-- Step 2: Record voice sample -->
+          <div class="step-card flex items-center gap-3 rounded-xl border border-cream/10 bg-cream/[0.02] px-3.5 py-3">
+            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gold-500/12 border border-gold-500/30 relative">
+              <span class="absolute -top-1 -left-1 h-4 w-4 rounded-full bg-navy-900 border border-gold-500/40 flex items-center justify-center text-[9px] font-bold text-gold-400">2</span>
               <!-- mic -->
               <svg viewBox="0 0 24 24" class="h-4 w-4 text-gold-400" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="9" y="3" width="6" height="12" rx="3"/>
@@ -276,26 +288,14 @@
               </svg>
             </div>
             <div class="min-w-0">
-              <p class="text-[13px] font-semibold text-cream">Record your voice</p>
+              <p class="text-[13.5px] font-semibold text-cream">Record a short sample of your voice</p>
             </div>
           </div>
 
+          <!-- Step 3: Listen in your voice -->
           <div class="step-card flex items-center gap-3 rounded-xl border border-cream/10 bg-cream/[0.02] px-3.5 py-3">
-            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gold-500/12 border border-gold-500/30">
-              <!-- sparkle -->
-              <svg viewBox="0 0 24 24" class="h-4 w-4 text-gold-400" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 3v4M12 17v4M3 12h4M17 12h4"/>
-                <path d="M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/>
-              </svg>
-            </div>
-            <div class="min-w-0">
-              <p class="text-[13px] font-semibold text-cream">We turn scripture into affirmations</p>
-              <p class="text-[11.5px] text-cream/50 leading-snug">In your voice, ready in moments.</p>
-            </div>
-          </div>
-
-          <div class="step-card flex items-center gap-3 rounded-xl border border-cream/10 bg-cream/[0.02] px-3.5 py-3">
-            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gold-500/12 border border-gold-500/30">
+            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gold-500/12 border border-gold-500/30 relative">
+              <span class="absolute -top-1 -left-1 h-4 w-4 rounded-full bg-navy-900 border border-gold-500/40 flex items-center justify-center text-[9px] font-bold text-gold-400">3</span>
               <!-- headphones -->
               <svg viewBox="0 0 24 24" class="h-4 w-4 text-gold-400" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M4 14a8 8 0 0 1 16 0"/>
@@ -304,8 +304,7 @@
               </svg>
             </div>
             <div class="min-w-0">
-              <p class="text-[13px] font-semibold text-cream">Listen and feel the difference</p>
-              <p class="text-[11.5px] text-cream/50 leading-snug">Truth in the voice you trust most.</p>
+              <p class="text-[13.5px] font-semibold text-cream">Listen as it speaks in your voice</p>
             </div>
           </div>
         </div>
@@ -319,17 +318,17 @@
             <path d="M5 11a7 7 0 0 0 14 0"/>
             <path d="M12 18v3"/>
           </svg>
-          <span id="tryNowLabel">Try It Now</span>
+          <span id="tryNowLabel">Try Recording</span>
         </button>
       </div>
 
       <!-- =========================================================
-           SCREEN 3 — Ready (action-led)
+           SCREEN 3 — Final
       ========================================================== -->
       <div id="screen-3" class="screen flex flex-col items-center px-7 pt-6 pb-[max(env(safe-area-inset-bottom),28px)]">
 
         <!-- Big mic crest with pulse ring -->
-        <div class="relative mt-8 mb-10">
+        <div class="relative mt-12 mb-12">
           <div class="absolute -inset-14 glow"></div>
           <div class="relative h-28 w-28 rounded-full border border-gold-500/50 bg-gradient-to-b from-gold-500/20 to-navy-800/60 backdrop-blur flex items-center justify-center">
             <span class="pulse-ring"></span>
@@ -347,12 +346,8 @@
           You’re <span class="text-gold-400">ready</span>
         </h2>
 
-        <p class="mt-5 max-w-[320px] text-center text-[15px] leading-relaxed text-cream/70">
-          You now have access to <span class="text-gold-400 font-semibold">25 powerful biblical meditations</span> — all ready to be spoken in your own voice.
-        </p>
-
-        <p class="mt-4 max-w-[280px] text-center text-[14px] text-cream/55">
-          Your first one is waiting.
+        <p class="mt-6 max-w-[320px] text-center text-[15px] leading-relaxed text-cream/70">
+          You now have access to <span class="text-gold-400 font-semibold">25 powerful biblical meditations</span>.
         </p>
 
         <div class="flex-1"></div>
@@ -364,11 +359,7 @@
             <path d="M5 11a7 7 0 0 0 14 0"/>
             <path d="M12 18v3"/>
           </svg>
-          Record My Voice
-        </button>
-
-        <button id="skipBottom" class="mt-4 text-[13px] text-cream/40 hover:text-cream/75 transition underline-offset-4 hover:underline">
-          Maybe later
+          Record My Voice &amp; Start
         </button>
       </div>
 
@@ -405,9 +396,9 @@
       setTimeout(() => goTo(initialScreen), 0);
     }
 
-    document.getElementById("skipTop").addEventListener("click", () => alert("Skipped onboarding."));
-    document.getElementById("skipBottom").addEventListener("click", () => alert("Skipped — going to home."));
-    document.getElementById("finish").addEventListener("click", () => alert("Starting voice recording…"));
+    document.getElementById("skipTop")?.addEventListener("click", () => alert("Skipped onboarding."));
+    document.getElementById("skipBottom")?.addEventListener("click", () => alert("Skipped — going to home."));
+    document.getElementById("finish")?.addEventListener("click", () => alert("Starting voice recording…"));
 
     // Swipe support (left/right)
     let touchStartX = null;
