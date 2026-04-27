@@ -888,6 +888,10 @@ export default function ProfileScreen() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     router.push("/promo-codes");
   };
+  const openMeditationsAdmin = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    router.push("/meditations-admin");
+  };
 
   const goToSignIn = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -1532,6 +1536,52 @@ export default function ProfileScreen() {
                       ]}
                     >
                       Manage promo codes
+                    </Text>
+                  </Pressable>
+                </View>
+
+                {/* Owner-only Meditation Library admin entry (Task #347).
+                    Same gating as Promo Codes — `isOwnerEmail` mirror of
+                    the server-side check, so non-owners never see the
+                    row at all. */}
+                <SectionHeader
+                  title="Meditation Library"
+                  subtitle="Owner-only — add, edit, regenerate audio"
+                  colors={colors}
+                />
+                <View
+                  style={[
+                    styles.card,
+                    {
+                      backgroundColor: "rgba(255,255,255,0.025)",
+                      borderColor: "rgba(212,175,55,0.40)",
+                    },
+                  ]}
+                >
+                  <Pressable
+                    onPress={openMeditationsAdmin}
+                    accessibilityRole="button"
+                    accessibilityLabel="Manage meditations"
+                    style={({ pressed }) => [
+                      styles.btnSecondary,
+                      {
+                        borderColor: "rgba(212,175,55,0.45)",
+                        backgroundColor: "rgba(212,175,55,0.10)",
+                        opacity: pressed ? 0.85 : 1,
+                      },
+                    ]}
+                  >
+                    <Feather name="book-open" size={14} color={colors.gold} />
+                    <Text
+                      style={[
+                        styles.btnSecondaryText,
+                        {
+                          color: colors.gold,
+                          fontFamily: "Inter_600SemiBold",
+                        },
+                      ]}
+                    >
+                      Manage meditations
                     </Text>
                   </Pressable>
                 </View>

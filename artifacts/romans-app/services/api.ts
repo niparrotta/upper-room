@@ -477,6 +477,334 @@ export async function apiFetchUserAudio(
   return res.arrayBuffer();
 }
 
+// ─── Meditation library (Task #347) ───────────────────────────────────────
+
+/**
+ * Public-list shape returned by `GET /api/meditations`. The server is
+ * the source of truth for the meditation library — we keep the
+ * narrower set of fields here that the mobile app needs at read time
+ * (admin-only fields like createdAt/sortOrder are exposed via the
+ * separate admin endpoints below).
+ */
+export interface PublicMeditation {
+  id: string;
+  title: string;
+  scripture: string;
+  text: string;
+  category: string;
+  isFree: boolean;
+  isPremium: boolean;
+  isActive: boolean;
+  sortOrder: number;
+  imageUrl: string | null;
+  textVersion: string;
+}
+
+/**
+ * Fetch the master meditation list from the server. Public endpoint
+ * — no token required. Returned items are already filtered to active
+ * rows by the server, sorted by `sortOrder`.
+ */
+export async function apiListMeditations(): Promise<PublicMeditation[]> {
+  const res = await apiFetch(`${BASE_URL}/api/meditations`);
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not load meditations");
+  }
+  const body = await readJson<{ meditations: PublicMeditation[] }>(res);
+  return body.meditations ?? [];
+}
+
+/**
+ * Resolve a server-relative imageUrl ("/api/meditations/image/...")
+ * into an absolute URL the React Native `Image` component can load.
+ * Returns null when there's no key.
+ */
+export function meditationImageAbsoluteUrl(
+  imageUrl: string | null,
+): string | null {
+  if (!imageUrl) return null;
+  if (imageUrl.startsWith("http://") || imageUrl.startsWith("https://")) {
+    return imageUrl;
+  }
+  return `${BASE_URL}${imageUrl}`;
+}
+
+// ─── Admin meditation library (owner-only, Task #347) ─────────────────────
+
+export type DefaultVoiceType = "female" | "male";
+
+/**
+ * Admin row — extends the public shape with the cloud-audio status
+ * for both default voices (so the admin UI can render per-voice
+ * badges) plus the raw storage key (so the admin can detect a
+ * still-attached image after edit).
+ */
+export interface AdminMeditation extends PublicMeditation {
+  imageStorageKey: string | null;
+  audio: { female: boolean; male: boolean };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function apiAdminListMeditations(
+  token: string,
+): Promise<AdminMeditation[]> {
+  const res = await apiFetch(`${BASE_URL}/api/admin/meditations`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not load meditations");
+  }
+  const body = await readJson<{ meditations: AdminMeditation[] }>(res);
+  return body.meditations ?? [];
+}
+
+export interface AdminMeditationInput {
+  id?: string;
+  title: string;
+  scripture: string;
+  text: string;
+  category: string;
+  isFree?: boolean;
+  isPremium?: boolean;
+  isActive?: boolean;
+  sortOrder?: number;
+  imageStorageKey?: string | null;
+}
+
+export async function apiAdminCreateMeditation(
+  token: string,
+  input: AdminMeditationInput,
+): Promise<AdminMeditation> {
+  const res = await apiFetch(`${BASE_URL}/api/admin/meditations`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not create meditation");
+  }
+  const body = await readJson<{ meditation: AdminMeditation }>(res);
+  return body.meditation;
+}
+
+export type AdminMeditationPatch = Partial<Omit<AdminMeditationInput, "id">>;
+
+export async function apiAdminUpdateMeditation(
+  token: string,
+  id: string,
+  patch: AdminMeditationPatch,
+): Promise<{ meditation: AdminMeditation; audioInvalidated: boolean }> {
+  const res = await apiFetch(
+    `${BASE_URL}/api/admin/meditations/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(patch),
+    },
+  );
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not update meditation");
+  }
+  return readJson<{
+    meditation: AdminMeditation;
+    audioInvalidated: boolean;
+  }>(res);
+}
+
+export async function apiAdminDeleteMeditation(
+  token: string,
+  id: string,
+): Promise<void> {
+  const res = await apiFetch(
+    `${BASE_URL}/api/admin/meditations/${encodeURIComponent(id)}`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  );
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not delete meditation");
+  }
+}
+
+export type AdminVoiceRegenerateResult = {
+  ok: boolean;
+  reason?: string;
+};
+
+export async function apiAdminRegenerateMeditation(
+  token: string,
+  id: string,
+): Promise<{
+  id: string;
+  results: Record<DefaultVoiceType, AdminVoiceRegenerateResult>;
+}> {
+  const res = await apiFetch(
+    `${BASE_URL}/api/admin/meditations/${encodeURIComponent(id)}/regenerate`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  );
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not regenerate audio");
+  }
+  return readJson<{
+    id: string;
+    results: Record<DefaultVoiceType, AdminVoiceRegenerateResult>;
+  }>(res);
+}
+
+export interface AdminBatchJob {
+  status: "idle" | "running" | "complete" | "failed";
+  startedAt: string | null;
+  finishedAt: string | null;
+  total: number;
+  completed: number;
+  generated: number;
+  failed: number;
+  currentMeditationId: string | null;
+  errors: { meditationId: string; voiceType: DefaultVoiceType; reason: string }[];
+}
+
+export async function apiAdminRegenerateAll(
+  token: string,
+): Promise<AdminBatchJob> {
+  const res = await apiFetch(
+    `${BASE_URL}/api/admin/meditations/regenerate-all`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  );
+  // 202 (kicked off) and 409 (already running) both carry the job state.
+  if (!res.ok && res.status !== 409) {
+    throw await httpErrorFromResponse(
+      res,
+      "Could not start batch regenerate",
+    );
+  }
+  const body = await readJson<{ batchJob: AdminBatchJob }>(res);
+  return body.batchJob;
+}
+
+export async function apiAdminRegenerateAllStatus(
+  token: string,
+): Promise<AdminBatchJob> {
+  const res = await apiFetch(
+    `${BASE_URL}/api/admin/meditations/regenerate-all/status`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  );
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not load batch status");
+  }
+  const body = await readJson<{ batchJob: AdminBatchJob }>(res);
+  return body.batchJob;
+}
+
+/**
+ * Two-step image upload: ask the server for a presigned URL keyed to
+ * the meditation id + chosen content type, then PUT the bytes to that
+ * URL. The returned `storageKey` is what the admin then attaches via
+ * create/update.
+ */
+export async function apiAdminImageUploadUrl(
+  token: string,
+  meditationId: string,
+  contentType: string,
+): Promise<{ uploadUrl: string; storageKey: string; contentType: string }> {
+  const res = await apiFetch(
+    `${BASE_URL}/api/admin/meditations/image-upload`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ meditationId, contentType }),
+    },
+  );
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not start image upload");
+  }
+  return readJson<{
+    uploadUrl: string;
+    storageKey: string;
+    contentType: string;
+  }>(res);
+}
+
+/**
+ * Owner-only: zero a user's free + paid generation counters by email.
+ * Returns the updated counters so the admin UI can show "you reset
+ * <email> — they now have 0/2 free and 0/50 paid this month".
+ */
+export interface AdminResetUserGenerationsResult {
+  ok: true;
+  user: {
+    id: string;
+    email: string;
+    freeGenerationsUsed: number;
+    paidGenerationsCount: number;
+    paidGenerationsMonthKey: string | null;
+  };
+}
+
+export async function apiAdminResetUserGenerations(
+  token: string,
+  email: string,
+): Promise<AdminResetUserGenerationsResult> {
+  const res = await apiFetch(
+    `${BASE_URL}/api/admin/meditations/reset-user-generations`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ email }),
+    },
+  );
+  if (!res.ok) {
+    throw await httpErrorFromResponse(
+      res,
+      "Could not reset generation counters",
+    );
+  }
+  return readJson<AdminResetUserGenerationsResult>(res);
+}
+
+/**
+ * Stream a binary blob to the presigned URL. Caller hands us the raw
+ * bytes (typically read from the device picker via FileSystem) and the
+ * matching content type the presign was issued for.
+ */
+export async function apiPutImageBytes(
+  uploadUrl: string,
+  bytes: ArrayBuffer | Blob,
+  contentType: string,
+): Promise<void> {
+  const res = await fetch(uploadUrl, {
+    method: "PUT",
+    headers: { "Content-Type": contentType },
+    body: bytes as any,
+  });
+  if (!res.ok) {
+    throw new Error(
+      `Image upload failed (HTTP ${res.status}). Try again in a moment.`,
+    );
+  }
+}
+
 // ─── Promo codes (Task #304) ──────────────────────────────────────────────
 
 export type PromoDurationKind =

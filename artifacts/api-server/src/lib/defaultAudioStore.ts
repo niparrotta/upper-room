@@ -207,3 +207,83 @@ export function defaultAudioStorageKey(
 ): string {
   return `${DEFAULT_AUDIO_PREFIX}/${voiceType}/${meditationId}__${textHash}.mp3`;
 }
+
+/**
+ * Best-effort delete of a single (voiceType, meditationId, textHash)
+ * object. Returns `true` when the delete succeeded or the object was
+ * already gone, `false` on any other GCS failure. Used by the admin
+ * regenerate / delete paths to drop stale renders before uploading
+ * fresh ones (so a post-edit play sees the new audio without waiting
+ * for the cache TTL).
+ */
+export async function deleteDefaultAudio(args: {
+  voiceType: DefaultVoiceType;
+  meditationId: string;
+  textHash: string;
+  log?: Logger;
+}): Promise<boolean> {
+  try {
+    const file = buildObjectFile(
+      args.voiceType,
+      args.meditationId,
+      args.textHash,
+    );
+    await file.delete({ ignoreNotFound: true });
+    return true;
+  } catch (err) {
+    args.log?.warn?.(
+      {
+        err,
+        voiceType: args.voiceType,
+        meditationId: args.meditationId,
+      },
+      "[defaultAudioStore] delete failed",
+    );
+    return false;
+  }
+}
+
+/**
+ * Delete every default-audio object for a given meditation, regardless
+ * of voice or textHash. Used when a meditation is removed from the
+ * library entirely (admin DELETE) so we don't leave orphaned MP3s in
+ * cloud storage forever. Best-effort — returns the number of objects
+ * deleted.
+ */
+export async function deleteAllDefaultAudioForMeditation(args: {
+  meditationId: string;
+  log?: Logger;
+}): Promise<number> {
+  const privateDir = getPrivateDir();
+  const { bucketName } = parseGcsPath(`${privateDir}/${DEFAULT_AUDIO_PREFIX}/`);
+  const bucket = storageClient.bucket(bucketName);
+
+  const prefix = parseGcsPath(`${privateDir}/${DEFAULT_AUDIO_PREFIX}/`).objectName;
+  let deleted = 0;
+  try {
+    const [files] = await bucket.getFiles({ prefix });
+    const escapedId = args.meditationId.replace(
+      /[.*+?^${}()|[\]\\]/g,
+      "\\$&",
+    );
+    const idTagRegex = new RegExp(`/${escapedId}__`);
+    for (const file of files) {
+      if (!idTagRegex.test(file.name)) continue;
+      try {
+        await file.delete({ ignoreNotFound: true });
+        deleted++;
+      } catch (err) {
+        args.log?.warn?.(
+          { err, name: file.name },
+          "[defaultAudioStore] per-object delete failed",
+        );
+      }
+    }
+  } catch (err) {
+    args.log?.warn?.(
+      { err, meditationId: args.meditationId },
+      "[defaultAudioStore] list-then-delete failed",
+    );
+  }
+  return deleted;
+}

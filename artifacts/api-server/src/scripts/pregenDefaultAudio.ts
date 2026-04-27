@@ -25,11 +25,11 @@
  */
 
 import {
-  ALL_MEDITATIONS,
   DEFAULT_VOICES,
   meditationVersion,
   ttsWithBitrateFallback,
 } from "../routes/meditations";
+import { SEED_MEDITATIONS } from "../lib/meditationSeed";
 import {
   defaultAudioExists,
   uploadDefaultAudio,
@@ -74,7 +74,13 @@ export async function pregenDefaultAudio(): Promise<{
   failed: number;
   results: Result[];
 }> {
-  const premium = ALL_MEDITATIONS.filter((m) => m.isActive && m.isPremium);
+  // Read from the seed list rather than the live DB so a brand-new
+  // deploy can pre-render audio immediately after the seeder runs;
+  // since seed is the initial DB content, the two are identical until
+  // an owner edits a meditation. After an owner edit the admin
+  // /regenerate path is the right tool — this batch script remains
+  // the deploy-time bootstrap for the original library.
+  const premium = SEED_MEDITATIONS.filter((m) => m.isActive && m.isPremium);
 
   if (premium.length === 0) {
     log.warn({}, "no active premium meditations found — nothing to do");

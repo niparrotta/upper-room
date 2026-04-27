@@ -682,6 +682,62 @@ export async function purgeOldCustomAudio(
   }
 }
 
+/**
+ * Drop default-narrator (`female` / `male`) cache files whose key is
+ * NOT in `keepKeys`. Used after a server-side meditation library sync
+ * so renders for stale `textVersion`s — and renders for meditations
+ * the owner has deleted altogether — get cleaned off the device
+ * instead of accumulating forever. Custom-voice files are NEVER
+ * touched here; they're the user's paid renders and have their own
+ * lifecycle (see `purgeOldCustomAudio`).
+ */
+export async function pruneDefaultAudio(
+  keepKeys: ReadonlySet<string>,
+): Promise<void> {
+  if (Platform.OS === "web") {
+    try {
+      const remove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key || !key.startsWith(WEB_AUDIO_PREFIX)) continue;
+        const cacheKey = key.slice(WEB_AUDIO_PREFIX.length);
+        const parts = cacheKey.split("_");
+        const voiceSlot = parts[1];
+        if (
+          (voiceSlot === "female" || voiceSlot === "male") &&
+          !keepKeys.has(cacheKey)
+        ) {
+          remove.push(key);
+        }
+      }
+      for (const k of remove) {
+        localStorage.removeItem(k);
+        delete _memCache[k.slice(WEB_AUDIO_PREFIX.length)];
+      }
+    } catch {}
+  } else {
+    try {
+      const dir = (FS.documentDirectory ?? "") + "romans_audio/";
+      const info = await FS.getInfoAsync(dir);
+      if (!info.exists) return;
+      const files = await FS.readDirectoryAsync(dir);
+      for (const file of files) {
+        if (!file.endsWith(".mp3")) continue;
+        const cacheKey = file.slice(0, -4);
+        const parts = cacheKey.split("_");
+        const voiceSlot = parts[1];
+        if (
+          (voiceSlot === "female" || voiceSlot === "male") &&
+          !keepKeys.has(cacheKey)
+        ) {
+          await FS.deleteAsync(dir + file, { idempotent: true });
+          delete _memCache[cacheKey];
+        }
+      }
+    } catch {}
+  }
+}
+
 // ─── Native filesystem helpers ────────────────────────────────────────────
 
 async function _nativeAudioPath(cacheKey: string): Promise<string> {

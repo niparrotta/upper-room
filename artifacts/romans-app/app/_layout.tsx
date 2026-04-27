@@ -185,6 +185,10 @@ function GatedNav() {
         name="promo-codes"
         options={{ headerShown: false, presentation: "modal" }}
       />
+      <Stack.Screen
+        name="meditations-admin"
+        options={{ headerShown: false, presentation: "modal" }}
+      />
       <Stack.Screen name="try" options={{ headerShown: false }} />
       <Stack.Screen
         name="reset-password"

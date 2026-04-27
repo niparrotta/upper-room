@@ -1,5 +1,6 @@
 import app from "./app";
 import { logger } from "./lib/logger";
+import { seedMeditationsIfEmpty } from "./lib/meditationStore";
 
 const rawPort = process.env["PORT"];
 
@@ -28,6 +29,15 @@ const server = app.listen(port, () => {
   } else {
     verifyElevenLabsKey();
   }
+
+  // Idempotent seed — populates the meditations table on a brand-new
+  // deployment, no-op on every subsequent boot. Failure is logged but
+  // does not block the server from accepting traffic; the admin
+  // endpoints will surface an empty list and the owner can re-seed
+  // manually if it ever fails.
+  seedMeditationsIfEmpty(logger).catch((err) =>
+    logger.error({ err }, "[meditationStore] seed failed at startup"),
+  );
 });
 
 async function verifyElevenLabsKey() {

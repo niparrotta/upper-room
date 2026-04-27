@@ -31,10 +31,17 @@ import {
   View,
 } from "react-native";
 
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
 import { useAuth } from "@/context/AuthContext";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { isPremiumUser, isUnlimitedEmail } from "@/services/access";
-import { isApiHttpError } from "@/services/api";
+import {
+  apiListMeditations,
+  isApiHttpError,
+  meditationImageAbsoluteUrl,
+  type PublicMeditation,
+} from "@/services/api";
 import { isMeditationLockedForUser } from "@/services/meditationAccess";
 import {
   audioCacheKey,
@@ -45,6 +52,7 @@ import {
   getDefaultVoiceUri,
   listServerAudioForVoice,
   meditationVersion,
+  pruneDefaultAudio,
   purgeOldCustomAudio,
   rehydrateUserAudioFromServerWithRetry,
   _memCache,
@@ -87,6 +95,13 @@ export interface Meditation {
    * Mirrors the same flag on the server's ServerMeditation.
    */
   isActive: boolean;
+  /**
+   * Absolute URL for the meditation's cover image, or `null` when no
+   * image is attached. Populated from the server library sync — the
+   * bundled fallback list always carries `null` since cover art is a
+   * server-managed asset (Task #347).
+   */
+  imageUrl?: string | null;
 }
 
 interface MeditationContextType {
@@ -198,6 +213,20 @@ interface MeditationContextType {
    * is finished (success or failure).
    */
   customAudioSyncing: boolean;
+
+  /**
+   * Force a re-fetch of the master meditation library from the server.
+   * Used by the owner-only Meditation Library Manager admin screen
+   * after a create/edit/delete/regenerate so other open screens see
+   * the new list immediately, without waiting for the next cold start
+   * or AppState foreground refresh. (Task #347.)
+   *
+   * Resolves once the in-place mutation has happened and React has
+   * been notified. Network failures are swallowed and logged — the
+   * resolved value tells the caller whether the refresh actually
+   * touched the in-memory list.
+   */
+  refreshMeditations: () => Promise<{ ok: boolean }>;
 }
 
 /**
@@ -592,6 +621,109 @@ export const MEDITATIONS: Meditation[] = ALL_MEDITATIONS.filter(
   (m) => m.isActive,
 );
 
+// ─── Server library sync (Task #347) ──────────────────────────────────────
+//
+// The exported `MEDITATIONS` array above is the bundled fallback that
+// every consumer imports. To keep the existing index-based call sites
+// working (`MEDITATIONS[i]`, `MEDITATIONS.findIndex(...)`, queue runs
+// holding numeric indices, etc.) we never replace the array reference —
+// we mutate it IN PLACE on every successful server pull. Same for
+// `ALL_MEDITATIONS` so the soft-disable filter still applies.
+//
+// Persistence: the most recent server response is mirrored to
+// AsyncStorage (`MEDITATION_LIBRARY_CACHE_KEY`). On cold start we pre-
+// hydrate from that cache before the network call lands, so a returning
+// user sees the same library they had on their last session even when
+// offline. On first install (no cache) we fall back to the bundled
+// list above, which always carries the original 25 entries.
+//
+// Audio cache: after every sync we compute the set of valid default-
+// voice cache keys (medId + female|male + textVersion) and ask the
+// audio service to evict any default-voice file outside that set, so
+// stale renders from older textVersions get cleaned off the device.
+
+const MEDITATION_LIBRARY_CACHE_KEY = "meditation_library_v1";
+
+const VALID_CATEGORIES: ReadonlySet<MeditationCategory> = new Set<
+  MeditationCategory
+>(["Peace", "Anxiety", "Grief", "Confidence"]);
+
+function coerceCategory(raw: string): MeditationCategory {
+  return VALID_CATEGORIES.has(raw as MeditationCategory)
+    ? (raw as MeditationCategory)
+    : "Peace";
+}
+
+function publicMeditationToMeditation(p: PublicMeditation): Meditation {
+  return {
+    id: p.id,
+    title: p.title,
+    scripture: p.scripture,
+    text: p.text,
+    category: coerceCategory(p.category),
+    isFree: p.isFree,
+    isPremium: p.isPremium,
+    isActive: p.isActive,
+    // Server is authoritative on `textVersion` — already mixes in
+    // AUDIO_RENDER_VERSION on the server side, matching what the
+    // client's own `meditationVersion(text)` would produce.
+    textVersion: p.textVersion || meditationVersion(p.text),
+    imageUrl: meditationImageAbsoluteUrl(p.imageUrl),
+  };
+}
+
+/**
+ * Replace the contents of `ALL_MEDITATIONS` and `MEDITATIONS` with the
+ * supplied list, preserving array identity so existing imports keep
+ * working. After mutation we drop any default-voice cache file whose
+ * key is no longer valid (text changed, meditation deleted), so disk
+ * usage doesn't grow unbounded as the owner edits the library.
+ */
+function applyMeditationListInPlace(items: Meditation[]): void {
+  ALL_MEDITATIONS.length = 0;
+  ALL_MEDITATIONS.push(...items);
+  const active = items.filter((m) => m.isActive);
+  MEDITATIONS.length = 0;
+  MEDITATIONS.push(...active);
+
+  // Build the set of cache keys the active library still considers
+  // current. Both default voices need an entry per meditation so a
+  // user who has the female narrator cached but switches to male
+  // doesn't lose either set.
+  const keep = new Set<string>();
+  for (const m of active) {
+    keep.add(audioCacheKey(m.id, "female", m.textVersion));
+    keep.add(audioCacheKey(m.id, "male", m.textVersion));
+  }
+  // Fire and forget — disk eviction is best-effort.
+  pruneDefaultAudio(keep).catch(() => {});
+}
+
+async function loadCachedMeditationList(): Promise<PublicMeditation[] | null> {
+  try {
+    const raw = await AsyncStorage.getItem(MEDITATION_LIBRARY_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    return parsed as PublicMeditation[];
+  } catch {
+    return null;
+  }
+}
+
+async function saveCachedMeditationList(
+  list: PublicMeditation[],
+): Promise<void> {
+  try {
+    await AsyncStorage.setItem(
+      MEDITATION_LIBRARY_CACHE_KEY,
+      JSON.stringify(list),
+    );
+  } catch {
+    // Cache is best-effort — silent failure is fine.
+  }
+}
+
 /**
  * Display labels for each mood category. The underlying type still uses
  * the original keys ("Grief", "Confidence") so saved data, audio cache
@@ -772,6 +904,57 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   useEffect(() => {
     preloadBundledAudio().catch(() => {});
   }, []);
+
+  // ─── Server library sync (Task #347) ──────────────────────────────────
+  //
+  // Tick state used purely to force a re-render of every consumer that
+  // reads `MEDITATIONS` after we mutate it in place. The array
+  // identity is intentionally preserved (so index-based lookups stay
+  // valid mid-playback) but React doesn't know to re-render off a
+  // mutation, so this counter is the explicit notification.
+  const [, setMeditationListTick] = useState(0);
+
+  const performMeditationSync = useCallback(async (): Promise<{
+    ok: boolean;
+  }> => {
+    try {
+      const fresh = await apiListMeditations();
+      if (!Array.isArray(fresh) || fresh.length === 0) {
+        return { ok: false };
+      }
+      applyMeditationListInPlace(fresh.map(publicMeditationToMeditation));
+      setMeditationListTick((n) => n + 1);
+      void saveCachedMeditationList(fresh);
+      return { ok: true };
+    } catch (err) {
+      if (__DEV__) {
+        console.warn("[MeditationContext] library sync failed:", err);
+      }
+      return { ok: false };
+    }
+  }, []);
+
+  // On mount, first try to swap in the cached list (so a returning
+  // user doesn't briefly see the bundled fallback while the network
+  // round-trips), then fire the network sync. The network sync is
+  // also re-fired when the auth token changes so an admin who just
+  // mutated the library on another device picks the changes up on
+  // their next sign-in.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const cached = await loadCachedMeditationList();
+      if (cancelled) return;
+      if (cached && cached.length > 0) {
+        applyMeditationListInPlace(cached.map(publicMeditationToMeditation));
+        setMeditationListTick((n) => n + 1);
+      }
+      await performMeditationSync();
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [performMeditationSync, token]);
 
   // Initialise react-native-track-player once at provider mount. RNTP
   // owns the audio session (Playback / SpokenAudio), the foreground
@@ -2811,6 +2994,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         voiceLibraryStatus,
         refreshVoiceLibrary,
         customAudioSyncing,
+        refreshMeditations: performMeditationSync,
       }}
     >
       <View style={styles.flex}>
