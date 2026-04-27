@@ -29,6 +29,6 @@
  *   env var no longer breaks anything.
  */
 
-export const iosApiKey = "";
-export const androidApiKey = "";
-export const testApiKey = "";
+export const iosApiKey = "appl_gPLQMEiyNLOeQJccEcLeVQAIrqs";
+export const androidApiKey = "goog_NOT_CONFIGURED";
+export const testApiKey = "test_GTzoUKfXYUioOncEbtgOMHUeEFO";
