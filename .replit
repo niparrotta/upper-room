@@ -38,15 +38,11 @@ REVENUECAT_GOOGLE_PLAY_STORE_APP_ID = "appd6a01b8073"
 
 [[ports]]
 localPort = 8080
-externalPort = 8080
+externalPort = 80
 
 [[ports]]
 localPort = 8081
 externalPort = 8081
-
-[[ports]]
-localPort = 8082
-externalPort = 3003
 
 [[ports]]
 localPort = 21225
@@ -54,4 +50,4 @@ externalPort = 3000
 
 [[ports]]
 localPort = 21226
-externalPort = 3001
+externalPort = 3002
