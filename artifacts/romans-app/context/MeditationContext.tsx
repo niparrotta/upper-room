@@ -3833,39 +3833,75 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     [seekToQueuePos, stopPlayback],
   );
 
-  // Build queue with chosen meditation (if any) FIRST.
-  const orderForFullQueue = useCallback((indices: number[]): number[] => {
-    const chosen = chosenMeditationIdRef.current;
-    if (!chosen || !customVoiceIdRef.current) return indices;
-    const chosenIdx = MEDITATIONS.findIndex((m) => m.id === chosen);
-    if (chosenIdx < 0 || !indices.includes(chosenIdx)) return indices;
-    return [chosenIdx, ...indices.filter((i) => i !== chosenIdx)];
+  // Task-468 — remember the last Library‑initiated starting meditation
+  // id so we can avoid back-to-back identical starts. In-memory only:
+  // intentionally not persisted across app launches because the goal
+  // is just to make consecutive presses feel fresh, not to track
+  // long-term history. Updated by `pickRandomStartIndex` below; read
+  // by every Library‑level play/loop/timed entry point on the next
+  // press so the same meditation isn't picked two times in a row when
+  // the playable set has 2+ items.
+  const lastLibraryStartIdRef = useRef<string | null>(null);
+
+  // Task-468 — pick a random catalogue index from `indices` (positions
+  // into MEDITATIONS) and stamp it as the new "last Library start" so
+  // subsequent presses know what to avoid. When the playable set has
+  // 2+ items the previously‑remembered start id is excluded from the
+  // pool, guaranteeing two consecutive presses of the same Library
+  // play button never open on the same meditation. With 0 items we
+  // return -1 and leave the ref untouched; with exactly 1 item we
+  // pick it (and stamp it) since there's no other choice.
+  const pickRandomStartIndex = useCallback((indices: number[]): number => {
+    if (indices.length === 0) return -1;
+    if (indices.length === 1) {
+      lastLibraryStartIdRef.current = MEDITATIONS[indices[0]]?.id ?? null;
+      return indices[0];
+    }
+    const lastId = lastLibraryStartIdRef.current;
+    const filtered = lastId
+      ? indices.filter((i) => MEDITATIONS[i]?.id !== lastId)
+      : indices;
+    // If the avoid-immediate-repeat filter wiped everything (would
+    // only happen if the only available index is the last start) fall
+    // back to the full set so we still play something.
+    const pool = filtered.length > 0 ? filtered : indices;
+    const choice = pool[Math.floor(Math.random() * pool.length)];
+    lastLibraryStartIdRef.current = MEDITATIONS[choice]?.id ?? null;
+    return choice;
   }, []);
 
-  // Initial-play ordering for Loop All / Loop Category. Each pass
-  // through the loop should reorder the meditations (task-345), and
-  // the very first play is also shuffled. The "chosen meditation
-  // first" rule (custom voice + chosen meditation) is preserved on
-  // this initial play only — the chosen track stays anchored at index
-  // 0 and the rest are shuffled around it. Subsequent loop passes
-  // (handled by the wrap-around in runWebQueueFrom and the native
-  // PlaybackQueueEnded listener) re-shuffle the entire queue freely
-  // so the chosen meditation can land anywhere.
-  const shuffleForLoopStart = useCallback(
+  // Task-468 — rotate `indices` so that `start` sits at position 0
+  // and the rest follow in their original order (e.g. [A,B,C,D] with
+  // start=C becomes [C,D,A,B]). Used by the non-shuffled Library
+  // entry points (Play once, mood Play, user-playlist Play) so the
+  // user's catalogue / curated / saved order is preserved from the
+  // random starting point onward instead of being fully reshuffled.
+  const rotateFromStart = useCallback(
+    (indices: number[], start: number): number[] => {
+      const idx = indices.indexOf(start);
+      if (idx <= 0) return indices.slice();
+      return [...indices.slice(idx), ...indices.slice(0, idx)];
+    },
+    [],
+  );
+
+  // Task-468 — initial-play ordering for the looping Library entry
+  // points (Loop All, Loop Category, Just X minutes timed). Picks a
+  // random starting meditation via `pickRandomStartIndex` (so the
+  // first track varies on every press) and shuffles the remaining
+  // playable meditations around it. Subsequent loop passes (handled
+  // by the wrap-around in runWebQueueFrom and the native
+  // PlaybackQueueEnded listener) continue to re-shuffle the entire
+  // queue freely as before — see task-345.
+  const shuffledFromRandomStart = useCallback(
     (indices: number[]): number[] => {
       if (indices.length <= 1) return indices.slice();
-      const ordered = orderForFullQueue(indices);
-      const chosen = chosenMeditationIdRef.current;
-      const hasChosenFirst =
-        !!chosen &&
-        !!customVoiceIdRef.current &&
-        MEDITATIONS[ordered[0]]?.id === chosen;
-      if (hasChosenFirst) {
-        return [ordered[0], ...shuffleArray(ordered.slice(1))];
-      }
-      return shuffleArray(ordered);
+      const start = pickRandomStartIndex(indices);
+      if (start < 0) return indices.slice();
+      const rest = indices.filter((i) => i !== start);
+      return [start, ...shuffleArray(rest)];
     },
-    [orderForFullQueue],
+    [pickRandomStartIndex],
   );
 
   // Drop meditations the current user can't actually play (locked
@@ -3899,10 +3935,10 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   // already responsible for opening the upgrade prompt before we
   // reach this point.
   //
-  // The "chosen meditation first" rule used by `playAll` / `loopAll`
-  // (`orderForFullQueue`) is intentionally NOT applied here: the
-  // tapped meditation REPLACES the chosen-first slot for this entry
-  // point — see task-437 spec.
+  // The random-start rule used by the Library's "Just X minutes" /
+  // "Loop continuously" / "Play once" buttons (task-468) is
+  // intentionally NOT applied here: the tapped meditation IS the
+  // explicit user choice for the starting track — see task-437 spec.
   const playMeditationFromLibrary = useCallback(
     (index: number) => {
       const playable = filterPlayableIndices(MEDITATIONS.map((_, i) => i));
@@ -3916,32 +3952,48 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     [startQueue, filterPlayableIndices],
   );
 
+  // Task-468 — "Play once" overflow option. Picks a random starting
+  // meditation from the playable catalogue (avoiding the previous
+  // Library start so back-to-back presses don't open on the same
+  // track) and rotates the rest of the catalogue around it so the
+  // session still walks the library in its natural order from that
+  // starting point. The chosen-meditation pin (custom voice + chosen
+  // meditation) is intentionally no longer applied here — every user,
+  // tier, and sign-in state now gets a fresh starting track.
   const playAll = useCallback(() => {
     const indices = filterPlayableIndices(MEDITATIONS.map((_, i) => i));
-    startQueue(orderForFullQueue(indices), false);
-  }, [startQueue, orderForFullQueue, filterPlayableIndices]);
+    if (indices.length === 0) return;
+    const start = pickRandomStartIndex(indices);
+    if (start < 0) return;
+    startQueue(rotateFromStart(indices, start), false);
+  }, [startQueue, pickRandomStartIndex, rotateFromStart, filterPlayableIndices]);
 
+  // Task-468 — "Loop continuously" overflow option. Picks a random
+  // starting meditation (avoiding the previous Library start) and
+  // shuffles the remaining playable catalogue around it. Each
+  // subsequent loop pass continues to fully re-shuffle the queue at
+  // wrap-around (see task-345). The chosen-first pin is no longer
+  // applied — see task-468.
   const loopAll = useCallback(() => {
     const indices = filterPlayableIndices(MEDITATIONS.map((_, i) => i));
-    // Initial play is shuffled (chosen-first preserved); each loop
-    // wrap re-shuffles. See task-345 / shuffleForLoopStart.
-    startQueue(shuffleForLoopStart(indices), true, true);
-  }, [startQueue, shuffleForLoopStart, filterPlayableIndices]);
+    startQueue(shuffledFromRandomStart(indices), true, true);
+  }, [startQueue, shuffledFromRandomStart, filterPlayableIndices]);
 
-  // Task #389: shuffled "Just X minutes a day" pass over the full
-  // catalogue. Same initial-shuffle rules as Loop All (chosen-first
-  // preserved on the very first pass), but the queue auto-stops at
-  // the next track boundary after the user's window elapses. Arming
-  // the end-time BEFORE startQueueWithMode is critical so the very
-  // first between-track gate sees a valid window.
+  // Task #389 / task-468 — shuffled "Just X minutes a day" pass over
+  // the full catalogue. Picks a random starting meditation (avoiding
+  // the previous Library start) and shuffles the rest around it; the
+  // queue then auto-stops at the next track boundary after the
+  // user's window elapses. Arming the end-time BEFORE
+  // startQueueWithMode is critical so the very first between-track
+  // gate sees a valid window. Chosen-first pin removed per task-468.
   const loopAllTimed = useCallback(() => {
     const indices = filterPlayableIndices(MEDITATIONS.map((_, i) => i));
     if (indices.length === 0) return;
     const ms = timedDurationMinRef.current * 60_000;
     timedEndTimeMsRef.current = Date.now() + ms;
     setTimedRemainingMs(ms);
-    void startQueueWithMode(shuffleForLoopStart(indices), "timed", true);
-  }, [startQueueWithMode, shuffleForLoopStart, filterPlayableIndices]);
+    void startQueueWithMode(shuffledFromRandomStart(indices), "timed", true);
+  }, [startQueueWithMode, shuffledFromRandomStart, filterPlayableIndices]);
 
   // Task #389: per-card "Play X minutes from here" — same timed
   // shuffle as loopAllTimed, but with the chosen meditation pinned to
@@ -3971,6 +4023,12 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     [startQueueWithMode, filterPlayableIndices],
   );
 
+  // Task-468 — mood playlist Play. Picks a random starting meditation
+  // from the playable subset of the mood (avoiding the previous
+  // Library start) and rotates the rest of the mood around it so
+  // the curated mood order is preserved from that point onward. The
+  // chosen-first pin (custom voice + chosen-meditation in this mood)
+  // is no longer applied — every press feels fresh.
   const playCategory = useCallback(
     (category: MeditationCategory) => {
       const indices = filterPlayableIndices(
@@ -3978,11 +4036,19 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           (i) => i !== -1,
         ),
       );
-      startQueue(orderForFullQueue(indices), false);
+      if (indices.length === 0) return;
+      const start = pickRandomStartIndex(indices);
+      if (start < 0) return;
+      startQueue(rotateFromStart(indices, start), false);
     },
-    [startQueue, orderForFullQueue, filterPlayableIndices],
+    [startQueue, pickRandomStartIndex, rotateFromStart, filterPlayableIndices],
   );
 
+  // Task-468 — mood playlist Loop. Picks a random starting meditation
+  // from the playable subset of the mood (avoiding the previous
+  // Library start) and shuffles the rest around it. Each subsequent
+  // loop pass continues to fully re-shuffle the queue at wrap-around
+  // (see task-345). The chosen-first pin is no longer applied.
   const loopCategory = useCallback(
     (category: MeditationCategory) => {
       const indices = filterPlayableIndices(
@@ -3990,36 +4056,41 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           (i) => i !== -1,
         ),
       );
-      // Initial play is shuffled (chosen-first preserved); each loop
-      // wrap re-shuffles. See task-345 / shuffleForLoopStart.
-      startQueue(shuffleForLoopStart(indices), true, true);
+      startQueue(shuffledFromRandomStart(indices), true, true);
     },
-    [startQueue, shuffleForLoopStart, filterPlayableIndices],
+    [startQueue, shuffledFromRandomStart, filterPlayableIndices],
   );
 
-  // Generic playback for an arbitrary list of meditation ids (used by
-  // user-created playlists). We DO NOT apply `orderForFullQueue` here —
-  // user-built playlists must play in the exact order the user arranged.
-  // We DO drop locked meditations so a free user who saved a playlist
-  // containing premium ids (e.g. created earlier as premium then
-  // downgraded) silently skips those tracks instead of stalling the
-  // engine on audio it can never fetch.
+  // Task-468 — user-created playlist Play and Loop. Picks a random
+  // starting meditation from the playlist's playable items (avoiding
+  // the previous Library start) and rotates the rest in the user's
+  // saved order from that starting point: a playlist [A, B, C, D]
+  // starting at C plays C, D, A, B. We DO NOT shuffle the rest, even
+  // in loop mode, because user-built playlists must always preserve
+  // the user's arranged order. We DO drop locked meditations so a
+  // free user who saved a playlist containing premium ids silently
+  // skips those tracks instead of stalling the engine on audio it
+  // can never fetch.
   const playMeditationsByIds = useCallback(
     (ids: string[]) => {
       const indices = filterPlayableIndices(meditationIndicesByIds(ids));
       if (indices.length === 0) return;
-      startQueue(indices, false);
+      const start = pickRandomStartIndex(indices);
+      if (start < 0) return;
+      startQueue(rotateFromStart(indices, start), false);
     },
-    [startQueue, filterPlayableIndices],
+    [startQueue, pickRandomStartIndex, rotateFromStart, filterPlayableIndices],
   );
 
   const loopMeditationsByIds = useCallback(
     (ids: string[]) => {
       const indices = filterPlayableIndices(meditationIndicesByIds(ids));
       if (indices.length === 0) return;
-      startQueue(indices, true);
+      const start = pickRandomStartIndex(indices);
+      if (start < 0) return;
+      startQueue(rotateFromStart(indices, start), true);
     },
-    [startQueue, filterPlayableIndices],
+    [startQueue, pickRandomStartIndex, rotateFromStart, filterPlayableIndices],
   );
 
   // Task-442 — tier-transition queue rebuild.
