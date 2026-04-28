@@ -20,5 +20,4 @@
 export * from "./users";
 export * from "./userAudioAssets";
 export * from "./passwordResets";
-export * from "./promoCodes";
 export * from "./meditations";

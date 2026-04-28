@@ -1174,8 +1174,8 @@ router.post("/clone-voice", requireAuth, async (req, res) => {
   // from the Profile tab without ever hitting this gate (Task #342).
   // `hasUsedFreeGeneration` already short-circuits to `false` for
   // unlimited emails, so the explicit `isPremium` check here covers
-  // paying RC subscribers and promo-redeemed users who happened to
-  // exhaust their free generations before upgrading.
+  // paying RC subscribers who happened to exhaust their free
+  // generations before upgrading.
   const isPremium = await isPremiumUser(user);
   if (!isPremium && hasUsedFreeGeneration(user)) {
     res.status(403).json({

@@ -19,8 +19,8 @@ const UNLIMITED_EMAILS: ReadonlySet<string> = new Set([
 
 /**
  * Owner email — single canonical value derived from the unlimited
- * list so the owner-only Promo Codes screen / row can gate on "is
- * this the project owner?" without growing yet another allowlist.
+ * list so owner-only admin rows can gate on "is this the project
+ * owner?" without growing yet another allowlist.
  * KEEP IN SYNC WITH: `OWNER_EMAIL` in artifacts/api-server/src/lib/access.ts.
  */
 const OWNER_EMAIL = "niparrotta@gmail.com";

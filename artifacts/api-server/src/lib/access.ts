@@ -20,8 +20,6 @@
  */
 
 import { listCustomerActiveEntitlements } from "@replit/revenuecat-sdk";
-import { and, eq, gt } from "drizzle-orm";
-import { db, promoRedemptionsTable } from "@workspace/db";
 import { getUncachableRevenueCatClient } from "./revenuecatClient";
 
 const UNLIMITED_EMAILS: ReadonlySet<string> = new Set([
@@ -30,7 +28,7 @@ const UNLIMITED_EMAILS: ReadonlySet<string> = new Set([
 
 /**
  * Owner email — kept as a single canonical value derived from the
- * unlimited list so the promo-codes screen / endpoints can gate on
+ * unlimited list so owner-only admin screens / endpoints can gate on
  * "is this the project owner?" without growing yet another allowlist.
  * The owner is the ONLY account with an unlimited email today; if a
  * second account is ever added to `UNLIMITED_EMAILS`, only the first
@@ -79,8 +77,8 @@ const tierCache = new Map<string, CachedTier>();
 /**
  * Clear the per-user tier cache. With no arguments clears every entry
  * (used by the test suite between fixtures); with a `userId` clears
- * just that one row so a fresh promo-code redemption is reflected on
- * the *next* request without waiting out the 60s TTL.
+ * just that one row so an entitlement change is reflected on the
+ * *next* request without waiting out the 60s TTL.
  */
 export function _clearTierCache(userId?: string): void {
   if (userId === undefined) {
@@ -163,48 +161,12 @@ export async function isPremiumUser(
     return cached.tier === "premium";
   }
 
-  // Promo-code redemption (Task #304) — anyone holding a non-expired
-  // redemption row is treated exactly the same as a paying RC
-  // subscriber. Checked BEFORE RevenueCat so a successful redemption
-  // flips the user to premium even when the RC sync is slow / the
-  // device hasn't yet re-uploaded its receipts.
-  let isPremium = await hasActivePromoRedemption(user.id);
-  if (!isPremium) {
-    isPremium = await fetchPremiumFromRevenueCat(user.id);
-  }
+  const isPremium = await fetchPremiumFromRevenueCat(user.id);
   tierCache.set(user.id, {
     tier: isPremium ? "premium" : "free",
     expiresAt: now + TIER_CACHE_TTL_MS,
   });
   return isPremium;
-}
-
-/**
- * Does this user have at least one promo-code redemption whose
- * `expires_at` is still in the future? Lifetime grants are stored as
- * a far-future expiry so the same predicate covers them.
- *
- * Returns `false` (and logs) on any error so a transient DB hiccup
- * cannot accidentally lock paying users out of premium content for
- * longer than the cache window — the next call retries.
- */
-async function hasActivePromoRedemption(userId: string): Promise<boolean> {
-  try {
-    const rows = await db
-      .select({ id: promoRedemptionsTable.id })
-      .from(promoRedemptionsTable)
-      .where(
-        and(
-          eq(promoRedemptionsTable.userId, userId),
-          gt(promoRedemptionsTable.expiresAt, new Date()),
-        ),
-      )
-      .limit(1);
-    return rows.length > 0;
-  } catch (err) {
-    console.warn("[access] promo redemption lookup threw:", err);
-    return false;
-  }
 }
 
 /**

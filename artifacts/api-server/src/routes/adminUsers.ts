@@ -6,8 +6,8 @@
  *   1. reset their password to a value the owner sets, and
  *   2. zero their generation quotas.
  *
- * Owner-gating mirrors the pattern already used by `routes/promoCodes.ts`
- * and `routes/adminMeditations.ts` — the same `isOwnerEmail` seam, the
+ * Owner-gating mirrors the pattern already used by
+ * `routes/adminMeditations.ts` — the same `isOwnerEmail` seam, the
  * same `requireAuth` order, the same `ensureOwner` helper. Non-owners
  * always get a 403 from the server, and the mobile UI hides the entry
  * row so they never even reach this router in the first place.

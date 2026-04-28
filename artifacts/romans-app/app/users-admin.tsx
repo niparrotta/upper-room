@@ -516,7 +516,7 @@ export default function UsersAdminScreen() {
             >
               Zeros the lifetime free counter and the current-month paid
               counter. Useful when someone's hit a cap and you want to
-              gift them more without minting a promo code.
+              gift them more.
             </Text>
 
             {quotaError ? (

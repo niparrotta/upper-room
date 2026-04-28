@@ -1,11 +1,11 @@
 /**
  * Owner-only "Meditation Library Manager" routes (Task #347).
  * ──────────────────────────────────────────────────────────
- * CRUD + audio regeneration over the `meditations` table. Mirrors the
- * shape of `routes/promoCodes.ts` (same `ensureOwner` gate, same
- * `requireAuth` order). The owner edits meditations from the mobile
- * Profile → "Manage meditations" screen; everything below is the
- * server side of that screen.
+ * CRUD + audio regeneration over the `meditations` table. The owner
+ * edits meditations from the mobile Profile → "Manage meditations"
+ * screen; everything below is the server side of that screen. Owner
+ * gating uses the shared `isOwnerEmail` seam via an `ensureOwner`
+ * helper applied after `requireAuth`.
  *
  * Cache / cloud-audio coordination: every write that changes a
  * meditation's text or removes it from the library invalidates BOTH
@@ -747,7 +747,7 @@ router.post("/image-upload", requireAuth, async (req, res) => {
  * Owner-only. Look a user up by email and zero out their lifetime
  * free counter + this-month paid counter so they can generate fresh
  * audio again. Used when someone hits the cap and the owner wants
- * to gift them more generations without minting a promo code.
+ * to gift them more generations.
  *
  * Body: { email: string }
  * 200:  { ok: true, user: { id, email, freeGenerationsUsed,

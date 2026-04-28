@@ -232,10 +232,6 @@ function GatedNav() {
         options={{ headerShown: false, presentation: "modal" }}
       />
       <Stack.Screen
-        name="promo-codes"
-        options={{ headerShown: false, presentation: "modal" }}
-      />
-      <Stack.Screen
         name="meditations-admin"
         options={{ headerShown: false, presentation: "modal" }}
       />

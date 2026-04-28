@@ -719,8 +719,8 @@ router.post("/signout", requireAuth, async (req, res) => {
  *   - Cloud-stored audio renders + their DB rows (deleteAllUserAudioAssets).
  *   - Per-user on-disk audio cache (deleteUserAudioCache).
  *   - The user row itself — every FK on dependent tables (sessions,
- *     password_resets, user_audio_assets, promo_codes, promo_redemptions)
- *     is `onDelete: cascade`, so the row delete drops the rest.
+ *     password_resets, user_audio_assets) is `onDelete: cascade`, so
+ *     the row delete drops the rest.
  *   - The in-process tier cache entry (so a stale cached "premium" can't
  *     be served back if the same email signs up again).
  *
@@ -797,9 +797,9 @@ router.delete("/account", requireAuth, async (req, res) => {
     // never leave a half-deleted user (e.g. user row gone but a
     // dependent row still pointing at the now-missing id). The actual
     // DELETE here is one statement: every FK on dependent tables
-    // (sessions, password_resets, user_audio_assets, promo_codes,
-    // promo_redemptions) is `onDelete: cascade` per the lib/db schema,
-    // so Postgres drops the rest atomically inside the same tx.
+    // (sessions, password_resets, user_audio_assets) is `onDelete:
+    // cascade` per the lib/db schema, so Postgres drops the rest
+    // atomically inside the same tx.
     await db.transaction(async (tx) => {
       await tx.delete(usersTable).where(eq(usersTable.id, user.id));
     });

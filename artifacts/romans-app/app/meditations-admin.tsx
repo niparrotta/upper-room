@@ -148,7 +148,7 @@ export default function MeditationsAdminScreen() {
   // ─── User quota reset (owner-only) ────────────────────────────────
   // Lets the owner type any user's email and zero out their free +
   // paid generation counters so they can render fresh audio without
-  // the owner having to mint a promo code or hit the database.
+  // the owner having to hit the database directly.
   const [resetEmail, setResetEmail] = useState("");
   const [resetting, setResetting] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
@@ -1220,7 +1220,7 @@ export default function MeditationsAdminScreen() {
             Zeros out a user's free + paid generation counters so they
             can render fresh meditation audio again. Use this when a
             user has hit their cap and you want to gift them more
-            generations without minting a promo code.
+            generations.
           </Text>
 
           <Text

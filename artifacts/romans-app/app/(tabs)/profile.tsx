@@ -31,7 +31,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollViewCompat";
 import { MINI_PLAYER_HEIGHT } from "@/components/MiniPlayer";
 import { PostUpgradeVoiceCard } from "@/components/PostUpgradeVoiceCard";
-import { PromoRedeemSheet } from "@/components/PromoRedeemSheet";
 import { ReminderPromptSheet } from "@/components/ReminderPromptSheet";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -116,11 +115,11 @@ function RestorePurchasesRow({
   onShowDiagnostics,
 }: {
   colors: ReturnType<typeof useColors>;
-  /** Already-Premium users (e.g. promo-code-granted) should never see
-   *  a "credentials issue" / "Invalid API Key" warning when they tap
-   *  Restore — the entitlement is already active, the SDK error is
-   *  noise. We swap in a calm "You're already Premium" message
-   *  instead. */
+  /** Already-Premium users (e.g. unlimited-email accounts) should
+   *  never see a "credentials issue" / "Invalid API Key" warning
+   *  when they tap Restore — the entitlement is already active, the
+   *  SDK error is noise. We swap in a calm "You're already Premium"
+   *  message instead. */
   isPremium: boolean;
   /** Bubble the raw classification up so the parent's diagnostic
    *  long-press alert can include the underlying error code/message
@@ -156,8 +155,8 @@ function RestorePurchasesRow({
       const classification = classifyRevenueCatError(err);
       onError?.(classification);
       // Premium users don't need to see a "credentials issue" — their
-      // entitlement is already active (often promo-code granted), so
-      // a failed Restore round-trip is purely cosmetic.
+      // entitlement is already active (often via the unlimited-email
+      // allowlist), so a failed Restore round-trip is purely cosmetic.
       if (isPremium && classification.kind === "credentials") {
         setNoticeTone("info");
         setNotice("You're already Premium — nothing to restore.");
@@ -1003,23 +1002,7 @@ export default function ProfileScreen() {
     [hasOwnVoice, remindersBusy],
   );
 
-  // Promo-code redemption sheet (Task #304). Surfaced from a row in the
-  // Plan card so any signed-in user can redeem without needing to find
-  // the paywall first.
-  const [promoSheetVisible, setPromoSheetVisible] = useState(false);
-  const openPromoSheet = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setPromoSheetVisible(true);
-  };
-
-  // Owner-only entry to the promo-codes management screen. Mirror of
-  // the server-side `isOwnerEmail` gate so non-owners never even see
-  // the row.
   const isOwner = isOwnerEmail(user?.email);
-  const openPromoCodesAdmin = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    router.push("/promo-codes");
-  };
   const openMeditationsAdmin = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     router.push("/meditations-admin");
@@ -1775,39 +1758,6 @@ export default function ProfileScreen() {
                   </Text>
                 </Pressable>
               )}
-              {/* Promo-code redemption (Task #304). Available to every
-                  signed-in user — Premium users see it too in case they
-                  want to stack a longer-duration code on top of the
-                  current period; the server enforces "active promo
-                  blocks new redemption" so the worst case is a friendly
-                  inline message. */}
-              <Pressable
-                onPress={openPromoSheet}
-                accessibilityRole="button"
-                accessibilityLabel="Have a promo code?"
-                style={({ pressed }) => [
-                  styles.btnSecondary,
-                  {
-                    borderColor: "rgba(212,175,55,0.40)",
-                    backgroundColor: "rgba(255,255,255,0.04)",
-                    marginTop: 10,
-                    opacity: pressed ? 0.85 : 1,
-                  },
-                ]}
-              >
-                <Feather name="gift" size={14} color={colors.gold} />
-                <Text
-                  style={[
-                    styles.btnSecondaryText,
-                    {
-                      color: colors.gold,
-                      fontFamily: "Inter_600SemiBold",
-                    },
-                  ]}
-                >
-                  Have a promo code?
-                </Text>
-              </Pressable>
               <RestorePurchasesRow
                 colors={colors}
                 isPremium={isPremium}
@@ -1816,56 +1766,11 @@ export default function ProfileScreen() {
               />
             </Pressable>
 
-            {/* Owner-only Promo Codes admin entry. Mirrors the server-side
-                `isOwnerEmail` gate so non-owners never see the row. */}
+            {/* Owner-only admin entry rows. Mirror of the server-side
+                `isOwnerEmail` gate so non-owners never see them. */}
             {isOwner ? (
               <>
-                <SectionHeader
-                  title="Promo Codes"
-                  subtitle="Owner-only — mint, list, and revoke codes"
-                  colors={colors}
-                />
-                <View
-                  style={[
-                    styles.card,
-                    {
-                      backgroundColor: "rgba(255,255,255,0.025)",
-                      borderColor: "rgba(212,175,55,0.40)",
-                    },
-                  ]}
-                >
-                  <Pressable
-                    onPress={openPromoCodesAdmin}
-                    accessibilityRole="button"
-                    accessibilityLabel="Manage promo codes"
-                    style={({ pressed }) => [
-                      styles.btnSecondary,
-                      {
-                        borderColor: "rgba(212,175,55,0.45)",
-                        backgroundColor: "rgba(212,175,55,0.10)",
-                        opacity: pressed ? 0.85 : 1,
-                      },
-                    ]}
-                  >
-                    <Feather name="key" size={14} color={colors.gold} />
-                    <Text
-                      style={[
-                        styles.btnSecondaryText,
-                        {
-                          color: colors.gold,
-                          fontFamily: "Inter_600SemiBold",
-                        },
-                      ]}
-                    >
-                      Manage promo codes
-                    </Text>
-                  </Pressable>
-                </View>
-
-                {/* Owner-only Meditation Library admin entry (Task #347).
-                    Same gating as Promo Codes — `isOwnerEmail` mirror of
-                    the server-side check, so non-owners never see the
-                    row at all. */}
+                {/* Owner-only Meditation Library admin entry (Task #347). */}
                 <SectionHeader
                   title="Meditation Library"
                   subtitle="Owner-only — add, edit, regenerate audio"
@@ -2723,14 +2628,6 @@ export default function ProfileScreen() {
           />
         </Pressable>
       </KeyboardAwareScrollViewCompat>
-
-      {/* Promo-code redemption sheet (Task #304). Mounted at the screen
-          root so it overlays everything regardless of which Plan-card
-          state opened it. */}
-      <PromoRedeemSheet
-        visible={promoSheetVisible}
-        onClose={() => setPromoSheetVisible(false)}
-      />
 
       {/* Calm in-app permission prompt for daily reminders (Task
           #371). Mounted at the root so it sits above the entire
