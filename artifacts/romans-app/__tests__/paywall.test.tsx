@@ -70,8 +70,8 @@ function defaultOffering() {
     product: {
       identifier: "premium_monthly",
       title: "Romans 12:2 Premium",
-      priceString: "$7.99",
-      price: 7.99,
+      priceString: "$9.99",
+      price: 9.99,
       currencyCode: "USD",
     },
   };
@@ -222,7 +222,7 @@ describe("PaywallScreen", () => {
 
     // Price label appears in both the price block and CTA copy.
     const matches = screen.getAllByText((_, node) =>
-      Boolean(node?.textContent?.includes("$7.99")),
+      Boolean(node?.textContent?.includes("$9.99")),
     );
     expect(matches.length).toBeGreaterThan(0);
   });
