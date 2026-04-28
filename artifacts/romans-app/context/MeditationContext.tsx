@@ -25,7 +25,9 @@ import React, {
 } from "react";
 import {
   Animated,
+  Easing,
   Platform,
+  Pressable,
   StyleSheet,
   Text,
   View,
@@ -1303,9 +1305,39 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   // banner only ever appears when the timer ran its full course.
   const [sessionEndedTick, setSessionEndedTick] = useState<number>(0);
   const sessionEndedOpacity = useRef(new Animated.Value(0)).current;
+  // Task #470 — additional drivers for the full-screen celebration:
+  // `sessionEndedScale` lifts the central glow into view on entrance,
+  // and `sessionEndedGlowPulse` powers the slow breathing pulse on the
+  // halo while the moment is held. Both stay on the native driver.
+  const sessionEndedScale = useRef(new Animated.Value(0.88)).current;
+  const sessionEndedGlowPulse = useRef(new Animated.Value(0)).current;
+  const sessionEndedSequenceRef = useRef<Animated.CompositeAnimation | null>(
+    null
+  );
+  const sessionEndedPulseRef = useRef<Animated.CompositeAnimation | null>(null);
   const markTimedSessionEnded = useCallback(() => {
     setSessionEndedTick((n) => n + 1);
   }, []);
+  // Task #470 — tap-to-dismiss for the celebration overlay. Stops the
+  // ongoing entrance/hold sequence and the breathing pulse, then runs
+  // a quick fade-out before unmounting the overlay (tick → 0).
+  const dismissSessionEnded = useCallback(() => {
+    if (sessionEndedSequenceRef.current) {
+      sessionEndedSequenceRef.current.stop();
+      sessionEndedSequenceRef.current = null;
+    }
+    if (sessionEndedPulseRef.current) {
+      sessionEndedPulseRef.current.stop();
+      sessionEndedPulseRef.current = null;
+    }
+    Animated.timing(sessionEndedOpacity, {
+      toValue: 0,
+      duration: 380,
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished) setSessionEndedTick(0);
+    });
+  }, [sessionEndedOpacity]);
 
   // Web-only: HTMLAudioElement used by the legacy JS queue runner.
   // Native uses react-native-track-player and never touches this ref.
@@ -2055,32 +2087,88 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     [toastOpacity],
   );
 
-  // Task #396 — drive the "Session complete" confirmation fade-in /
-  // hold / fade-out whenever an auto-stop branch bumps
-  // `sessionEndedTick`. Skipped on the first render (tick === 0) so we
-  // don't flash the banner at provider mount. The hold window is
-  // ~3 seconds per the task spec; the fades sit on either side.
+  // Task #470 — drive the celebration overlay's gentle entrance, hold,
+  // and exit. The opacity drives the scrim/text fade, scale lifts the
+  // central glow into place, and the glow pulse runs on a slow loop
+  // while the moment is held to give the halo a soft breathing feel.
+  // After the full sequence completes the tick resets to 0 so the
+  // overlay unmounts and never blocks touches.
   useEffect(() => {
     if (sessionEndedTick === 0) return;
     sessionEndedOpacity.stopAnimation();
+    sessionEndedScale.stopAnimation();
+    sessionEndedGlowPulse.stopAnimation();
+    sessionEndedOpacity.setValue(0);
+    sessionEndedScale.setValue(0.88);
+    sessionEndedGlowPulse.setValue(0);
+
     const sequence = Animated.sequence([
-      Animated.timing(sessionEndedOpacity, {
-        toValue: 1,
-        duration: 220,
-        useNativeDriver: true,
-      }),
-      Animated.delay(3000),
+      Animated.parallel([
+        Animated.timing(sessionEndedOpacity, {
+          toValue: 1,
+          duration: 720,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(sessionEndedScale, {
+          toValue: 1,
+          duration: 1100,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]),
+      Animated.delay(4200),
       Animated.timing(sessionEndedOpacity, {
         toValue: 0,
-        duration: 320,
+        duration: 720,
+        easing: Easing.in(Easing.quad),
         useNativeDriver: true,
       }),
     ]);
-    sequence.start();
+
+    const pulse = Animated.loop(
+      Animated.sequence([
+        Animated.timing(sessionEndedGlowPulse, {
+          toValue: 1,
+          duration: 2400,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(sessionEndedGlowPulse, {
+          toValue: 0,
+          duration: 2400,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+      ])
+    );
+
+    sessionEndedSequenceRef.current = sequence;
+    sessionEndedPulseRef.current = pulse;
+
+    sequence.start(({ finished }) => {
+      if (!finished) return;
+      sessionEndedSequenceRef.current = null;
+      if (sessionEndedPulseRef.current) {
+        sessionEndedPulseRef.current.stop();
+        sessionEndedPulseRef.current = null;
+      }
+      setSessionEndedTick(0);
+    });
+    pulse.start();
+
     return () => {
       sequence.stop();
+      pulse.stop();
+      sessionEndedSequenceRef.current = null;
+      sessionEndedPulseRef.current = null;
     };
-  }, [sessionEndedTick, sessionEndedOpacity]);
+  }, [
+    sessionEndedTick,
+    sessionEndedOpacity,
+    sessionEndedScale,
+    sessionEndedGlowPulse,
+  ]);
 
   // When the active loop is a shuffle-on-loop one (Loop All / Loop
   // Category — task-345), we drive the wrap-around in JS via the
@@ -4246,15 +4334,71 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         ) : null}
         {sessionEndedTick > 0 ? (
           <Animated.View
-            pointerEvents="none"
             style={[
-              styles.sessionEndedBanner,
+              styles.sessionEndedOverlay,
               { opacity: sessionEndedOpacity },
             ]}
           >
-            <Text style={styles.sessionEndedText}>
-              Session complete — see you tomorrow
-            </Text>
+            <Pressable
+              style={styles.sessionEndedScrim}
+              onPress={dismissSessionEnded}
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss session complete"
+            >
+              <Animated.View
+                style={[
+                  styles.sessionEndedCard,
+                  { transform: [{ scale: sessionEndedScale }] },
+                ]}
+              >
+                <View style={styles.sessionEndedGlowWrap}>
+                  <Animated.View
+                    style={[
+                      styles.sessionEndedGlowOuter,
+                      {
+                        opacity: sessionEndedGlowPulse.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [0.45, 0.85],
+                        }),
+                        transform: [
+                          {
+                            scale: sessionEndedGlowPulse.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: [1, 1.08],
+                            }),
+                          },
+                        ],
+                      },
+                    ]}
+                  />
+                  <Animated.View
+                    style={[
+                      styles.sessionEndedGlowMid,
+                      {
+                        opacity: sessionEndedGlowPulse.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [0.65, 1],
+                        }),
+                        transform: [
+                          {
+                            scale: sessionEndedGlowPulse.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: [1, 1.05],
+                            }),
+                          },
+                        ],
+                      },
+                    ]}
+                  />
+                  <View style={styles.sessionEndedGlowCore} />
+                </View>
+                <Text style={styles.sessionEndedTitle}>Session complete</Text>
+                <Text style={styles.sessionEndedSubtitle}>
+                  Rest in His peace.{"\n"}See you tomorrow.
+                </Text>
+                <Text style={styles.sessionEndedAmen}>Amen.</Text>
+              </Animated.View>
+            </Pressable>
           </Animated.View>
         ) : null}
       </View>
@@ -4287,33 +4431,87 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     textAlign: "center",
   },
-  // Task #396 — visually distinct from the playback-error toast
-  // (warmer, calmer palette) so it reads as a confirmation rather than
-  // an error. Sits a hair higher than the error toast in case both are
-  // visible at the very same moment.
-  sessionEndedBanner: {
+  // Task #470 — full-screen celebration overlay. The scrim softly
+  // dims the app behind it so the moment reads as a "moment" rather
+  // than a banner. The card is centered with a glowing halo built
+  // from layered translucent circles; the pulse is driven by the
+  // shared glow Animated.Value (see effect above). Palette stays in
+  // the warm cream / muted gold family already used elsewhere.
+  sessionEndedOverlay: {
     position: "absolute",
-    bottom: 130,
-    left: 24,
-    right: 24,
-    backgroundColor: "rgba(30, 20, 10, 0.92)",
-    borderRadius: 14,
-    paddingVertical: 12,
-    paddingHorizontal: 18,
-    borderWidth: 1,
-    borderColor: "rgba(212, 175, 110, 0.55)",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 8,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 1000,
   },
-  sessionEndedText: {
+  sessionEndedScrim: {
+    flex: 1,
+    backgroundColor: "rgba(20, 14, 8, 0.78)",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 32,
+  },
+  sessionEndedCard: {
+    alignItems: "center",
+    justifyContent: "center",
+    maxWidth: 420,
+  },
+  sessionEndedGlowWrap: {
+    width: 200,
+    height: 200,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 36,
+  },
+  sessionEndedGlowOuter: {
+    position: "absolute",
+    width: 200,
+    height: 200,
+    borderRadius: 100,
+    backgroundColor: "rgba(212, 175, 110, 0.22)",
+  },
+  sessionEndedGlowMid: {
+    position: "absolute",
+    width: 130,
+    height: 130,
+    borderRadius: 65,
+    backgroundColor: "rgba(232, 198, 130, 0.32)",
+  },
+  sessionEndedGlowCore: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: "rgba(245, 228, 188, 0.96)",
+    shadowColor: "#f5e4bc",
+    shadowOpacity: 0.9,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 12,
+  },
+  sessionEndedTitle: {
     color: "#f5e9d0",
-    fontSize: 14,
-    lineHeight: 20,
-    textAlign: "center",
+    fontSize: 26,
     fontWeight: "500",
+    letterSpacing: 0.6,
+    textAlign: "center",
+    marginBottom: 16,
+  },
+  sessionEndedSubtitle: {
+    color: "rgba(245, 233, 208, 0.82)",
+    fontSize: 16,
+    lineHeight: 24,
+    textAlign: "center",
+    fontStyle: "italic",
+    marginBottom: 22,
+  },
+  sessionEndedAmen: {
+    color: "rgba(212, 175, 110, 0.9)",
+    fontSize: 14,
+    letterSpacing: 3,
+    textAlign: "center",
+    textTransform: "uppercase",
+    fontWeight: "600",
   },
 });
 
