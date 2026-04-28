@@ -32,6 +32,7 @@ import {
   CATEGORY_LABEL,
   MEDITATIONS,
   MeditationCategory,
+  TIMED_DURATION_OPTIONS_MIN,
   meditationIndexById,
   useMeditation,
 } from "@/context/MeditationContext";
@@ -89,6 +90,7 @@ export default function LibraryScreen() {
     loopAllTimed,
     playAll,
     timedDurationMin,
+    setTimedDurationMin,
     timedRemainingMs,
     stopPlayback,
     customAudioSyncing,
@@ -251,6 +253,13 @@ export default function LibraryScreen() {
   // (default 10 min) elapses. Tapping again while a timed session is
   // active stops playback so the button doubles as a pause control.
   const handleTimedAll = () => {
+    // Suppress the synthetic onPress that some platforms fire on
+    // release after a long-press. The long-press has already opened
+    // the session options sheet — we must NOT also toggle playback.
+    if (longPressedTimedRef.current) {
+      longPressedTimedRef.current = false;
+      return;
+    }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     if (isTimedAllActive) {
       stopPlayback();
@@ -287,9 +296,18 @@ export default function LibraryScreen() {
   // Overflow chevron sits next to the primary "Play X minutes" button
   // and opens a small modal with the two alternative session shapes.
   const [showSessionOptions, setShowSessionOptions] = React.useState(false);
+  // Tracks a long-press on the timed primary so the trailing onPress
+  // (fired on release in some React Native versions / web) doesn't
+  // also start/stop the timed session. Reset shortly after open so
+  // the next legitimate tap still works. See task #395 review notes.
+  const longPressedTimedRef = React.useRef(false);
   const openSessionOptions = () => {
     Haptics.selectionAsync();
     setShowSessionOptions(true);
+  };
+  const handleTimedPrimaryLongPress = () => {
+    longPressedTimedRef.current = true;
+    openSessionOptions();
   };
   const closeSessionOptions = () => setShowSessionOptions(false);
 
@@ -1082,6 +1100,8 @@ export default function LibraryScreen() {
           <View style={styles.timedPrimaryRow}>
             <Pressable
               onPress={handleTimedAll}
+              onLongPress={handleTimedPrimaryLongPress}
+              delayLongPress={350}
               accessibilityRole="button"
               accessibilityLabel={
                 isTimedAllActive
@@ -1090,8 +1110,8 @@ export default function LibraryScreen() {
               }
               accessibilityHint={
                 isTimedAllActive
-                  ? "Tap to stop the timed session."
-                  : `Shuffles meditations and stops after ${timedDurationMin} minutes.`
+                  ? "Tap to stop the timed session. Long-press to change session length."
+                  : `Shuffles meditations and stops after ${timedDurationMin} minutes. Long-press to change session length.`
               }
               accessibilityState={{ selected: isTimedAllActive }}
               style={({ pressed }) => [
@@ -1130,7 +1150,7 @@ export default function LibraryScreen() {
               onPress={openSessionOptions}
               accessibilityRole="button"
               accessibilityLabel="More session options"
-              accessibilityHint="Choose Loop continuously or Play once"
+              accessibilityHint="Change session length or pick Loop continuously / Play once"
               hitSlop={8}
               style={({ pressed }) => [
                 styles.timedOverflowBtn,
@@ -1483,6 +1503,95 @@ export default function LibraryScreen() {
                 { color: colors.cream, fontFamily: "Inter_600SemiBold" },
               ]}
             >
+              Session options
+            </Text>
+
+            {/* Inline duration picker — surfaces the timed window
+                length here so users can change "Just X minutes"
+                without opening the player and pausing. Mirrors the
+                player's DurationPickerModal options (5/10/15/20) and
+                writes through `setTimedDurationMin`, which persists
+                the value and re-renders the Library primary label.
+                Picking a value keeps the sheet open so the user can
+                see the active chip update and (optionally) chain a
+                "Loop continuously" or "Play once" choice — see
+                task #395. */}
+            <View style={styles.sessionModalDurationGroup}>
+              <Text
+                style={[
+                  styles.sessionModalSectionLabel,
+                  {
+                    color: colors.creamMuted,
+                    fontFamily: "Inter_600SemiBold",
+                  },
+                ]}
+              >
+                Session length
+              </Text>
+              <View style={styles.sessionModalDurationChips}>
+                {TIMED_DURATION_OPTIONS_MIN.map((n) => {
+                  const selected = n === timedDurationMin;
+                  return (
+                    <Pressable
+                      key={n}
+                      onPress={() => {
+                        Haptics.selectionAsync();
+                        setTimedDurationMin(n);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Set session length to ${n} minutes`}
+                      accessibilityState={{ selected }}
+                      style={({ pressed }) => [
+                        styles.sessionModalDurationChip,
+                        {
+                          backgroundColor: selected
+                            ? "rgba(212,175,55,0.18)"
+                            : "rgba(255,255,255,0.04)",
+                          borderColor: selected
+                            ? "rgba(212,175,55,0.55)"
+                            : colors.border,
+                          opacity: pressed ? 0.8 : 1,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.sessionModalDurationChipText,
+                          {
+                            color: selected ? colors.gold : colors.cream,
+                            fontFamily: "Inter_600SemiBold",
+                          },
+                        ]}
+                      >
+                        {n} min
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <Text
+                style={[
+                  styles.sessionModalDurationHint,
+                  {
+                    color: colors.creamMuted,
+                    fontFamily: "Inter_400Regular",
+                  },
+                ]}
+              >
+                Updates the “Play {timedDurationMin} minutes” button
+              </Text>
+            </View>
+
+            <Text
+              style={[
+                styles.sessionModalSectionLabel,
+                styles.sessionModalSectionLabelSpaced,
+                {
+                  color: colors.creamMuted,
+                  fontFamily: "Inter_600SemiBold",
+                },
+              ]}
+            >
               Listen another way
             </Text>
             <Pressable
@@ -1805,6 +1914,45 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     letterSpacing: -0.1,
     marginBottom: 4,
+  },
+  // Wrapper for the inline duration chips at the top of the session
+  // options sheet (task #395). Stays loose vertically so the
+  // section label, chip row, and helper hint each get a little
+  // breathing room without inflating the modal height.
+  sessionModalDurationGroup: {
+    gap: 8,
+    paddingHorizontal: 2,
+    paddingBottom: 4,
+  },
+  sessionModalSectionLabel: {
+    fontSize: 11,
+    letterSpacing: 1.4,
+    textTransform: "uppercase",
+  },
+  // Adds a little space above the second "Listen another way" label
+  // so it visually separates from the duration group above.
+  sessionModalSectionLabelSpaced: {
+    marginTop: 8,
+  },
+  sessionModalDurationChips: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  sessionModalDurationChip: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sessionModalDurationChipText: {
+    fontSize: 14,
+    letterSpacing: 0.1,
+  },
+  sessionModalDurationHint: {
+    fontSize: 12,
+    lineHeight: 16,
   },
   sessionModalOption: {
     flexDirection: "row",
