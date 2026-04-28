@@ -2917,21 +2917,21 @@ export default function ProfileScreen() {
 }
 
 /**
- * Concrete Premium benefits surfaced on the Profile Plan card. Each row
- * mirrors a real piece of premium gating in the app:
- *   • "Full Premium meditation library" — free users only see the four
- *     `isFree` meditations; premium unlocks every active entry (see
- *     `services/meditationAccess.ts`).
- *   • "Re-record your voice anytime" — free users are locked in after
- *     their first generation; premium can re-record without limit.
- * Update this list if a new premium-only capability is added.
+ * Concrete Premium benefits surfaced on the Profile Plan card. Kept in
+ * sync with the paywall bullets so users see consistent value props
+ * everywhere Premium is described. Free users only see the four `isFree`
+ * meditations; premium unlocks every active entry in the library (see
+ * `services/meditationAccess.ts`) and can generate any of them in their
+ * own voice. Update this list if a new premium-only capability is added.
  */
 const PREMIUM_FEATURES: ReadonlyArray<{
   icon: keyof typeof Feather.glyphMap;
   text: string;
 }> = [
-  { icon: "book-open", text: "Full Premium meditation library" },
-  { icon: "refresh-ccw", text: "Re-record your voice anytime" },
+  { icon: "headphones", text: "Unlock all 60 meditations" },
+  { icon: "mic", text: "Generate every meditation in your own voice" },
+  { icon: "repeat", text: "Listen to scripture as often as you like" },
+  { icon: "heart", text: "Support the Romans 12:2 mission" },
 ];
 
 interface PlanFeatureRowProps {

@@ -58,9 +58,9 @@ import {
 
 const PREMIUM_FEATURES: { icon: keyof typeof Feather.glyphMap; text: string }[] =
   [
-    { icon: "headphones", text: "Unlock all 25 meditations" },
-    { icon: "mic", text: "Generate up to 50 meditations a month in your own voice" },
-    { icon: "refresh-cw", text: "Re-record your voice anytime" },
+    { icon: "headphones", text: "Unlock all 60 meditations" },
+    { icon: "mic", text: "Generate every meditation in your own voice" },
+    { icon: "repeat", text: "Listen to scripture as often as you like" },
     { icon: "heart", text: "Support the Romans 12:2 mission" },
   ];
 
@@ -494,8 +494,8 @@ export default function PaywallScreen() {
             { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
           ]}
         >
-          Premium unlocks the full library and lets you generate up to 50
-          meditations a month in your own voice.
+          Premium unlocks the full library and lets you generate every
+          meditation in your own voice.
         </Text>
 
         <View
