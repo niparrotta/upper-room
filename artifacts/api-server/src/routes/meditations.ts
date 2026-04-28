@@ -144,40 +144,150 @@ export interface ServerMeditation {
 
 export const ALL_MEDITATIONS: ServerMeditation[] = SEED_MEDITATIONS;
 
-// Free tier cap: a free user gets this many lifetime generations of
-// their chosen meditation. Once `freeGenerationsUsed` hits this number
-// the lock fires and they can no longer generate or re-clone their
-// voice. Bumped from 1 → 2 so a user who hates their first render can
-// re-record their voice and try once more before being asked to upgrade.
-const FREE_GENERATIONS_LIFETIME_CAP = 2;
+// Per-month generation caps (Task #441). Both free and paid users now
+// share the same monthly bucket — when the counter rolls over to a new
+// `YYYY-MM` UTC key the count resets to 0 on the next /generate call.
+//
+//   • Free tier: 1 generation per calendar month. A "generation" is one
+//     library run (single meditation OR a "refresh my 4" bulk run that
+//     re-renders all 4 free meditations). Re-recording the voice is
+//     free and never consumes a slot.
+//   • Paid tier: 3 generations per calendar month. Each may be a single
+//     meditation OR a "refresh all 25" bulk run.
+//
+// Bulk runs are coalesced into a single slot via the `runId` mechanism
+// (see `tryReserveMonthlySlot` below): the first `/generate` call for
+// a given (userId, runId) burns one slot; subsequent calls with the
+// same runId pass through with no further slot consumption.
+//
+// Allowlisted "unlimited" emails bypass both caps entirely.
+const FREE_GENERATIONS_PER_MONTH_CAP = 1;
+const PAID_GENERATIONS_PER_MONTH_CAP = 3;
 
-// Paid tier cap: hard ceiling on generations per calendar month for a
-// premium subscriber. 25 meditations × 2 full-library runs = 50. Keeps
-// the worst-case ElevenLabs spend per paying user bounded so the
-// $6.99/mo subscription stays profitable.
-const PAID_GENERATIONS_PER_MONTH_CAP = 50;
-
-/** Calendar-month key in `YYYY-MM` UTC, used to bucket paid quota. */
+/** Calendar-month key in `YYYY-MM` UTC, used to bucket monthly quota. */
 function currentMonthKey(now: Date = new Date()): string {
   const y = now.getUTCFullYear();
   const m = String(now.getUTCMonth() + 1).padStart(2, "0");
   return `${y}-${m}`;
 }
 
-// Free-tier lock: true once the user has burned every lifetime free
-// credit. Allowlisted "unlimited" emails (e.g. the project owner) are
-// NEVER locked, regardless of their stored counters — they can clone
-// voices and generate audio as many times as they want.
-function hasUsedFreeGeneration(user: {
-  email: string;
-  freeGenerationsUsed: number | null;
-}): boolean {
-  if (isUnlimitedEmail(user.email)) return false;
-  return (user.freeGenerationsUsed ?? 0) >= FREE_GENERATIONS_LIFETIME_CAP;
+/** First instant of the next UTC calendar month (when the quota resets). */
+export function nextMonthResetAt(now: Date = new Date()): Date {
+  const y = now.getUTCFullYear();
+  const m = now.getUTCMonth();
+  return new Date(Date.UTC(y, m + 1, 1, 0, 0, 0, 0));
 }
 
-const ALREADY_GENERATED_MESSAGE =
-  "You've used your free generations. Upgrade to Premium to continue.";
+/**
+ * Per-tier monthly cap. Allowlisted unlimited emails report
+ * `Number.POSITIVE_INFINITY` so call sites see "unlimited".
+ */
+export function monthlyGenerationCap(opts: {
+  email: string;
+  isPremium: boolean;
+}): number {
+  if (isUnlimitedEmail(opts.email)) return Number.POSITIVE_INFINITY;
+  return opts.isPremium
+    ? PAID_GENERATIONS_PER_MONTH_CAP
+    : FREE_GENERATIONS_PER_MONTH_CAP;
+}
+
+/**
+ * Snapshot of a user's monthly quota — used by /me and the publicUser
+ * payload so the client can surface "X library generations remaining
+ * this month." without recomputing the math.
+ */
+export function getMonthlyQuotaInfo(opts: {
+  email: string;
+  isPremium: boolean;
+  paidGenerationsCount: number | null;
+  paidGenerationsMonthKey: string | null;
+  now?: Date;
+}): {
+  used: number;
+  remaining: number;
+  cap: number;
+  resetAt: string;
+  unlimited: boolean;
+} {
+  const now = opts.now ?? new Date();
+  const monthKey = currentMonthKey(now);
+  const used =
+    opts.paidGenerationsMonthKey === monthKey
+      ? opts.paidGenerationsCount ?? 0
+      : 0;
+  const cap = monthlyGenerationCap({
+    email: opts.email,
+    isPremium: opts.isPremium,
+  });
+  const unlimited = !Number.isFinite(cap);
+  const remaining = unlimited ? Number.POSITIVE_INFINITY : Math.max(0, cap - used);
+  return {
+    used,
+    remaining: unlimited ? Number.POSITIVE_INFINITY : remaining,
+    cap,
+    resetAt: nextMonthResetAt(now).toISOString(),
+    unlimited,
+  };
+}
+
+const MONTHLY_QUOTA_EXCEEDED_MESSAGE =
+  "You've used all your generations this month. Your quota resets next month.";
+
+// ─── Run-scoped slot reservation ──────────────────────────────────────
+//
+// A "library generation" can fan out into multiple /generate calls
+// (e.g. "refresh my 4 meditations" → 4 calls). We want the entire run
+// to count as ONE monthly slot, not N. The client picks a per-run UUID
+// (see services/audioGenerationService.ts) and threads it on every
+// call. The first call for a given (userId, runId) burns one slot;
+// subsequent calls with the same runId pass through with no further
+// slot consumption.
+//
+// Implemented as a process-local Map. A failed run that never makes a
+// successful first call leaves no entry to clean up; a successful run
+// holds its entry for `RUN_RESERVATION_TTL_MS` then expires (long
+// enough for any bulk loop to finish, short enough that a stale runId
+// can't be replayed days later to skip quota).
+const RUN_RESERVATION_TTL_MS = 60 * 60 * 1000; // 1 hour
+const runReservationRegistry = new Map<string, number>();
+
+function runReservationKey(userId: string, runId: string): string {
+  return `${userId}:${runId}`;
+}
+
+function purgeExpiredRunReservations(nowMs: number): void {
+  // Cheap O(n) sweep — n is bounded by the number of in-flight bulk
+  // runs across all users, which in practice is tens, not thousands.
+  for (const [key, expiresAt] of runReservationRegistry) {
+    if (expiresAt <= nowMs) runReservationRegistry.delete(key);
+  }
+}
+
+/**
+ * True if this (userId, runId) has already burned a monthly slot in
+ * the current TTL window. Caller should skip the quota
+ * increment when this returns true.
+ */
+function isRunSlotAlreadyReserved(userId: string, runId: string): boolean {
+  const nowMs = Date.now();
+  purgeExpiredRunReservations(nowMs);
+  const key = runReservationKey(userId, runId);
+  const expiresAt = runReservationRegistry.get(key);
+  return typeof expiresAt === "number" && expiresAt > nowMs;
+}
+
+/**
+ * Mark a (userId, runId) as having burned a monthly slot. No-op when
+ * runId is null/empty.
+ */
+function markRunSlotReserved(userId: string, runId: string | null): void {
+  if (!runId) return;
+  runReservationRegistry.set(
+    runReservationKey(userId, runId),
+    Date.now() + RUN_RESERVATION_TTL_MS,
+  );
+}
 
 // Voice settings shape we pass to ElevenLabs. Kept loose-typed because the
 // exact set of fields differs slightly between the custom-voice and default-
@@ -345,7 +455,20 @@ router.post(
   userRateLimiter(RATE_LIMIT_GENERATE_PER_USER, "generate"),
   async (req, res) => {
   const user = req.user!;
-  const { meditationId } = req.body ?? {};
+  const { meditationId, runId: rawRunId } = req.body ?? {};
+
+  // Optional client-supplied run identifier (Task #441). When the
+  // client kicks off a bulk "refresh my N meditations" run it picks
+  // ONE runId and passes it on every per-meditation /generate call.
+  // The server uses it to coalesce the entire run into a single
+  // monthly slot — see `tryReserveMonthlySlot` below. Singletons can
+  // omit it (or send a fresh per-call uuid) and behave like the
+  // legacy 1-call-per-slot path. We bound the length to defend
+  // against an attacker spamming a giant string into the registry.
+  const runId =
+    typeof rawRunId === "string" && rawRunId.length > 0 && rawRunId.length <= 64
+      ? rawRunId
+      : null;
 
   // Structured INFO log at request entry. Pairs with the per-stage
   // logs below so a single user-visible "audio didn't save" report
@@ -360,6 +483,7 @@ router.post(
       voiceId: user.customVoiceId,
       chosenMeditationId: user.chosenMeditationId,
       meditationGeneratedAt: user.meditationGeneratedAt,
+      runId,
     },
     "[generate] start",
   );
@@ -531,11 +655,11 @@ router.post(
     req.log.warn({ err }, "Object storage cache lookup failed");
   }
 
-  // Premium tier guard — runs BEFORE the free-tier one-and-done check so
-  // a non-premium user trying to generate a premium meditation gets a
-  // specific "this is premium" error instead of the more general
-  // "already_generated" lock message. Free meditations fall through to
-  // the existing free-tier rules below unchanged.
+  // Premium tier guard — runs BEFORE the monthly quota check so a
+  // non-premium user trying to generate a premium meditation gets a
+  // specific "this is premium" error instead of the generic monthly-
+  // quota message. Free meditations fall through to the monthly
+  // logic below unchanged.
   if (await isMeditationLockedForUser(meditation, user)) {
     res.status(403).json({
       error: "premium_required",
@@ -544,64 +668,60 @@ router.post(
     return;
   }
 
-  // One-and-done lock: once a free user has had a successful generation,
-  // no further generations are allowed — even for the same meditation.
+  // ─── Per-user monthly quota (Task #441) ─────────────────────────────
   //
-  // EXCEPTIONS (both for a locked user requesting their already-chosen
-  // meditation only — never another one):
+  // Both free (1/mo) and paid (3/mo) users now share the same monthly
+  // bucket; the counter rolls over to 0 on the first request of a new
+  // UTC calendar month. Bulk runs are coalesced into a single slot via
+  // the optional client-supplied `runId`.
   //
-  //   (a) "renderVersion bump" recovery — server bumped
-  //       AUDIO_RENDER_VERSION since the user's last render, and the
-  //       client sees a cache miss. We re-render under the new key.
-  //       Detected by: at least one cloud row exists for this
-  //       (user, voice, meditation, textHash) but not at the current
-  //       renderVersion. Naturally one-shot per bump because the new
-  //       persist immediately upserts the current-version row.
+  // Cache hits earlier in this handler never reach this point — only
+  // requests that are about to spend an ElevenLabs render do — so
+  // streaming an already-rendered file is never billed against the
+  // monthly quota.
   //
-  //   (b) "legacy seed" self-heal — task-236 case: a user generated
-  //       audio before persist was reliable, so they are locked but
-  //       have ZERO cloud rows for this meditation AND no disk hit
-  //       (which would have backfilled at Layer 1 above). One safe
-  //       re-render seeds the missing row. Naturally one-shot because
-  //       the persist creates the row, so the next attempt would fall
-  //       under (a) or just download from cloud directly.
-  //
-  // Neither exception advances `meditationGeneratedAt` (the lock), so a
-  // user can never burn a second free credit through this path.
-
-  // Per-user quota gates. We compute these here — AFTER the disk + cloud
-  // cache layers above (which serve already-paid-for audio) but BEFORE
-  // any check that could trigger a billable ElevenLabs render. Cache
-  // hits never count against either cap; only fresh renders do.
-  //
-  // The quota check + counter increment happens atomically further
-  // down via `db.transaction(...) ... FOR UPDATE`. The pre-flight
-  // checks here are still useful (cheap, give precise error codes)
-  // but they are NOT load-bearing — the same checks re-run inside the
-  // transaction under a row lock so two concurrent /generate calls
-  // can never both squeak past the cap.
+  // The quota check + counter increment happen atomically below via
+  // `db.transaction(...) ... FOR UPDATE`. The pre-flight checks here
+  // are useful for clear error codes but are NOT load-bearing — the
+  // same checks re-run inside the transaction under a row lock so two
+  // concurrent /generate calls can never both squeak past the cap.
   const isUnlimited = isUnlimitedEmail(user.email);
   const isPremium = await isPremiumUser(user);
   const monthKey = currentMonthKey();
+  const cap = monthlyGenerationCap({ email: user.email, isPremium });
 
-  const isLocked = hasUsedFreeGeneration(user);
-  if (isLocked && user.chosenMeditationId !== meditation.id) {
-    res.status(403).json({
-      error: "already_generated",
-      message: ALREADY_GENERATED_MESSAGE,
-    });
-    return;
-  }
-
-  // Self-heal precondition lookup. Determined OUTSIDE the reservation
-  // tx because the cloud-row state isn't contended on (per-user audio
-  // rows aren't written by other concurrent generate calls). The
-  // outcome is a single boolean we hand to the reservation: "this
-  // locked free user is allowed to re-render without burning a credit
-  // because we are recovering from either a renderVersion bump or a
-  // legacy missing cloud row."
+  // Self-heal precondition lookup (for the rare "locked-but-needs-to-
+  // re-render" recovery path). Determined OUTSIDE the reservation tx
+  // because the cloud-row state isn't contended on. The outcome is a
+  // boolean handed to the reservation: "this user is allowed to
+  // re-render their already-chosen meditation without burning a slot
+  // because we're recovering from a renderVersion bump or a legacy
+  // missing cloud row."
+  //
+  // Trigger conditions (all must hold):
+  //   • free user (paid users always have monthly slots to spend)
+  //   • requesting their `chosenMeditationId` specifically
+  //   • monthly quota already exhausted
+  //   • no current-renderVersion row on the cloud
+  //
+  // Either of:
+  //   (a) "renderVersion bump" — server bumped AUDIO_RENDER_VERSION
+  //       since the user's last render. We re-render under the new key.
+  //   (b) "legacy seed" (task-236) — user generated audio before
+  //       persist was reliable, so they have ZERO cloud rows. One safe
+  //       re-render seeds the missing row.
   let isSelfHealAllowed = false;
-  if (isLocked && user.chosenMeditationId === meditation.id) {
+  const monthlyUsed =
+    user.paidGenerationsMonthKey === monthKey
+      ? user.paidGenerationsCount ?? 0
+      : 0;
+  const quotaExhausted = !isUnlimited && monthlyUsed >= cap;
+  if (
+    !isPremium &&
+    !isUnlimited &&
+    quotaExhausted &&
+    user.chosenMeditationId === meditation.id
+  ) {
     let currentVersionRow: Awaited<
       ReturnType<typeof findUserAudioAsset>
     > = null;
@@ -628,54 +748,38 @@ router.post(
         "[generate] self-heal precondition lookup failed",
       );
     }
-    if (currentVersionRow) {
-      // Exception doesn't apply — user already has the current-version
-      // render in the cloud. Mobile should rehydrate, not regenerate.
-      res.status(403).json({
-        error: "already_generated",
-        message: ALREADY_GENERATED_MESSAGE,
-      });
-      return;
-    }
-    isSelfHealAllowed = true;
-    if (anyVersionRow) {
-      req.log.info(
-        {
-          userId: user.id,
-          email: user.email,
-          meditationId: meditation.id,
-          existingRenderVersion: anyVersionRow.renderVersion,
-          newRenderVersion: AUDIO_RENDER_VERSION,
-        },
-        "[generate] renderVersion-bump re-render for locked user",
-      );
-    } else {
-      req.log.info(
-        {
-          userId: user.id,
-          email: user.email,
-          meditationId: meditation.id,
-          voiceId: user.customVoiceId,
-          renderVersion: AUDIO_RENDER_VERSION,
-        },
-        "[generate] legacy self-heal seed for locked user with no cloud row",
-      );
+    if (!currentVersionRow) {
+      isSelfHealAllowed = true;
+      if (anyVersionRow) {
+        req.log.info(
+          {
+            userId: user.id,
+            email: user.email,
+            meditationId: meditation.id,
+            existingRenderVersion: anyVersionRow.renderVersion,
+            newRenderVersion: AUDIO_RENDER_VERSION,
+          },
+          "[generate] renderVersion-bump re-render under exhausted quota",
+        );
+      } else {
+        req.log.info(
+          {
+            userId: user.id,
+            email: user.email,
+            meditationId: meditation.id,
+            voiceId: user.customVoiceId,
+            renderVersion: AUDIO_RENDER_VERSION,
+          },
+          "[generate] legacy self-heal seed under exhausted quota",
+        );
+      }
     }
   }
 
-  // Enforce that we only generate for the user's chosen meditation (free flow = 1 meditation).
-  // Unlimited owners are exempt — they can generate any meditation, any number of times.
-  if (
-    !isUnlimitedEmail(user.email) &&
-    user.chosenMeditationId &&
-    user.chosenMeditationId !== meditation.id
-  ) {
-    res.status(403).json({
-      error: "wrong_meditation",
-      message: "Your free upgrade covers a different meditation.",
-    });
-    return;
-  }
+  // Premium-only meditations are gated above. For free meditations,
+  // ANY signed-in user may generate them — no longer restricted to a
+  // single chosen meditation. The previous `wrong_meditation` gate is
+  // replaced by the monthly-quota machinery below.
 
   // ─── Atomic quota reservation ──────────────────────────────────────
   //
@@ -685,18 +789,21 @@ router.post(
   // `/generate` calls firing in parallel can no longer both observe
   // a stale "you have credits" snapshot before either commits.
   //
+  // The runId mechanism makes a bulk run cost ONE slot total: the
+  // first call for a (userId, runId) pair burns one slot; subsequent
+  // calls in the same run skip the increment but still proceed to
+  // render. The reservation registry holds entries for an hour.
+  //
   // On any downstream failure (ElevenLabs render or cloud persist) we
   // issue a refund tx that decrements the counter by one with a
-  // `GREATEST(... - 1, 0)` floor — concurrency-safe even if other
-  // concurrent successes also incremented the same column in between.
-  //
-  // The self-heal exception path (locked free user recovering from a
-  // renderVersion bump / legacy-empty cloud) skips the increment, so
-  // it is also exempt from the refund.
-  type ReservationMode = "unlimited" | "premium" | "free" | "self_heal";
+  // `GREATEST(... - 1, 0)` floor — concurrency-safe.
+  type ReservationMode = "unlimited" | "monthly" | "run_member" | "self_heal";
   type Reservation =
     | { kind: "ok"; mode: ReservationMode }
-    | { kind: "denied"; reason: "monthly_quota_exceeded" | "already_generated" };
+    | { kind: "denied"; reason: "monthly_quota_exceeded" };
+
+  const runAlreadyReservesSlot =
+    runId !== null && isRunSlotAlreadyReserved(user.id, runId);
 
   const reservation: Reservation = await db.transaction(async (tx) => {
     const lockedRows = await tx
@@ -707,99 +814,102 @@ router.post(
     const locked = lockedRows[0];
     if (!locked) {
       // Should never happen — `requireAuth` already loaded this user.
-      return { kind: "denied", reason: "already_generated" };
+      return { kind: "denied", reason: "monthly_quota_exceeded" };
     }
-    const lockedPaidCount =
+    const lockedMonthlyCount =
       locked.paidGenerationsMonthKey === monthKey
         ? locked.paidGenerationsCount ?? 0
         : 0;
-    const lockedFreeCount = locked.freeGenerationsUsed ?? 0;
-    const lockedIsLocked = lockedFreeCount >= FREE_GENERATIONS_LIFETIME_CAP;
     const now = new Date();
 
     if (isUnlimited) {
       return { kind: "ok", mode: "unlimited" };
     }
-    if (isPremium) {
-      if (lockedPaidCount >= PAID_GENERATIONS_PER_MONTH_CAP) {
-        return { kind: "denied", reason: "monthly_quota_exceeded" };
-      }
+    // Run-member: this runId already burned its slot earlier in the
+    // run. Subsequent calls render without further consumption.
+    if (runAlreadyReservesSlot) {
+      // Touch updatedAt so /me payloads stay fresh, but don't move
+      // the counter.
       await tx
         .update(usersTable)
-        .set({
-          paidGenerationsCount: lockedPaidCount + 1,
-          paidGenerationsMonthKey: monthKey,
-          updatedAt: now,
-        })
+        .set({ updatedAt: now })
         .where(eq(usersTable.id, user.id));
-      return { kind: "ok", mode: "premium" };
+      return { kind: "ok", mode: "run_member" };
     }
-    // Free user
-    if (lockedIsLocked) {
+    // Need to spend a fresh slot. Free quota exhausted users get the
+    // self-heal exception only.
+    if (lockedMonthlyCount >= cap) {
       if (isSelfHealAllowed) {
         return { kind: "ok", mode: "self_heal" };
       }
-      return { kind: "denied", reason: "already_generated" };
+      return { kind: "denied", reason: "monthly_quota_exceeded" };
+    }
+    // Burn one slot. Set meditationGeneratedAt the FIRST time we burn
+    // a free slot so legacy clients keying on it don't break.
+    const setUpdatedFields: {
+      paidGenerationsCount: number;
+      paidGenerationsMonthKey: string;
+      updatedAt: Date;
+      meditationGeneratedAt?: Date;
+    } = {
+      paidGenerationsCount: lockedMonthlyCount + 1,
+      paidGenerationsMonthKey: monthKey,
+      updatedAt: now,
+    };
+    if (!isPremium && !locked.meditationGeneratedAt) {
+      setUpdatedFields.meditationGeneratedAt = now;
     }
     await tx
       .update(usersTable)
-      .set({
-        freeGenerationsUsed: lockedFreeCount + 1,
-        meditationGeneratedAt: now,
-        updatedAt: now,
-      })
+      .set(setUpdatedFields)
       .where(eq(usersTable.id, user.id));
-    return { kind: "ok", mode: "free" };
+    return { kind: "ok", mode: "monthly" };
   });
 
   if (reservation.kind === "denied") {
-    if (reservation.reason === "monthly_quota_exceeded") {
-      req.log.info(
-        { userId: user.id, email: user.email, monthKey },
-        "[generate] paid monthly quota reached (atomic check)",
-      );
-      res.status(403).json({
-        error: "monthly_quota_exceeded",
-        message:
-          "You've used all your generations this month. Your quota resets next month.",
-      });
-      return;
-    }
+    req.log.info(
+      { userId: user.id, email: user.email, monthKey, isPremium, cap },
+      "[generate] monthly quota reached (atomic check)",
+    );
     res.status(403).json({
-      error: "already_generated",
-      message: ALREADY_GENERATED_MESSAGE,
+      error: "monthly_quota_exceeded",
+      message: MONTHLY_QUOTA_EXCEEDED_MESSAGE,
     });
     return;
   }
 
-  // Refund helper — reverses the counter change made above. Used on
-  // any downstream failure (ElevenLabs error, persist failure, unexpected
-  // throw). Concurrency-safe via GREATEST: a parallel successful
-  // generate that incremented in between still leaves the visible
-  // counter at the correct net value.
+  // Mark the run slot as reserved AFTER the tx succeeds so a failed
+  // tx doesn't poison the registry.
+  if (
+    runId !== null &&
+    !runAlreadyReservesSlot &&
+    reservation.mode === "monthly"
+  ) {
+    markRunSlotReserved(user.id, runId);
+  }
+
+  // Refund helper — reverses the counter change made above. Concurrency-
+  // safe via GREATEST: a parallel successful generate that incremented
+  // in between still leaves the visible counter at the correct net
+  // value. Run-member and self-heal modes never advanced the counter
+  // so they have nothing to refund.
   const reservationMode = reservation.mode;
   const refundReservation = async () => {
-    if (reservationMode === "unlimited" || reservationMode === "self_heal") {
+    if (
+      reservationMode === "unlimited" ||
+      reservationMode === "self_heal" ||
+      reservationMode === "run_member"
+    ) {
       return;
     }
     try {
-      if (reservationMode === "premium") {
-        await db
-          .update(usersTable)
-          .set({
-            paidGenerationsCount: sql`GREATEST(${usersTable.paidGenerationsCount} - 1, 0)`,
-            updatedAt: new Date(),
-          })
-          .where(eq(usersTable.id, user.id));
-      } else if (reservationMode === "free") {
-        await db
-          .update(usersTable)
-          .set({
-            freeGenerationsUsed: sql`GREATEST(${usersTable.freeGenerationsUsed} - 1, 0)`,
-            updatedAt: new Date(),
-          })
-          .where(eq(usersTable.id, user.id));
-      }
+      await db
+        .update(usersTable)
+        .set({
+          paidGenerationsCount: sql`GREATEST(${usersTable.paidGenerationsCount} - 1, 0)`,
+          updatedAt: new Date(),
+        })
+        .where(eq(usersTable.id, user.id));
     } catch (refundErr) {
       // Surface but don't throw — the user-visible 5xx already covers
       // the failure; a refund failure is a stuck-credit issue we'll
@@ -1292,17 +1402,17 @@ router.get("/audio/:meditationId", requireAuth, async (req, res) => {
     return;
   }
 
-  // Tier-aware gate: a free user (including a former premium user past
-  // their billing period) may only stream their previously-rendered
-  // custom audio for `chosenMeditationId`. Other meditations they
-  // previously generated as premium stay in cloud storage but are no
-  // longer streamable. The mobile resolver catches this 403, evicts
-  // the local cache entry, and falls back to the bundled narrator.
-  // Premium users (and the unlimited-email allowlist, which
-  // `isPremiumUser` resolves as premium) hit this path with no
-  // restriction.
+  // Tier-aware gate (Task #441): a free user may stream the custom-
+  // voice render for any FREE meditation (since they can now generate
+  // any of the 4 free meditations under the monthly-quota model).
+  // Premium-only meditations remain gated. Premium users (and the
+  // unlimited-email allowlist, which `isPremiumUser` resolves as
+  // premium) hit this path with no restriction.
+  //
+  // The mobile resolver catches this 403, evicts the local cache
+  // entry, and falls back to the bundled narrator.
   const isPremium = await isPremiumUser(user);
-  if (!isPremium && user.chosenMeditationId !== meditation.id) {
+  if (!isPremium && !meditation.isFree) {
     req.log.info(
       {
         userId: user.id,
@@ -1310,7 +1420,7 @@ router.get("/audio/:meditationId", requireAuth, async (req, res) => {
         meditationId: meditation.id,
         chosenMeditationId: user.chosenMeditationId,
       },
-      "[audio] custom audio refused — non-premium user, not chosen meditation",
+      "[audio] custom audio refused — non-premium user on premium meditation",
     );
     res.status(403).json({
       error: "premium_required",
@@ -1550,23 +1660,10 @@ router.post(
       ? ALLOWED_CLONE_MIME_TYPES[audioMimeType.toLowerCase()]
       : DEFAULT_CLONE_MIME;
 
-  // One-and-done lock applies to the clone endpoint too — otherwise a
-  // FREE locked user could replace their voice and effectively
-  // re-generate. Premium users (and unlimited-email accounts) are
-  // exempt: they need to be able to record / re-record their voice
-  // from the Profile tab without ever hitting this gate (Task #342).
-  // `hasUsedFreeGeneration` already short-circuits to `false` for
-  // unlimited emails, so the explicit `isPremium` check here covers
-  // paying RC subscribers who happened to exhaust their free
-  // generations before upgrading.
-  const isPremium = await isPremiumUser(user);
-  if (!isPremium && hasUsedFreeGeneration(user)) {
-    res.status(403).json({
-      error: "already_generated",
-      message: ALREADY_GENERATED_MESSAGE,
-    });
-    return;
-  }
+  // Re-recording a voice is FREE under the monthly-quota model
+  // (Task #441): the user spends a slot only on /generate, never on
+  // /clone-voice. Premium and free alike can re-record any time, and
+  // the quota check happens when they next try to render audio.
 
   // If user already has a voice, delete it first so we don't pile up at ElevenLabs
   if (user.customVoiceId) {

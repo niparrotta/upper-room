@@ -81,12 +81,22 @@ export interface PublicUser {
    */
   meditationGeneratedAt: string | null;
   /**
-   * Server-computed authoritative lock flag. Allowlisted "unlimited" emails
-   * (e.g. the project owner) always read as `false` here regardless of the
-   * raw markers. Newer servers always include it; we keep the marker-based
-   * fallback below for older payloads.
+   * Legacy "no remaining monthly quota" flag (Task #441 — was a
+   * lifetime lock, now derived from the monthly counter). Allowlisted
+   * "unlimited" emails always read as `false`. Prefer the
+   * `generationsRemainingThisMonth` field below for new code.
    */
   freeGenerationUsed?: boolean;
+  /**
+   * Monthly generation quota (Task #441). All users (free and paid)
+   * share the same monthly bucket — free=1/mo, paid=3/mo, unlimited
+   * accounts get `null` here so the UI can render "Unlimited".
+   */
+  generationsUsedThisMonth?: number;
+  generationsRemainingThisMonth?: number | null;
+  generationsCapThisMonth?: number | null;
+  /** ISO-8601 timestamp when the monthly counter resets (next UTC month). */
+  generationsResetAt?: string;
   /**
    * Server-computed tier label. Drives every "Free" vs "Premium" indicator
    * across the app (Profile, Library, upgrade flow). Newer servers always
@@ -101,17 +111,20 @@ export interface PublicUser {
 }
 
 /**
- * Mirrors the server-side `hasUsedFreeGeneration` helper. Prefers the
- * authoritative `freeGenerationUsed` flag when the server provides it
- * (which also encodes the unlimited-email allowlist) and otherwise falls
- * back to the `meditationGeneratedAt` marker. We deliberately do NOT
- * treat `customVoiceId + chosenMeditationId` as a lock — see the field
- * doc above.
+ * "Has the user run out of monthly generations?" (Task #441 — formerly
+ * a lifetime lock; the helper name is kept for back-compat with all the
+ * upgrade-flow call sites that key on it.) Prefers the authoritative
+ * `freeGenerationUsed` flag when the server provides it, otherwise
+ * derives from the new monthly fields, with a final marker-based
+ * fallback for very old payloads.
  */
 export function hasUsedFreeGeneration(user: PublicUser | null): boolean {
   if (!user) return false;
   if (typeof user.freeGenerationUsed === "boolean") {
     return user.freeGenerationUsed;
+  }
+  if (typeof user.generationsRemainingThisMonth === "number") {
+    return user.generationsRemainingThisMonth <= 0;
   }
   return Boolean(user.meditationGeneratedAt);
 }
@@ -571,6 +584,7 @@ export async function apiCloneVoice(
 export async function apiGenerateAudio(
   token: string,
   meditationId: string,
+  runId?: string | null,
 ): Promise<ArrayBuffer> {
   const res = await apiFetch(`${BASE_URL}/api/meditations/generate`, {
     method: "POST",
@@ -578,7 +592,9 @@ export async function apiGenerateAudio(
       "Content-Type": "application/json",
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ meditationId }),
+    body: JSON.stringify(
+      runId ? { meditationId, runId } : { meditationId },
+    ),
   });
   if (!res.ok) {
     // Typed throw so the bulk-generate loop can branch on

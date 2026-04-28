@@ -252,7 +252,7 @@ interface MeditationContextType {
    * user has no custom voice, or the user is not entitled
    * (premium / unlimited owner).
    */
-  startBulkGenerate: () => void;
+  startBulkGenerate: (idsToGenerate?: string[]) => void;
   /** Cancel an in-progress bulk run after the current item completes. */
   cancelBulkGenerate: () => void;
   /** Re-run bulk generation for just the meditations that failed. */
@@ -2499,8 +2499,13 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     null,
   );
 
+  // Tracks the runId of the last bulk-generate sweep so the
+  // "Retry failed" path can reuse it and not double-charge the
+  // monthly slot (Task #441).
+  const lastBulkRunIdRef = useRef<string | null>(null);
+
   const runBulkGenerate = useCallback(
-    async (idsToGenerate: string[]) => {
+    async (idsToGenerate: string[], options?: { reuseRunId?: boolean }) => {
       // Synchronous mutex — set the flag *before* awaiting anything so a
       // double-tap during the cache scan cannot launch a second run.
       // Cleared in `finally` no matter what so we never wedge in "running".
@@ -2516,6 +2521,20 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       const startToken = token;
       const startVoiceId = customVoiceIdRef.current;
       const startUserId = user?.id ?? null;
+
+      // One bulk-run id is sent with every /generate call inside this
+      // sweep so the server coalesces all N renders into a single
+      // monthly-quota slot (Task #441). Retries (the "Retry failed"
+      // button below) reuse the previous run's id so they don't
+      // double-charge. Using `Date.now()` + a random suffix keeps
+      // this dependency-free and unique across devices.
+      const runId =
+        options?.reuseRunId && lastBulkRunIdRef.current
+          ? lastBulkRunIdRef.current
+          : `run_${Date.now().toString(36)}_${Math.random()
+              .toString(36)
+              .slice(2, 10)}`;
+      lastBulkRunIdRef.current = runId;
 
       try {
         if (!startToken || !startVoiceId) {
@@ -2636,6 +2655,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
                 startVoiceId,
                 meditation.textVersion,
                 startToken,
+                runId,
               );
               succeeded += 1;
             }
@@ -2732,21 +2752,28 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     [token, user, showPlaybackError],
   );
 
-  const startBulkGenerate = useCallback(() => {
-    // Entitlement guard mirrors the server: only premium / unlimited
-    // users may generate beyond their one free meditation. Free users
-    // who managed to call this anyway just no-op with a clear toast.
-    if (!user || !user.customVoiceId) {
-      showPlaybackError("Record your voice first.");
-      return;
-    }
-    if (!isPremiumUser(user)) {
-      showPlaybackError("Premium required to generate every meditation.");
-      return;
-    }
-    if (bulkRunningRef.current) return;
-    void runBulkGenerate(MEDITATIONS.map((m) => m.id));
-  }, [user, runBulkGenerate, showPlaybackError]);
+  const startBulkGenerate = useCallback(
+    (idsToGenerate?: string[]) => {
+      // Under the monthly-quota model (Task #441) BOTH free and paid
+      // tiers can run a bulk sweep — the server reservation registry
+      // coalesces every render in one runId into a single quota slot.
+      // Caller chooses which meditations to include (free clients pass
+      // just the 4 isFree ids; premium passes all 25). If no list is
+      // supplied we default to every meditation, preserving the
+      // pre-task-441 callsite.
+      if (!user || !user.customVoiceId) {
+        showPlaybackError("Record your voice first.");
+        return;
+      }
+      if (bulkRunningRef.current) return;
+      const ids =
+        idsToGenerate && idsToGenerate.length > 0
+          ? idsToGenerate
+          : MEDITATIONS.map((m) => m.id);
+      void runBulkGenerate(ids);
+    },
+    [user, runBulkGenerate, showPlaybackError],
+  );
 
   const cancelBulkGenerate = useCallback(() => {
     if (!bulkRunningRef.current) {
@@ -2762,7 +2789,10 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   const retryFailedBulkGenerate = useCallback(() => {
     if (bulkGenStatus.state !== "completed") return;
     if (bulkGenStatus.failedIds.length === 0) return;
-    void runBulkGenerate(bulkGenStatus.failedIds);
+    // Reuse the previous run's runId so the server doesn't bill the
+    // monthly slot twice for what's conceptually one "regenerate all"
+    // intent (Task #441).
+    void runBulkGenerate(bulkGenStatus.failedIds, { reuseRunId: true });
   }, [bulkGenStatus, runBulkGenerate]);
 
   // ─── Needs-update banner (Task #385) ────────────────────────────────────

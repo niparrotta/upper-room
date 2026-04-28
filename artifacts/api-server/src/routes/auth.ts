@@ -33,6 +33,7 @@ import {
 import { deleteUserAudioCache } from "../lib/audioCache";
 import { deleteAllUserAudioAssets } from "../lib/userAudioStore";
 import { sendEmail } from "../lib/email";
+import { getMonthlyQuotaInfo } from "./meditations";
 
 const router = Router();
 
@@ -93,19 +94,28 @@ const updateProfileSchema = z.object({
 });
 
 /**
- * Mirror of `hasUsedFreeGeneration` in routes/meditations.ts so the public
- * user payload can carry an authoritative server-computed lock flag. We
- * include this separately from the raw markers so allowlisted "unlimited"
- * accounts always read as not-locked even when they DO have a stored
- * meditationGeneratedAt timestamp.
- *
- * Lock state is driven by `freeGenerationsUsed >= FREE_GENERATIONS_LIFETIME_CAP`.
- * Keep this constant in sync with the value in routes/meditations.ts.
+ * Server-computed monthly quota snapshot (Task #441). Drives the
+ * "X library generations remaining this month." line in the Profile
+ * voice section and the legacy `freeGenerationUsed` flag (true when
+ * remaining === 0 for non-unlimited accounts).
  */
-const FREE_GENERATIONS_LIFETIME_CAP = 2;
-function freeGenerationUsed(user: User): boolean {
-  if (isUnlimitedEmail(user.email)) return false;
-  return (user.freeGenerationsUsed ?? 0) >= FREE_GENERATIONS_LIFETIME_CAP;
+async function quotaSnapshotFor(user: User): Promise<{
+  used: number;
+  remaining: number;
+  cap: number;
+  resetAt: string;
+  unlimited: boolean;
+  isPremium: boolean;
+}> {
+  const tier = await getUserTier(user);
+  const isPremium = tier === "premium";
+  const info = getMonthlyQuotaInfo({
+    email: user.email,
+    isPremium,
+    paidGenerationsCount: user.paidGenerationsCount,
+    paidGenerationsMonthKey: user.paidGenerationsMonthKey,
+  });
+  return { ...info, isPremium };
 }
 
 /**
@@ -236,6 +246,7 @@ async function tryCreateSession(
 }
 
 async function publicUser(user: User) {
+  const quota = await quotaSnapshotFor(user);
   return {
     id: user.id,
     email: user.email,
@@ -244,7 +255,24 @@ async function publicUser(user: User) {
     customVoiceName: user.customVoiceName,
     chosenMeditationId: user.chosenMeditationId,
     meditationGeneratedAt: user.meditationGeneratedAt,
-    freeGenerationUsed: freeGenerationUsed(user),
+    /**
+     * Legacy "no remaining quota this month" flag (Task #441 — was a
+     * lifetime lock; now derived from the monthly counter). Kept for
+     * back-compat with older clients that still key on it. New clients
+     * should prefer the `generations*` fields below.
+     */
+    freeGenerationUsed: !quota.unlimited && quota.remaining === 0,
+    /**
+     * Monthly quota snapshot (Task #441). All clients render the
+     * "X library generations remaining this month." line off these.
+     * `generationsRemainingThisMonth` is `null` for unlimited
+     * accounts (project owner allowlist) so the UI can show
+     * "Unlimited" instead of a number.
+     */
+    generationsUsedThisMonth: quota.used,
+    generationsRemainingThisMonth: quota.unlimited ? null : quota.remaining,
+    generationsCapThisMonth: quota.unlimited ? null : quota.cap,
+    generationsResetAt: quota.resetAt,
     /**
      * Tier label derived server-side from `isPremiumUser` (which
      * queries RevenueCat for the active `premium` entitlement, cached
@@ -254,7 +282,7 @@ async function publicUser(user: User) {
      * include it; older clients can fall back to the existing client
      * mirror in services/access.ts.
      */
-    tier: await getUserTier(user),
+    tier: quota.isPremium ? ("premium" as const) : ("free" as const),
     createdAt: user.createdAt,
   };
 }

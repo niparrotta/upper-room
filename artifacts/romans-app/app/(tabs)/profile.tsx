@@ -30,7 +30,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollViewCompat";
 import { MINI_PLAYER_HEIGHT } from "@/components/MiniPlayer";
-import { PostUpgradeVoiceCard } from "@/components/PostUpgradeVoiceCard";
 import { ReminderPromptSheet } from "@/components/ReminderPromptSheet";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -59,7 +58,6 @@ import {
   apiListDevices,
   apiRevokeDevice,
   apiUpdateProfile,
-  hasUsedFreeGeneration,
   isApiHttpError,
   type DeviceInfo,
 } from "@/services/api";
@@ -682,9 +680,6 @@ export default function ProfileScreen() {
     cancelBulkGenerate,
     retryFailedBulkGenerate,
     voiceLibraryStatus,
-    refreshVoiceLibrary,
-    meditationsNeedingUpdate,
-    updateStaleMeditations,
   } = useMeditation();
   const { restore, refreshCustomerInfo, customerInfo } = useSubscription();
 
@@ -716,11 +711,6 @@ export default function ProfileScreen() {
   // even if they didn't take a screenshot of the original failure.
   const [lastRestoreError, setLastRestoreError] =
     useState<RevenueCatErrorClassification | null>(null);
-  // Also track "Refresh my voice library" busy state for the new
-  // Profile button so taps aren't queued while a pull is in flight.
-  const [voiceLibraryNotice, setVoiceLibraryNotice] = useState<string | null>(
-    null,
-  );
 
   // "Generate all in my voice" entry point: before kicking off the
   // bulk loop, force a fresh read of RevenueCat + API tier. Otherwise
@@ -729,7 +719,7 @@ export default function ProfileScreen() {
   // hit 403 needlessly. After the refresh we delegate to the context
   // action — the underlying entitlement guard there is the source of
   // truth either way.
-  const handleStartBulkGenerate = async () => {
+  const handleStartBulkGenerate = async (idsToGenerate?: string[]) => {
     try {
       await refreshCustomerInfo();
     } catch {
@@ -742,7 +732,7 @@ export default function ProfileScreen() {
       // Same: a stale tier just produces the entitlement
       // completion banner instead of a silent failure.
     }
-    startBulkGenerate();
+    startBulkGenerate(idsToGenerate);
   };
 
   const handleRestoreFromBulk = async () => {
@@ -775,36 +765,11 @@ export default function ProfileScreen() {
     router.push("/upgrade/auth?entry=profile");
   };
 
-  const handleRefreshVoiceLibrary = async () => {
-    setVoiceLibraryNotice(null);
-    const result = await refreshVoiceLibrary();
-    if (!result.ok) {
-      // Leave `voiceLibraryNotice` null on failure — the dedicated
-      // `voiceLibraryStatus.lastRefreshError` block in the UI renders
-      // the actual error message in the right colour. Showing a
-      // misleading "Already up to date" here on failure (the previous
-      // bug) hid sync issues from the user.
-      return;
-    }
-    if (result.skipped) return;
-    // "Already up to date" is only honest when this device actually
-    // holds every meditation the user is entitled to in their voice.
-    // When `missing > 0` we surface the actionable count instead — the
-    // post-upgrade card right above this row carries the matching
-    // one-tap "Generate the rest in your voice" CTA.
-    if (result.missing > 0) {
-      setVoiceLibraryNotice(
-        `${result.downloaded > 0 ? `Pulled ${result.downloaded} new file${result.downloaded === 1 ? "" : "s"}. ` : ""}` +
-          `${result.missing} of ${result.total} still need to be generated in your voice.`,
-      );
-      return;
-    }
-    setVoiceLibraryNotice(
-      result.downloaded > 0
-        ? `Pulled ${result.downloaded} new file${result.downloaded === 1 ? "" : "s"} from the cloud.`
-        : "Already up to date.",
-    );
-  };
+  // The standalone "Refresh my voice library" button was removed in
+  // Task #441 (everything funnels through the single primary CTA).
+  // The auto-rehydrate path inside MeditationContext continues to
+  // populate `voiceLibraryStatus.lastRefreshError` on failure, which
+  // the consolidated card surfaces inline.
 
   const topPad = Platform.OS === "web" ? 67 + 16 : insets.top + 16;
   const baseBotPad = Platform.OS === "web" ? 34 + 220 : insets.bottom + 220;
@@ -815,7 +780,6 @@ export default function ProfileScreen() {
   const chosenMeditation = user?.chosenMeditationId
     ? MEDITATIONS.find((m) => m.id === user.chosenMeditationId) ?? null
     : null;
-  const isLocked = hasUsedFreeGeneration(user);
   // Tier indicator drives the Plan section. Reads the server-stamped
   // `tier` field via `isPremiumUser` (with the email-allowlist mirror as
   // a defensive fallback for older payloads). Signed-out users have no
@@ -833,9 +797,64 @@ export default function ProfileScreen() {
   // payloads issued before those flags existed). Premium users
   // always see the section so they can re-record / bulk-generate /
   // refresh / delete.
-  const showYourVoiceSection =
-    !!user &&
-    (isPremium || (!hasUsedFreeGeneration(user) && !user.customVoiceId));
+  // Always show the Your Voice section for any signed-in user under the
+  // monthly-quota model (Task #441). Free users with a saved voice
+  // need to see their monthly counter and the single primary action;
+  // free users without a voice still see the "Record my voice" empty
+  // state.
+  const showYourVoiceSection = !!user;
+
+  // ─── Monthly quota line (Task #441) ─────────────────────────────────────
+  // Surfaces the per-user "N library generations remaining this month"
+  // line right inside the Your Voice card. We prefer the server-stamped
+  // fields on `user` (always present on a freshly-issued payload) and
+  // treat `null` as the unlimited-allowlist signal. Older payloads
+  // missing the fields fall back to "—" which the UI hides.
+  const quotaCap =
+    typeof user?.generationsCapThisMonth === "number"
+      ? user.generationsCapThisMonth
+      : null;
+  const quotaRemaining =
+    typeof user?.generationsRemainingThisMonth === "number"
+      ? user.generationsRemainingThisMonth
+      : null;
+  const quotaUnlimited =
+    user?.generationsCapThisMonth === null ||
+    user?.generationsRemainingThisMonth === null;
+  const quotaResetAt = user?.generationsResetAt ?? null;
+  const quotaResetLabel = (() => {
+    if (!quotaResetAt) return null;
+    try {
+      const d = new Date(quotaResetAt);
+      return d.toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+      });
+    } catch {
+      return null;
+    }
+  })();
+  const quotaLine: string | null = (() => {
+    if (!user) return null;
+    if (quotaUnlimited) return "Unlimited library generations.";
+    if (quotaRemaining === null || quotaCap === null) return null;
+    const noun =
+      quotaCap === 1 ? "library generation" : "library generations";
+    if (quotaRemaining === 0) {
+      return quotaResetLabel
+        ? `0 of ${quotaCap} ${noun} this month — resets ${quotaResetLabel}.`
+        : `0 of ${quotaCap} ${noun} this month.`;
+    }
+    return `${quotaRemaining} of ${quotaCap} ${noun} remaining this month.`;
+  })();
+
+  // List of meditation ids the primary action should refresh. Free
+  // users only get the four `isFree` meditations; premium / unlimited
+  // users get every active meditation. Computed once so the button
+  // label can show the count.
+  const refreshTargetIds = isPremium
+    ? MEDITATIONS.map((m) => m.id)
+    : MEDITATIONS.filter((m) => m.isFree).map((m) => m.id);
 
   /**
    * Long-press the Plan card to dump the active RC configuration +
@@ -2034,22 +2053,100 @@ export default function ProfileScreen() {
               title="Your Voice"
               subtitle={
                 user.customVoiceId
-                  ? "Your custom-voice meditation"
-                  : isLocked
-                    ? "Premium unlocks more voice meditations"
-                    : "Hear one meditation in your own voice — free"
+                  ? "Your meditations in your own voice"
+                  : "Record once, hear yourself in every meditation"
               }
               colors={colors}
             />
 
-            {user.customVoiceId ? (
-              // Voice-on-file card. Gated on `customVoiceId` ALONE so the
-              // bulk-generate, library-refresh, and re-record/delete
-              // actions remain reachable even when `chosenMeditationId`
-              // is null (task-314: an unlimited / premium account that
-              // re-recorded after a server-side reset can still hit
-              // "Generate all in my voice" without first having to pick
-              // a chosen meditation).
+            {/* Task #441: ONE consolidated card. Empty state shows
+                "Record my voice"; voice-on-file shows status + a single
+                tier-appropriate primary action + small Re-record /
+                Delete row. Bulk progress (running / completed) renders
+                inline below the primary CTA via BulkGenerateBlock so
+                the user sees status without leaving Profile, but we no
+                longer surface separate banners for stale meditations,
+                post-upgrade nudges, or library-refresh — they're all
+                folded into the single CTA. */}
+            {!user.customVoiceId ? (
+              // ─── Empty state: no voice on file yet. ────────────────
+              // Free and premium users alike land here when they have
+              // never recorded; the CTA points at the tier-correct
+              // entry (Premium → voice-only record route; Free →
+              // upgrade flow which still walks them through their
+              // first free generation).
+              <View
+                style={[
+                  styles.card,
+                  {
+                    backgroundColor: "rgba(255,255,255,0.025)",
+                    borderColor: "rgba(212,175,55,0.28)",
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.cardTitle,
+                    { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                  ]}
+                >
+                  Use your own voice
+                </Text>
+                <Text
+                  style={[
+                    styles.cardBody,
+                    {
+                      color: colors.creamMuted,
+                      fontFamily: "Inter_400Regular",
+                    },
+                  ]}
+                >
+                  {isPremium
+                    ? "Affirmations land deeper in your own voice. Record a short sample and we'll save it as your custom voice."
+                    : "Affirmations land deeper in your own voice. Record a short sample and your free monthly generation lets you hear it back."}
+                </Text>
+                {quotaLine ? (
+                  <Text
+                    style={[
+                      styles.cardBody,
+                      {
+                        color: colors.gold,
+                        fontFamily: "Inter_500Medium",
+                        marginTop: -4,
+                      },
+                    ]}
+                  >
+                    {quotaLine}
+                  </Text>
+                ) : null}
+                <Pressable
+                  onPress={isPremium ? startVoiceRecord : startUpgrade}
+                  accessibilityRole="button"
+                  accessibilityLabel="Record my voice"
+                  style={({ pressed }) => [
+                    styles.btnPrimary,
+                    {
+                      backgroundColor: colors.gold,
+                      opacity: pressed ? 0.85 : 1,
+                    },
+                  ]}
+                >
+                  <Feather name="mic" size={15} color={colors.deepNavy} />
+                  <Text
+                    style={[
+                      styles.btnPrimaryText,
+                      {
+                        color: colors.deepNavy,
+                        fontFamily: "Inter_600SemiBold",
+                      },
+                    ]}
+                  >
+                    Record my voice
+                  </Text>
+                </Pressable>
+              </View>
+            ) : (
+              // ─── Voice-on-file: ONE card, ONE primary action. ─────
               <View
                 style={[
                   styles.card,
@@ -2077,6 +2174,11 @@ export default function ProfileScreen() {
                     Your voice is ready
                   </Text>
                 </View>
+
+                {/* Library availability + monthly counter, two flat lines
+                    of text — no nested boxes. The first line answers
+                    "what's actually on this device?" and the second
+                    answers "how many more can I generate this month?". */}
                 <Text
                   style={[
                     styles.cardBody,
@@ -2086,154 +2188,53 @@ export default function ProfileScreen() {
                     },
                   ]}
                 >
-                  {chosenMeditation
-                    ? `"${chosenMeditation.title}" plays in your own voice and appears first when you press Loop All. The other three meditations play in your default voice.`
-                    : "Your voice is saved to the cloud. Generate any meditation in your voice from the library, or use the bulk action below."}
+                  {voiceLibraryStatus.total > 0
+                    ? `${voiceLibraryStatus.available} of ${voiceLibraryStatus.total} meditations in your voice on this device.`
+                    : "0 meditations in your voice on this device."}
                 </Text>
-                {isLocked && chosenMeditation ? (
-                  <View
+                {quotaLine ? (
+                  <Text
                     style={[
-                      styles.lockedBanner,
+                      styles.cardBody,
                       {
-                        backgroundColor: colors.highlight,
-                        borderColor: "rgba(212,175,55,0.40)",
+                        color: colors.gold,
+                        fontFamily: "Inter_500Medium",
+                        marginTop: -4,
                       },
                     ]}
                   >
-                    <Feather name="lock" size={14} color={colors.gold} />
-                    <Text
-                      style={[
-                        styles.lockedBannerText,
-                        {
-                          color: colors.cream,
-                          fontFamily: "Inter_500Medium",
-                        },
-                      ]}
-                    >
-                      Free upgrade used — voice and meditation are locked in.
-                    </Text>
-                  </View>
+                    {quotaLine}
+                  </Text>
                 ) : null}
-                {/* "X meditations to update" banner (Task #385). Visible
-                    only to premium users with a custom voice on file
-                    when the server has flagged at least one of their
-                    previously-rendered meditations as stale (admin
-                    edited the text after the user generated it).
-                    "Update now" reuses the existing bulk-generate
-                    pipeline so progress flows into the same status
-                    block below. */}
-                {isPremium && meditationsNeedingUpdate.length > 0 ? (
-                  <View
+                {voiceLibraryStatus.lastRefreshError ? (
+                  <Text
                     style={[
-                      styles.bulkGenBlock,
+                      styles.cardBody,
                       {
-                        backgroundColor: "rgba(212,175,55,0.10)",
-                        borderColor: "rgba(212,175,55,0.45)",
-                        marginBottom: 12,
+                        color: colors.destructive,
+                        fontFamily: "Inter_500Medium",
+                        marginTop: -4,
                       },
                     ]}
-                    accessibilityRole="summary"
-                    accessibilityLabel={`${meditationsNeedingUpdate.length} ${meditationsNeedingUpdate.length === 1 ? "meditation has" : "meditations have"} new text to update in your voice`}
                   >
-                    <View style={styles.bulkGenHeader}>
-                      <Feather
-                        name="refresh-cw"
-                        size={16}
-                        color={colors.gold}
-                      />
-                      <Text
-                        style={[
-                          styles.bulkGenTitle,
-                          {
-                            color: colors.cream,
-                            fontFamily: "Inter_600SemiBold",
-                          },
-                        ]}
-                      >
-                        {meditationsNeedingUpdate.length === 1
-                          ? "1 meditation to update"
-                          : `${meditationsNeedingUpdate.length} meditations to update`}
-                      </Text>
-                    </View>
-                    <Text
-                      style={[
-                        styles.bulkGenSubtle,
-                        {
-                          color: colors.creamMuted,
-                          fontFamily: "Inter_400Regular",
-                        },
-                      ]}
-                    >
-                      The text was updated by the team. Tap below to
-                      re-render in your own voice.
-                    </Text>
-                    <Pressable
-                      onPress={() => updateStaleMeditations()}
-                      disabled={bulkGenStatus.state === "running"}
-                      accessibilityRole="button"
-                      accessibilityLabel="Update meditations now in your voice"
-                      style={({ pressed }) => [
-                        styles.btnPrimary,
-                        {
-                          backgroundColor: colors.gold,
-                          opacity:
-                            bulkGenStatus.state === "running"
-                              ? 0.6
-                              : pressed
-                                ? 0.9
-                                : 1,
-                        },
-                      ]}
-                    >
-                      {bulkGenStatus.state === "running" ? (
-                        <ActivityIndicator
-                          size="small"
-                          color={colors.deepNavy}
-                        />
-                      ) : (
-                        <Feather
-                          name="refresh-cw"
-                          size={16}
-                          color={colors.deepNavy}
-                        />
-                      )}
-                      <Text
-                        style={[
-                          styles.btnPrimaryText,
-                          {
-                            color: colors.deepNavy,
-                            fontFamily: "Inter_600SemiBold",
-                          },
-                        ]}
-                      >
-                        {bulkGenStatus.state === "running"
-                          ? "Updating…"
-                          : "Update now"}
-                      </Text>
-                    </Pressable>
-                  </View>
+                    {voiceLibraryStatus.lastRefreshError}
+                  </Text>
                 ) : null}
-                {/* Post-upgrade nudge — owns its own render policy
-                    (premium + voice on file + missing > 0 + no bulk in
-                    flight) so it disappears once the user kicks off
-                    generation or the library is fully in their voice.
-                    Sits above the BulkGenerateBlock so a freshly-upgraded
-                    user lands on a clear "Generate the remaining N"
-                    affordance before scrolling further. */}
-                <View style={{ marginBottom: 12 }}>
-                  <PostUpgradeVoiceCard />
-                </View>
-                {/* Bulk "generate all in my voice" — premium / unlimited
-                    only. Free users (whose entitlement covers exactly one
-                    meditation) don't see the button at all so we never
-                    tease an action they can't take. The progress + retry
-                    UI lives in the meditation context so it survives
-                    navigation away from Profile. */}
-                {isPremium ? (
+
+                {/* Single primary action. Three branches:
+                    1. Bulk run is in flight or just finished — render
+                       BulkGenerateBlock inline so progress + retry /
+                       restore CTAs flow into the same card.
+                    2. Free user with 0 remaining → Upgrade for more.
+                    3. Otherwise → "Refresh all N in my voice", which
+                       coalesces N renders into one monthly slot via
+                       runId on the server. */}
+                {bulkGenStatus.state === "running" ||
+                bulkGenStatus.state === "completed" ? (
                   <BulkGenerateBlock
                     colors={colors}
                     status={bulkGenStatus}
-                    onStart={handleStartBulkGenerate}
+                    onStart={() => handleStartBulkGenerate(refreshTargetIds)}
                     onCancel={cancelBulkGenerate}
                     onRetry={retryFailedBulkGenerate}
                     onDismiss={cancelBulkGenerate}
@@ -2241,166 +2242,117 @@ export default function ProfileScreen() {
                     onSignInAgain={handleSignInAgainFromBulk}
                     isRestoringEntitlement={restoringEntitlement}
                   />
-                ) : null}
-                {/* "Refresh my voice library" — explicit user-driven mirror
-                    of the automatic sign-in rehydrate. Surfaces the same
-                    "X of Y in your voice on this device" line so the
-                    user always knows what synced down for free vs. what
-                    still needs generating, and lets them re-pull on
-                    demand (e.g. after using another device or a fresh
-                    install). Visible to anyone with a custom voice on
-                    file, including free users on their one entitled
-                    track. */}
-                <View
-                  style={[
-                    styles.bulkGenBlock,
-                    {
-                      backgroundColor: "rgba(255,255,255,0.03)",
-                      borderColor: "rgba(255,255,255,0.16)",
-                      marginTop: 12,
-                    },
-                  ]}
-                >
-                  <View style={styles.bulkGenHeader}>
-                    <Feather name="cloud" size={16} color={colors.gold} />
-                    <Text
-                      style={[
-                        styles.bulkGenTitle,
-                        {
-                          color: colors.cream,
-                          fontFamily: "Inter_600SemiBold",
-                        },
-                      ]}
-                    >
-                      Your voice library
-                    </Text>
-                  </View>
-                  <Text
-                    style={[
-                      styles.bulkGenSubtle,
-                      {
-                        color: colors.creamMuted,
-                        fontFamily: "Inter_400Regular",
-                      },
-                    ]}
-                  >
-                    {voiceLibraryStatus.total > 0
-                      ? `${voiceLibraryStatus.available} of ${voiceLibraryStatus.total} available in your voice on this device.`
-                      : "0 available in your voice on this device."}
-                  </Text>
-                  {voiceLibraryNotice ? (
-                    <Text
-                      style={[
-                        styles.bulkGenSubtle,
-                        {
-                          color: colors.gold,
-                          fontFamily: "Inter_500Medium",
-                        },
-                      ]}
-                    >
-                      {voiceLibraryNotice}
-                    </Text>
-                  ) : voiceLibraryStatus.lastRefreshError ? (
-                    <Text
-                      style={[
-                        styles.bulkGenSubtle,
-                        {
-                          color: colors.destructive,
-                          fontFamily: "Inter_500Medium",
-                        },
-                      ]}
-                    >
-                      {voiceLibraryStatus.lastRefreshError}
-                    </Text>
-                  ) : null}
+                ) : !isPremium && quotaRemaining === 0 ? (
                   <Pressable
-                    onPress={handleRefreshVoiceLibrary}
-                    disabled={voiceLibraryStatus.isRefreshing}
+                    onPress={openPaywall}
                     accessibilityRole="button"
-                    accessibilityLabel="Refresh my voice library from the cloud"
+                    accessibilityLabel="Upgrade to Premium"
                     style={({ pressed }) => [
-                      styles.btnSecondary,
+                      styles.btnPrimary,
                       {
-                        backgroundColor: "rgba(212,175,55,0.10)",
-                        borderColor: "rgba(212,175,55,0.45)",
-                        opacity: voiceLibraryStatus.isRefreshing
-                          ? 0.6
-                          : pressed
-                            ? 0.85
-                            : 1,
+                        backgroundColor: colors.gold,
+                        opacity: pressed ? 0.85 : 1,
                       },
                     ]}
                   >
-                    {voiceLibraryStatus.isRefreshing ? (
-                      <ActivityIndicator size="small" color={colors.gold} />
-                    ) : (
-                      <Feather
-                        name="refresh-ccw"
-                        size={14}
-                        color={colors.gold}
-                      />
-                    )}
+                    <Feather name="star" size={15} color={colors.deepNavy} />
                     <Text
                       style={[
-                        styles.btnSecondaryText,
+                        styles.btnPrimaryText,
                         {
-                          color: colors.gold,
+                          color: colors.deepNavy,
                           fontFamily: "Inter_600SemiBold",
                         },
                       ]}
                     >
-                      {voiceLibraryStatus.isRefreshing
-                        ? "Refreshing…"
-                        : "Refresh my voice library"}
+                      Upgrade for more this month
                     </Text>
                   </Pressable>
-                </View>
-                <View style={styles.voiceStatusActions}>
-                  {isLocked ? null : (
-                    <Pressable
-                      onPress={isPremium ? startVoiceRecord : startUpgrade}
-                      accessibilityRole="button"
-                      accessibilityLabel="Re-record your voice"
-                      style={({ pressed }) => [
-                        styles.btnSecondary,
+                ) : (
+                  <Pressable
+                    onPress={() => handleStartBulkGenerate(refreshTargetIds)}
+                    disabled={
+                      voiceLibraryStatus.isRefreshing ||
+                      (!quotaUnlimited && quotaRemaining === 0)
+                    }
+                    accessibilityRole="button"
+                    accessibilityLabel={`Refresh ${refreshTargetIds.length} meditations in my voice`}
+                    style={({ pressed }) => [
+                      styles.btnPrimary,
+                      {
+                        backgroundColor: colors.gold,
+                        opacity:
+                          voiceLibraryStatus.isRefreshing ||
+                          (!quotaUnlimited && quotaRemaining === 0)
+                            ? 0.55
+                            : pressed
+                              ? 0.85
+                              : 1,
+                      },
+                    ]}
+                  >
+                    <Feather
+                      name="refresh-cw"
+                      size={15}
+                      color={colors.deepNavy}
+                    />
+                    <Text
+                      style={[
+                        styles.btnPrimaryText,
                         {
-                          flex: 1,
-                          backgroundColor: "rgba(255,255,255,0.04)",
-                          borderColor: "rgba(212,175,55,0.40)",
-                          opacity: pressed ? 0.85 : 1,
+                          color: colors.deepNavy,
+                          fontFamily: "Inter_600SemiBold",
                         },
                       ]}
                     >
-                      <Feather
-                        name="refresh-ccw"
-                        size={14}
-                        color={colors.gold}
-                      />
-                      <Text
-                        style={[
-                          styles.btnSecondaryText,
-                          {
-                            color: colors.gold,
-                            fontFamily: "Inter_600SemiBold",
-                          },
-                        ]}
-                      >
-                        Re-record
-                      </Text>
-                    </Pressable>
-                  )}
+                      {`Refresh all ${refreshTargetIds.length} in my voice`}
+                    </Text>
+                  </Pressable>
+                )}
+
+                {/* Polished footer row: small Re-record + tiny icon-only
+                    Delete. Re-record is now always available (Task #441
+                    relaxes the lifetime lock). Delete is intentionally
+                    minimal — text-link style with the destructive
+                    colour — so it stops competing visually with the
+                    primary CTA. */}
+                <View style={styles.voiceFooterActions}>
+                  <Pressable
+                    onPress={isPremium ? startVoiceRecord : startUpgrade}
+                    accessibilityRole="button"
+                    accessibilityLabel="Re-record my voice"
+                    style={({ pressed }) => [
+                      styles.voiceFooterLink,
+                      { opacity: pressed ? 0.6 : 1 },
+                    ]}
+                  >
+                    <Feather
+                      name="refresh-ccw"
+                      size={13}
+                      color={colors.creamMuted}
+                    />
+                    <Text
+                      style={[
+                        styles.voiceFooterLinkText,
+                        {
+                          color: colors.creamMuted,
+                          fontFamily: "Inter_500Medium",
+                        },
+                      ]}
+                    >
+                      Re-record
+                    </Text>
+                  </Pressable>
+                  <View style={styles.voiceFooterDivider} />
                   <Pressable
                     onPress={handleDeleteVoice}
                     disabled={deleting}
                     accessibilityRole="button"
-                    accessibilityLabel="Delete your voice"
+                    accessibilityLabel="Delete my voice"
                     style={({ pressed }) => [
-                      styles.btnSecondary,
+                      styles.voiceFooterLink,
                       {
-                        flex: 1,
-                        backgroundColor: "rgba(255,255,255,0.04)",
-                        borderColor: colors.destructive,
-                        opacity: deleting ? 0.5 : pressed ? 0.85 : 1,
+                        opacity: deleting ? 0.4 : pressed ? 0.6 : 1,
                       },
                     ]}
                   >
@@ -2412,16 +2364,16 @@ export default function ProfileScreen() {
                     ) : (
                       <Feather
                         name="trash-2"
-                        size={14}
+                        size={13}
                         color={colors.destructive}
                       />
                     )}
                     <Text
                       style={[
-                        styles.btnSecondaryText,
+                        styles.voiceFooterLinkText,
                         {
                           color: colors.destructive,
-                          fontFamily: "Inter_600SemiBold",
+                          fontFamily: "Inter_500Medium",
                         },
                       ]}
                     >
@@ -2429,124 +2381,6 @@ export default function ProfileScreen() {
                     </Text>
                   </Pressable>
                 </View>
-              </View>
-            ) : isLocked ? (
-              // Locked free user without a custom voice on file (edge
-              // case: they deleted their voice after generating). The
-              // free generation is already spent, so the only forward
-              // path is Premium — never re-open the upload flow per the
-              // spec.
-              <View
-                style={[
-                  styles.card,
-                  {
-                    backgroundColor: "rgba(255,255,255,0.025)",
-                    borderColor: "rgba(212,175,55,0.40)",
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.cardTitle,
-                    { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-                  ]}
-                >
-                  Your free voice generation has been used
-                </Text>
-                <Text
-                  style={[
-                    styles.cardBody,
-                    {
-                      color: colors.creamMuted,
-                      fontFamily: "Inter_400Regular",
-                    },
-                  ]}
-                >
-                  Premium unlocks more voice meditations and full access to
-                  the library.
-                </Text>
-                <Pressable
-                  onPress={openPaywall}
-                  accessibilityRole="button"
-                  accessibilityLabel="Upgrade to Create More"
-                  style={({ pressed }) => [
-                    styles.btnPrimary,
-                    {
-                      backgroundColor: colors.gold,
-                      opacity: pressed ? 0.85 : 1,
-                    },
-                  ]}
-                >
-                  <Feather name="star" size={15} color={colors.deepNavy} />
-                  <Text
-                    style={[
-                      styles.btnPrimaryText,
-                      {
-                        color: colors.deepNavy,
-                        fontFamily: "Inter_600SemiBold",
-                      },
-                    ]}
-                  >
-                    Upgrade to Create More
-                  </Text>
-                </Pressable>
-              </View>
-            ) : (
-              <View
-                style={[
-                  styles.card,
-                  {
-                    backgroundColor: "rgba(255,255,255,0.025)",
-                    borderColor: "rgba(212,175,55,0.28)",
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.cardTitle,
-                    { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-                  ]}
-                >
-                  Record your own voice
-                </Text>
-                <Text
-                  style={[
-                    styles.cardBody,
-                    {
-                      color: colors.creamMuted,
-                      fontFamily: "Inter_400Regular",
-                    },
-                  ]}
-                >
-                  {isPremium
-                    ? "Affirmations land deeper in your own voice. Record a short sample and we'll save it as your custom voice for every meditation."
-                    : "Affirmations land deeper in your own voice. Record a short sample and we'll generate one meditation in your voice — free."}
-                </Text>
-                <Pressable
-                  onPress={isPremium ? startVoiceRecord : startUpgrade}
-                  accessibilityRole="button"
-                  accessibilityLabel="Record your voice"
-                  style={({ pressed }) => [
-                    styles.btnPrimary,
-                    {
-                      backgroundColor: colors.gold,
-                      opacity: pressed ? 0.85 : 1,
-                    },
-                  ]}
-                >
-                  <Feather name="mic" size={15} color={colors.deepNavy} />
-                  <Text
-                    style={[
-                      styles.btnPrimaryText,
-                      {
-                        color: colors.deepNavy,
-                        fontFamily: "Inter_600SemiBold",
-                      },
-                    ]}
-                  >
-                    Record your voice
-                  </Text>
-                </Pressable>
               </View>
             )}
             </>
@@ -3575,6 +3409,34 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 10,
     marginTop: 4,
+  },
+  // Polished footer row used by the consolidated Your Voice card
+  // (Task #441). Re-record + Delete render as small text links with a
+  // hairline divider between them so they stop competing visually
+  // with the primary CTA above.
+  voiceFooterActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 14,
+    marginTop: 4,
+    paddingTop: 10,
+  },
+  voiceFooterLink: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingVertical: 4,
+    paddingHorizontal: 4,
+  },
+  voiceFooterLinkText: {
+    fontSize: 12.5,
+    letterSpacing: 0.1,
+  },
+  voiceFooterDivider: {
+    width: 1,
+    height: 12,
+    backgroundColor: "rgba(255,255,255,0.18)",
   },
   lockedBanner: {
     flexDirection: "row",

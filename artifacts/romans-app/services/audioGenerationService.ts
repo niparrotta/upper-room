@@ -191,8 +191,16 @@ export async function generateAndSaveCustomAudio(
   customVoiceId: string,
   textVersion: string,
   token: string,
+  /**
+   * Optional bulk-run id (Task #441). When the same `runId` accompanies
+   * every call inside one "regenerate all" sweep, the server coalesces
+   * those N renders into a single monthly-quota slot. Singletons (e.g.
+   * Profile single-meditation re-render, if ever re-introduced) leave
+   * this `undefined` so each call costs its own slot.
+   */
+  runId?: string | null,
 ): Promise<string> {
-  const data = await apiGenerateAudio(token, meditationId);
+  const data = await apiGenerateAudio(token, meditationId, runId);
   const cacheKey = audioCacheKey(meditationId, "custom", textVersion, customVoiceId);
   return saveGeneratedAudio(cacheKey, data);
 }
