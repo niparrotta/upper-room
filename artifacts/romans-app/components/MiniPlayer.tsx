@@ -28,10 +28,10 @@ import { useColors } from "@/hooks/useColors";
 export const MINI_PLAYER_HEIGHT = 60;
 
 const CATEGORY_GRADIENTS: Record<MeditationCategory, [string, string]> = {
+  Identity: ["rgba(201, 169, 110, 0.55)", "rgba(98, 76, 42, 0.95)"],
   Peace: ["rgba(82, 117, 168, 0.65)", "rgba(28, 42, 78, 0.95)"],
   Anxiety: ["rgba(108, 152, 168, 0.65)", "rgba(34, 56, 76, 0.95)"],
-  Grief: ["rgba(122, 102, 168, 0.65)", "rgba(38, 32, 68, 0.95)"],
-  Confidence: ["rgba(201, 169, 110, 0.55)", "rgba(98, 76, 42, 0.95)"],
+  Healing: ["rgba(122, 102, 168, 0.65)", "rgba(38, 32, 68, 0.95)"],
 };
 
 // Polling cadence in MeditationContext for the playback position. We use the

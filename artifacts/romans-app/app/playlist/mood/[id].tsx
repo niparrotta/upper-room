@@ -34,10 +34,10 @@ import { AnalyticsEvents, track } from "@/services/analytics";
 import { isMeditationLockedForUser } from "@/services/meditationAccess";
 
 const VALID_MOODS: MeditationCategory[] = [
+  "Identity",
   "Peace",
   "Anxiety",
-  "Grief",
-  "Confidence",
+  "Healing",
 ];
 
 export default function MoodPlaylistScreen() {

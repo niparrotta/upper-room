@@ -69,7 +69,7 @@ import {
   type DefaultVoiceType,
 } from "@/services/api";
 
-const CATEGORY_OPTIONS = ["Peace", "Anxiety", "Grief", "Confidence"] as const;
+const CATEGORY_OPTIONS = ["Identity", "Peace", "Anxiety", "Healing"] as const;
 type CategoryOption = (typeof CATEGORY_OPTIONS)[number];
 
 interface DraftState {

@@ -44,7 +44,7 @@ import { hasUsedFreeGeneration } from "@/services/api";
 import { AnalyticsEvents, track } from "@/services/analytics";
 import { isMeditationLockedForUser } from "@/services/meditationAccess";
 
-const CATEGORIES: MeditationCategory[] = ["Peace", "Anxiety", "Grief", "Confidence"];
+const CATEGORIES: MeditationCategory[] = ["Identity", "Peace", "Anxiety", "Healing"];
 
 // All Meditations is collapsed by default to keep the page short and
 // preserve scroll context to the rest of the Library — see task-188.
@@ -140,10 +140,10 @@ export default function LibraryScreen() {
   // premium rows still appear there for free users, just gated.
   const meditationCountByCategory = React.useMemo(() => {
     const counts: Record<MeditationCategory, number> = {
+      Identity: 0,
       Peace: 0,
       Anxiety: 0,
-      Grief: 0,
-      Confidence: 0,
+      Healing: 0,
     };
     for (const m of MEDITATIONS) counts[m.category] += 1;
     return counts;

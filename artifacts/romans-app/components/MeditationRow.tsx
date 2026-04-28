@@ -91,10 +91,10 @@ const MOOD_TILE_ICON: Record<
   MeditationCategory,
   React.ComponentProps<typeof Feather>["name"]
 > = {
+  Identity: "sun",
   Peace: "feather",
   Anxiety: "wind",
-  Grief: "heart",
-  Confidence: "sun",
+  Healing: "heart",
 };
 
 // Three-bar equalizer used as the "now playing" indicator next to an
