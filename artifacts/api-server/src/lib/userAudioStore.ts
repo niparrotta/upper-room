@@ -417,6 +417,30 @@ export async function persistUserAudioAssetWithRetry(
 }
 
 /**
+ * Best-effort delete a single cloud-stored audio object given its
+ * normalized `/objects/...` storage key. Used by the seed-sync cleanup
+ * path to evict storage for assets whose owning meditation no longer
+ * exists. Never throws — returns `true` if the delete call completed
+ * (whether or not the object was present), `false` on any failure.
+ */
+export async function deleteUserAudioObjectByStorageKey(
+  storageKey: string,
+  log?: Logger,
+): Promise<boolean> {
+  try {
+    const file = objectPathToFile(storageKey);
+    await file.delete({ ignoreNotFound: true });
+    return true;
+  } catch (err) {
+    log?.warn?.(
+      { err, storageKey },
+      "[userAudioStore] Object delete failed",
+    );
+    return false;
+  }
+}
+
+/**
  * Delete every cloud-stored audio asset belonging to a user — both the
  * GCS objects and their DB rows. Best-effort: returns the number of DB
  * rows removed regardless of how many GCS deletes succeeded.

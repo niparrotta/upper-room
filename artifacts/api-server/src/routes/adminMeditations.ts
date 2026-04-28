@@ -209,27 +209,61 @@ function initBatchJob(): void {
   batchJob.currentMeditationId = null;
 }
 
-async function runBatchRegenerate(log: {
-  info?: (...args: unknown[]) => void;
-  warn: (...args: unknown[]) => void;
-  error?: (...args: unknown[]) => void;
-}): Promise<void> {
+/**
+ * Run the singleton batch render job.
+ *
+ * Two modes share this loop:
+ *   - "force"       : owner-triggered "Regenerate all" — sweep prior
+ *                     MP3s for each meditation, then re-render every
+ *                     (meditation × voice) tuple regardless of cache.
+ *   - "missingOnly" : startup pre-warm — never sweep, and skip every
+ *                     tuple whose current-textHash MP3 already exists
+ *                     in cloud storage. The first time this runs on
+ *                     a fresh deploy it renders all 60 × 2 = 120
+ *                     tuples; on every subsequent boot it renders 0.
+ */
+export async function runBatchRegenerate(
+  log: {
+    info?: (...args: unknown[]) => void;
+    warn: (...args: unknown[]) => void;
+    error?: (...args: unknown[]) => void;
+  },
+  options: { mode?: "force" | "missingOnly" } = {},
+): Promise<void> {
+  const mode = options.mode ?? "force";
   try {
     const all = await getAllMeditations();
     const targets = all.filter((m) => m.isActive);
     batchJob.total = targets.length * VOICE_TYPES.length;
 
+    let skipped = 0;
     for (const m of targets) {
       batchJob.currentMeditationId = m.id;
-      // Sweep once per meditation so any prior-textHash MP3s are gone
-      // BEFORE we render either voice. Doing this inside the per-voice
-      // loop would let the second voice's sweep wipe the first voice's
-      // freshly-uploaded current-textHash MP3.
-      await deleteAllDefaultAudioForMeditation({
-        meditationId: m.id,
-        log,
-      });
+      // Force mode sweeps prior-textHash MP3s once per meditation so
+      // any stale renders are gone BEFORE we render either voice.
+      // Pre-warm mode must NOT sweep (it would defeat the whole "skip
+      // already-cached" promise) and is therefore append-only.
+      if (mode === "force") {
+        await deleteAllDefaultAudioForMeditation({
+          meditationId: m.id,
+          log,
+        });
+      }
+      const textHash = meditationVersion(m.text);
       for (const voiceType of VOICE_TYPES) {
+        if (mode === "missingOnly") {
+          const exists = await defaultAudioExists({
+            voiceType,
+            meditationId: m.id,
+            textHash,
+            log,
+          });
+          if (exists) {
+            batchJob.completed++;
+            skipped++;
+            continue;
+          }
+        }
         const result = await renderAndUploadOne({
           voiceType,
           meditationId: m.id,
@@ -259,8 +293,10 @@ async function runBatchRegenerate(log: {
     batchJob.finishedAt = new Date().toISOString();
     log.info?.(
       {
+        mode,
         total: batchJob.total,
         generated: batchJob.generated,
+        skipped,
         failed: batchJob.failed,
       },
       "[adminMeditations] batch regenerate finished",
@@ -271,6 +307,36 @@ async function runBatchRegenerate(log: {
     batchJob.currentMeditationId = null;
     log.error?.({ err }, "[adminMeditations] batch regenerate crashed");
   }
+}
+
+/**
+ * Startup pre-warm helper (Task #417). Idempotent — only renders the
+ * (meditation × voice) tuples whose cloud audio is missing for the
+ * CURRENT textHash. Safe to call on every boot:
+ *   - First boot after a seed change: renders only the diff.
+ *   - Subsequent boots with no changes: zero renders, zero ElevenLabs
+ *     calls.
+ *
+ * Uses the same single-slot batchJob the admin "Regenerate all"
+ * button uses, so a startup pre-warm in flight keeps the admin
+ * button at "in_progress" until pre-warm completes — usually a near
+ * no-op once the cache is warm.
+ */
+export function preWarmMissingDefaultAudio(log: {
+  info?: (...args: unknown[]) => void;
+  warn: (...args: unknown[]) => void;
+  error?: (...args: unknown[]) => void;
+}): boolean {
+  if (batchJob.status === "running") {
+    log.info?.(
+      { batchJobStatus: batchJob.status },
+      "[adminMeditations] pre-warm skipped — another batch is already running",
+    );
+    return false;
+  }
+  initBatchJob();
+  void runBatchRegenerate(log, { mode: "missingOnly" });
+  return true;
 }
 
 // ─── Schemas ─────────────────────────────────────────────────────────────

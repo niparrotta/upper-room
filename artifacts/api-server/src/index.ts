@@ -1,6 +1,11 @@
 import app from "./app";
 import { logger } from "./lib/logger";
-import { seedMeditationsIfEmpty } from "./lib/meditationStore";
+import {
+  invalidateMeditationCache,
+  migrateLegacyMeditationIds,
+  syncMeditationsFromSeed,
+} from "./lib/meditationStore";
+import { preWarmMissingDefaultAudio } from "./routes/adminMeditations";
 
 const rawPort = process.env["PORT"];
 
@@ -30,15 +35,56 @@ const server = app.listen(port, () => {
     verifyElevenLabsKey();
   }
 
-  // Idempotent seed — populates the meditations table on a brand-new
-  // deployment, no-op on every subsequent boot. Failure is logged but
-  // does not block the server from accepting traffic; the admin
-  // endpoints will surface an empty list and the owner can re-seed
-  // manually if it ever fails.
-  seedMeditationsIfEmpty(logger).catch((err) =>
-    logger.error({ err }, "[meditationStore] seed failed at startup"),
-  );
+  // Bootstrap the meditation library (Task #417):
+  //   1. Rewrite legacy short IDs to their new long counterparts in
+  //      every column that references meditation IDs (idempotent).
+  //   2. Sync the `meditations` table to exactly match the seed list
+  //      (insert / update / delete; idempotent — no-ops when stable).
+  //   3. Drop the in-memory cache so the next read sees the new rows.
+  //   4. Pre-warm shared default-voice MP3s in the background so no
+  //      end user ever pays the cold-miss latency. The pre-warm is
+  //      gated on "missing only", so a stable boot triggers zero
+  //      ElevenLabs calls.
+  //
+  // Failures are logged but never block the server from accepting
+  // traffic; the admin endpoints will still surface what's there.
+  void bootstrapMeditationLibrary();
 });
+
+async function bootstrapMeditationLibrary(): Promise<void> {
+  try {
+    await migrateLegacyMeditationIds(logger);
+  } catch (err) {
+    logger.error(
+      { err },
+      "[meditationStore] legacy ID migration failed at startup",
+    );
+    return;
+  }
+
+  try {
+    await syncMeditationsFromSeed(logger);
+    invalidateMeditationCache();
+  } catch (err) {
+    logger.error({ err }, "[meditationStore] seed sync failed at startup");
+    return;
+  }
+
+  if (!ELEVENLABS_API_KEY) {
+    logger.warn(
+      "[meditationStore] skipping default-audio pre-warm — ELEVEN_API_KEY not set",
+    );
+    return;
+  }
+  try {
+    preWarmMissingDefaultAudio(logger);
+  } catch (err) {
+    logger.error(
+      { err },
+      "[meditationStore] default-audio pre-warm kickoff failed",
+    );
+  }
+}
 
 async function verifyElevenLabsKey() {
   try {
