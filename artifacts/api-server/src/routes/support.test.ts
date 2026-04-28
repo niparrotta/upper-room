@@ -32,9 +32,28 @@ interface UserRow {
   email: string;
 }
 
+interface SentEmail {
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+}
+
 const H = vi.hoisted(() => {
   const requests: SupportRow[] = [];
   const users: UserRow[] = [];
+  const sentEmails: Array<{
+    to: string;
+    subject: string;
+    html: string;
+    text: string;
+  }> = [];
+  // Lets individual tests force the email helper into a non-delivered
+  // result without breaking the contract that submission still returns
+  // 200. Reset in beforeEach.
+  const emailBehavior: { mode: "ok" | "not_delivered" | "throw" } = {
+    mode: "ok",
+  };
 
   let nextId = 0;
   function uuid(): string {
@@ -84,7 +103,14 @@ const H = vi.hoisted(() => {
     }),
   };
 
-  return { requests, users, db, supportRequestsTable };
+  return {
+    requests,
+    users,
+    sentEmails,
+    emailBehavior,
+    db,
+    supportRequestsTable,
+  };
 });
 
 vi.mock("drizzle-orm", () => ({
@@ -97,8 +123,22 @@ vi.mock("@workspace/db", () => ({
 }));
 
 vi.mock("../lib/access", () => ({
+  OWNER_EMAIL: "owner@example.com",
   isOwnerEmail: (email: string | null | undefined) =>
     String(email ?? "").toLowerCase() === "owner@example.com",
+}));
+
+vi.mock("../lib/email", () => ({
+  sendEmail: vi.fn(async (_log: unknown, params: SentEmail) => {
+    if (H.emailBehavior.mode === "throw") {
+      throw new Error("simulated email crash");
+    }
+    H.sentEmails.push(params);
+    if (H.emailBehavior.mode === "not_delivered") {
+      return { ok: true, delivered: false, reason: "not_configured" };
+    }
+    return { ok: true, delivered: true };
+  }),
 }));
 
 // Stub the auth helpers so the public POST can resolve a "valid"
@@ -159,6 +199,8 @@ function buildApp() {
 beforeEach(() => {
   H.requests.length = 0;
   H.users.length = 0;
+  H.sentEmails.length = 0;
+  H.emailBehavior.mode = "ok";
 });
 
 afterEach(() => {
@@ -250,6 +292,85 @@ describe("POST /support", () => {
       message: "Hello.",
     });
     expect(res.status).toBe(400);
+  });
+
+  it("emails the owner with the submitter's name, reply email, and message", async () => {
+    const app = buildApp();
+    const res = await request(app).post("/support").send({
+      name: "Jamie",
+      email: "jamie@example.com",
+      message: "I can't sign in on Android.",
+      appVersion: "1.4.0",
+      platform: "Android",
+    });
+    expect(res.status).toBe(200);
+    expect(H.sentEmails).toHaveLength(1);
+    const sent = H.sentEmails[0]!;
+    expect(sent.to).toBe("owner@example.com");
+    expect(sent.subject).toContain("Jamie");
+    expect(sent.text).toContain("jamie@example.com");
+    expect(sent.text).toContain("I can't sign in on Android.");
+    expect(sent.text).toContain("Android");
+    expect(sent.text).toContain("1.4.0");
+    expect(sent.html).toContain("jamie@example.com");
+  });
+
+  it("attaches the signed-in account id in the owner notification when known", async () => {
+    H.users.push({ id: "user-77", email: "u@example.com" });
+    const app = buildApp();
+    const res = await request(app)
+      .post("/support")
+      .set("Authorization", "Bearer user-77")
+      .send({
+        name: "U",
+        email: "u@example.com",
+        message: "Hello.",
+      });
+    expect(res.status).toBe(200);
+    expect(H.sentEmails[0]?.text).toContain("user-77");
+  });
+
+  it("escapes HTML-special characters in the owner notification body", async () => {
+    const app = buildApp();
+    const res = await request(app).post("/support").send({
+      name: "<script>alert(1)</script>",
+      email: "x@example.com",
+      message: "5 < 10 & 10 > 5",
+    });
+    expect(res.status).toBe(200);
+    const html = H.sentEmails[0]?.html ?? "";
+    expect(html).not.toContain("<script>alert(1)</script>");
+    expect(html).toContain("&lt;script&gt;");
+    expect(html).toContain("5 &lt; 10 &amp; 10 &gt; 5");
+  });
+
+  it("still saves the row and returns 200 when the email helper throws", async () => {
+    H.emailBehavior.mode = "throw";
+    const app = buildApp();
+    const res = await request(app).post("/support").send({
+      name: "Anon",
+      email: "anon@example.com",
+      message: "Hello.",
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ ok: true });
+    expect(H.requests).toHaveLength(1);
+    expect(H.sentEmails).toHaveLength(0);
+  });
+
+  it("still returns 200 when the email helper reports a non-delivered result", async () => {
+    H.emailBehavior.mode = "not_delivered";
+    const app = buildApp();
+    const res = await request(app).post("/support").send({
+      name: "Anon",
+      email: "anon@example.com",
+      message: "Hello.",
+    });
+    expect(res.status).toBe(200);
+    expect(H.requests).toHaveLength(1);
+    // Helper was still called (and the row stored) — only delivery
+    // outcome differs.
+    expect(H.sentEmails).toHaveLength(1);
   });
 
   it("defaults missing appVersion / platform to empty strings", async () => {

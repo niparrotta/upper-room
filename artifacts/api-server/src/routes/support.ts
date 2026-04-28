@@ -33,11 +33,12 @@ import {
 import { desc } from "drizzle-orm";
 import { z } from "zod";
 
-import { isOwnerEmail } from "../lib/access";
+import { OWNER_EMAIL, isOwnerEmail } from "../lib/access";
 import {
   RATE_LIMIT_SUPPORT_PER_IP_DAY,
   RATE_LIMIT_SUPPORT_PER_IP_HOUR,
 } from "../lib/abuseLimits";
+import { sendEmail } from "../lib/email";
 import { extractBearerToken, loadUserFromToken, requireAuth } from "../middlewares/requireAuth";
 import { ipRateLimiter } from "../middlewares/rateLimiter";
 
@@ -74,6 +75,101 @@ const submitSchema = z.object({
 interface PublicSupportAck {
   ok: true;
   id: string;
+}
+
+// ─── Owner notification email ──────────────────────────────────────────────
+//
+// Fired off after a successful insert so the owner can reply quickly
+// without polling the in-app inbox. Failures are intentionally
+// swallowed (and logged): the user has already had their submission
+// saved, and the owner can still find it in the inbox UI even if the
+// email delivery hiccuped.
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+interface OwnerNotificationInput {
+  name: string;
+  replyEmail: string;
+  message: string;
+  appVersion: string;
+  platform: string;
+  userId: string | null;
+}
+
+function buildOwnerNotificationEmail(input: OwnerNotificationInput): {
+  subject: string;
+  text: string;
+  html: string;
+} {
+  const subject = `New Romans 12:2 support message from ${input.name}`;
+  const metaLines: string[] = [];
+  if (input.platform) metaLines.push(`Platform: ${input.platform}`);
+  if (input.appVersion) metaLines.push(`App version: ${input.appVersion}`);
+  metaLines.push(`Account: ${input.userId ? input.userId : "(not signed in)"}`);
+
+  const text = [
+    `New support message from ${input.name} <${input.replyEmail}>:`,
+    ``,
+    input.message,
+    ``,
+    `—`,
+    ...metaLines,
+    ``,
+    `Reply directly to ${input.replyEmail} to get back to them.`,
+  ].join("\n");
+
+  const messageHtml = escapeHtml(input.message).replace(/\n/g, "<br/>");
+  const metaHtml = metaLines
+    .map((line) => `<div>${escapeHtml(line)}</div>`)
+    .join("");
+
+  const html = `<!doctype html>
+<html lang="en">
+<body style="margin:0;padding:0;background:#0A0E1A;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#F5EFE0;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0A0E1A;padding:40px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#0F1428;border:1px solid rgba(212,175,55,0.18);border-radius:16px;padding:32px;">
+          <tr>
+            <td style="font-size:13px;letter-spacing:2px;color:#D4AF37;text-transform:uppercase;font-weight:600;padding-bottom:8px;">
+              Romans 12:2 — Support Inbox
+            </td>
+          </tr>
+          <tr>
+            <td style="font-size:20px;line-height:28px;color:#F5EFE0;font-weight:600;padding-bottom:16px;">
+              New message from ${escapeHtml(input.name)}
+            </td>
+          </tr>
+          <tr>
+            <td style="font-size:14px;line-height:20px;color:rgba(245,239,224,0.78);padding-bottom:20px;">
+              Reply to: <a href="mailto:${escapeHtml(input.replyEmail)}" style="color:#D4AF37;text-decoration:none;">${escapeHtml(input.replyEmail)}</a>
+            </td>
+          </tr>
+          <tr>
+            <td style="font-size:15px;line-height:22px;color:#F5EFE0;background:rgba(212,175,55,0.06);border:1px solid rgba(212,175,55,0.12);border-radius:12px;padding:16px;white-space:pre-wrap;">
+              ${messageHtml}
+            </td>
+          </tr>
+          <tr>
+            <td style="font-size:12px;line-height:18px;color:rgba(245,239,224,0.5);padding-top:20px;">
+              ${metaHtml}
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  return { subject, text, html };
 }
 
 router.post(
@@ -135,6 +231,40 @@ router.post(
         },
         "[support] new submission",
       );
+
+      // Best-effort owner notification. Email failures must NOT bubble
+      // up — the row is already saved and the inbox UI is the source
+      // of truth. `sendEmail` already swallows network errors and
+      // returns a neutral result, but we wrap defensively in case a
+      // future change throws synchronously while building the body.
+      try {
+        const built = buildOwnerNotificationEmail({
+          name: row.name,
+          replyEmail: row.replyEmail,
+          message: row.message,
+          appVersion: row.appVersion,
+          platform: row.platform,
+          userId: row.userId,
+        });
+        const result = await sendEmail(req.log, {
+          to: OWNER_EMAIL,
+          subject: built.subject,
+          html: built.html,
+          text: built.text,
+        });
+        if (!result.delivered) {
+          req.log.warn(
+            { supportRequestId: row.id, reason: result.reason },
+            "[support] owner notification not delivered",
+          );
+        }
+      } catch (notifyErr) {
+        req.log.warn(
+          { err: notifyErr, supportRequestId: row.id },
+          "[support] owner notification threw; continuing",
+        );
+      }
+
       const ack: PublicSupportAck = { ok: true, id: row.id };
       res.json(ack);
     } catch (err) {
