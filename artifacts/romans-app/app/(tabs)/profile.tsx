@@ -961,7 +961,10 @@ export default function ProfileScreen() {
   // existing free-trial pipeline is untouched.
   const startVoiceRecord = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    router.push("/upgrade/record?mode=voice-only");
+    // Task #459: route through the quiet-place prepare warning before
+    // landing on the recording screen, even for the Premium voice-only
+    // re-record path.
+    router.push("/upgrade/prepare?mode=voice-only");
   };
 
   const openPaywall = () => {

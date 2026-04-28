@@ -137,7 +137,9 @@ export default function UpgradePickMeditationScreen() {
     if (isLocked) return;
     setChosenMeditationId(id);
     if (user) {
-      router.push("/upgrade/record");
+      // Task #459: route every fresh recording entry through the
+      // quiet-place "prepare" warning before landing on /upgrade/record.
+      router.push("/upgrade/prepare");
     } else {
       router.push("/upgrade/auth");
     }

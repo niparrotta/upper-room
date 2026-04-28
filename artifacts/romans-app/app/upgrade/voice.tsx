@@ -10,7 +10,9 @@
  * `next` query param drives where we go after the user picks:
  *   • `dismiss` — close the whole modal (entry=profile sign-in flow).
  *   • `upgrade` — replace into `/upgrade` (entry=tryVoice flow).
- *   • `record`  — replace into `/upgrade/record` (default upgrade flow).
+ *   • `record`  — replace into `/upgrade/prepare` (default upgrade
+ *     flow). The prepare screen front-loads the quiet-place warning
+ *     before handing off to `/upgrade/record` (Task #459).
  *
  * The visual style intentionally mirrors `app/onboarding/voice-picker.tsx`
  * so users who DO see the picker feel a consistent "this is the voice
@@ -63,7 +65,8 @@ export default function PostSignInVoicePickerScreen() {
     if (next === "upgrade") {
       router.replace("/upgrade");
     } else if (next === "record") {
-      router.replace("/upgrade/record");
+      // Task #459: hand off to the quiet-place prepare screen first.
+      router.replace("/upgrade/prepare");
     } else {
       // `dismiss` — close the whole modal stack and stay wherever the
       // user came from (Profile, Library, etc).

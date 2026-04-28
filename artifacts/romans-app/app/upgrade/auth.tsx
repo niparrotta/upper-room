@@ -121,7 +121,10 @@ export default function UpgradeAuthScreen() {
     } else if (next === "upgrade") {
       router.replace("/upgrade");
     } else {
-      router.replace("/upgrade/record");
+      // Task #459: front the recording flow with the quiet-place
+      // prepare warning so users never drop straight onto the mic
+      // screen.
+      router.replace("/upgrade/prepare");
     }
   };
 
