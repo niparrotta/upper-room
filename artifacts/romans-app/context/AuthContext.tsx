@@ -18,6 +18,7 @@ import React, {
   useState,
 } from "react";
 import {
+  apiDeleteAccount,
   apiMe,
   apiSignIn,
   apiSignOut,
@@ -57,6 +58,25 @@ interface AuthContextValue {
    */
   signIn: (email: string, password: string) => Promise<PublicUser>;
   signOut: () => Promise<void>;
+  /**
+   * Permanently delete the signed-in user's account on the server and
+   * tear down all local auth state on the device (Task #377 — App
+   * Store Guideline 5.1.1(v)). Mirrors `signOut()` for the local
+   * cleanup so a user who deletes their account is left in the same
+   * "no account on this device" state as a fresh install: token
+   * removed from secure storage, smart-reminder local notifications
+   * cancelled, push token best-effort unregistered, and the in-memory
+   * user/token cleared so user-keyed contexts (MeditationContext,
+   * SubscriptionProvider) react and reset.
+   *
+   * Does NOT cancel any active App Store / Google Play subscription —
+   * the storefront forbids that. The Profile screen's confirmation
+   * dialog warns the user before this method is ever called.
+   *
+   * Throws if the server delete fails for any reason other than 401
+   * (the API client treats 401 as benign — see `apiDeleteAccount`).
+   */
+  deleteAccount: () => Promise<void>;
   setUser: (u: PublicUser) => void;
   /**
    * Refetch the signed-in user's public payload from the API server
@@ -151,6 +171,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
+  /**
+   * Tear down all device-local auth state. Shared by `signOut` and
+   * `deleteAccount` — the on-device wipe is identical (smart reminders,
+   * push token, secure-store bearer, in-memory user/token); only the
+   * server-side step before it differs.
+   */
+  const clearLocalAuthState = useCallback(async (): Promise<void> => {
+    try {
+      await cancelSmartReminders();
+    } catch (err) {
+      console.warn("[Auth] cancelSmartReminders error:", err);
+    }
+    if (token) {
+      try {
+        await unregisterPushNotifications(token);
+      } catch (err) {
+        console.warn("[Auth] push-unregister error:", err);
+      }
+    }
+    await secureDelete(STORAGE_KEY_TOKEN);
+    setToken(null);
+    setUserState(null);
+  }, [token]);
+
   const signOut = useCallback(async () => {
     // Cancel any pending smart-reminder local notifications BEFORE we
     // revoke the bearer. These are device-local (not server-state),
@@ -181,6 +225,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUserState(null);
   }, [token]);
 
+  const deleteAccount = useCallback(async (): Promise<void> => {
+    if (!token) {
+      // No bearer means there is no signed-in account on this device
+      // to delete. Throwing here (rather than silently wiping local
+      // state and returning success) keeps the contract consistent
+      // with the App Store guideline: the action either deletes a
+      // real server-side account or it errors — never both.
+      throw new Error(
+        "You're not signed in. Sign in again to delete your account.",
+      );
+    }
+    // Hit the server FIRST. `apiDeleteAccount` throws on ANY non-2xx
+    // (including 401) — we explicitly do NOT clear local state when
+    // the row was not actually deleted, otherwise we'd lie to the user
+    // and the auditor that their account was gone when it still exists.
+    await apiDeleteAccount(token);
+    // Server delete confirmed succeeded. Now tear down the device-local
+    // state so every user-keyed context (MeditationContext,
+    // SubscriptionProvider) resets — same on-device cleanup signOut
+    // performs, except we skip the network signout (the session was
+    // already dropped server-side as part of the row delete cascade).
+    await clearLocalAuthState();
+  }, [token, clearLocalAuthState]);
+
   const setUser = useCallback((u: PublicUser) => {
     setUserState(u);
   }, []);
@@ -208,6 +276,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signUp,
       signIn,
       signOut,
+      deleteAccount,
       setUser,
       refresh,
       applySession,
@@ -219,6 +288,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signUp,
       signIn,
       signOut,
+      deleteAccount,
       setUser,
       refresh,
       applySession,

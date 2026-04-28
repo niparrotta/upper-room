@@ -52,6 +52,7 @@ import {
   apiDeleteVoice,
   apiUpdateProfile,
   hasUsedFreeGeneration,
+  isApiHttpError,
 } from "@/services/api";
 import type { DefaultVoice, VoicePreference } from "@/services/bundledAudio";
 import { openContactSupport } from "@/services/contactSupport";
@@ -633,7 +634,7 @@ export default function ProfileScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { user, token, signOut, refresh, setUser } = useAuth();
+  const { user, token, signOut, deleteAccount, refresh, setUser } = useAuth();
   const {
     voicePreference,
     defaultNarrator,
@@ -652,6 +653,10 @@ export default function ProfileScreen() {
 
   const [voiceBusy, setVoiceBusy] = useState<VoicePreference | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // Spinner / disabled state for the destructive "Delete account" row
+  // (Task #377). Kept separate from `deleting` (which gates the
+  // "Delete voice" button) so the two never share a busy indicator.
+  const [deletingAccount, setDeletingAccount] = useState(false);
   // Inline name-editor state for the account card. `editingName` toggles
   // the input vs. the read-only label; `nameDraft` holds the in-progress
   // value; `nameSaving` disables the save row while we round-trip the
@@ -1138,6 +1143,86 @@ export default function ProfileScreen() {
     );
   };
 
+  /**
+   * Permanent account deletion (Task #377 — App Store Guideline
+   * 5.1.1(v)). Two-tap confirmation:
+   *   1. First confirm explains what gets removed (account + custom
+   *      voice + cloud renders) and explicitly tells the user that
+   *      any active subscription must be cancelled separately in the
+   *      App Store / Google Play (we can't touch storefront state).
+   *   2. Second confirm is a final "are you sure" to guard against an
+   *      accidental tap on the destructive row.
+   * Errors are surfaced inline; on success the AuthContext signs the
+   * user out as part of `deleteAccount`, so the screen will re-render
+   * to the signed-out state automatically.
+   */
+  const handleDeleteAccount = () => {
+    if (!user || deletingAccount) return;
+    const subscriptionWarning =
+      Platform.OS === "ios"
+        ? " If you have an active subscription, you'll also need to cancel it from the App Store " +
+          "(Settings → your Apple ID → Subscriptions). Apple doesn't allow apps to cancel subscriptions for you."
+        : Platform.OS === "android"
+          ? " If you have an active subscription, you'll also need to cancel it from Google Play " +
+            "(Play Store → Profile → Payments & subscriptions → Subscriptions). Google doesn't allow apps to cancel subscriptions for you."
+          : " If you have an active subscription, remember to cancel it from the App Store or Google Play — those are managed by the storefront.";
+
+    confirmAnd(
+      "Delete account",
+      "This permanently deletes your Romans 12:2 account, your custom voice, and any meditations rendered in your voice. This cannot be undone." +
+        subscriptionWarning,
+      "Delete account",
+      () => {
+        // Belt-and-braces second confirm so a stray tap doesn't wipe
+        // the user's account silently. Same destructive treatment.
+        confirmAnd(
+          "Are you sure?",
+          "This will sign you out and permanently remove your account. There's no way to recover it.",
+          "Yes, delete",
+          async () => {
+            setDeletingAccount(true);
+            try {
+              await deleteAccount();
+              // No follow-up navigation needed — once the auth
+              // context clears `user`, the Profile screen flips to
+              // its signed-out layout on the next render.
+            } catch (err) {
+              // 401 means the bearer was rejected by the server. The
+              // account row was NOT deleted, so we must not pretend
+              // it was. Show a specific "session expired" message and
+              // sign the user out so they can re-authenticate cleanly
+              // and retry — `deleteAccount()` already left local
+              // state intact, so we drive the sign-out from here.
+              if (isApiHttpError(err) && err.status === 401) {
+                Alert.alert(
+                  "Session expired",
+                  "Your session expired before we could delete your account. " +
+                    "Sign in again and try once more — your account has not been deleted.",
+                  [
+                    {
+                      text: "OK",
+                      onPress: () => {
+                        signOut().catch(() => {});
+                      },
+                    },
+                  ],
+                );
+              } else {
+                const msg =
+                  err instanceof Error
+                    ? err.message
+                    : "Could not delete your account. Please try again.";
+                Alert.alert("Account deletion failed", msg);
+              }
+            } finally {
+              setDeletingAccount(false);
+            }
+          },
+        );
+      },
+    );
+  };
+
   return (
     <View style={[styles.container, { backgroundColor: colors.deepNavy }]}>
       <Image
@@ -1455,6 +1540,53 @@ export default function ProfileScreen() {
                   ]}
                 >
                   Sign out
+                </Text>
+              </Pressable>
+              {/*
+                Permanent account deletion — App Store Guideline
+                5.1.1(v) requires this affordance live inside the app
+                (Task #377). Styled in the destructive colour so it
+                reads clearly as a one-way door, and gated behind a
+                two-step confirmation in `handleDeleteAccount` so a
+                stray tap can't wipe an account.
+              */}
+              <Pressable
+                onPress={handleDeleteAccount}
+                disabled={deletingAccount}
+                accessibilityRole="button"
+                accessibilityLabel="Delete account"
+                accessibilityHint="Permanently deletes your account and all data associated with it"
+                style={({ pressed }) => [
+                  styles.btnSecondary,
+                  {
+                    borderColor: colors.destructive,
+                    backgroundColor: "rgba(255,255,255,0.04)",
+                    opacity: deletingAccount ? 0.5 : pressed ? 0.85 : 1,
+                  },
+                ]}
+              >
+                {deletingAccount ? (
+                  <ActivityIndicator
+                    size="small"
+                    color={colors.destructive}
+                  />
+                ) : (
+                  <Feather
+                    name="trash-2"
+                    size={14}
+                    color={colors.destructive}
+                  />
+                )}
+                <Text
+                  style={[
+                    styles.btnSecondaryText,
+                    {
+                      color: colors.destructive,
+                      fontFamily: "Inter_600SemiBold",
+                    },
+                  ]}
+                >
+                  {deletingAccount ? "Deleting…" : "Delete account"}
                 </Text>
               </Pressable>
             </View>

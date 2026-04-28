@@ -705,5 +705,133 @@ router.post("/signout", requireAuth, async (req, res) => {
   }
 });
 
+/**
+ * DELETE /api/auth/account — permanent account deletion (Task #377).
+ *
+ * App Store requirement (Guideline 5.1.1(v)): any app that lets users
+ * create an account must let them delete it from inside the app — no
+ * "email us to delete" workaround. This endpoint is the in-app path
+ * that the Profile screen's "Delete account" row calls into.
+ *
+ * Scope of deletion:
+ *   - ElevenLabs cloned voice (best-effort, mirrors the resetTestAccount
+ *     pattern above so a network blip doesn't block deletion).
+ *   - Cloud-stored audio renders + their DB rows (deleteAllUserAudioAssets).
+ *   - Per-user on-disk audio cache (deleteUserAudioCache).
+ *   - The user row itself — every FK on dependent tables (sessions,
+ *     password_resets, user_audio_assets, promo_codes, promo_redemptions)
+ *     is `onDelete: cascade`, so the row delete drops the rest.
+ *   - The in-process tier cache entry (so a stale cached "premium" can't
+ *     be served back if the same email signs up again).
+ *
+ * Out of scope (documented for the App Reviewer too):
+ *   - The user's RevenueCat / App Store / Google Play subscription is
+ *     NOT cancelled here — Apple / Google forbid third parties from
+ *     touching the storefront subscription on the user's behalf. The
+ *     mobile UI's confirmation dialog tells the user they must cancel
+ *     the subscription separately in App Store → Subscriptions; we
+ *     also surface that copy in the response message so a future
+ *     terminal / web caller sees the same guidance.
+ *
+ * Failure handling: cloud purges + ElevenLabs deletes are wrapped
+ * individually and only logged on failure — once the user has
+ * confirmed deletion we always proceed to the row delete so the user
+ * is never left half-deleted (e.g. signed out but with their email
+ * still occupying the unique-index slot).
+ */
+router.delete("/account", requireAuth, async (req, res) => {
+  const user = req.user!;
+  const previousVoiceId = user.customVoiceId;
+
+  if (previousVoiceId && ELEVENLABS_API_KEY) {
+    try {
+      const r = await fetch(
+        `${ELEVENLABS_BASE}/v1/voices/${previousVoiceId}`,
+        {
+          method: "DELETE",
+          headers: { "xi-api-key": ELEVENLABS_API_KEY },
+        },
+      );
+      if (!r.ok) {
+        const body = await r.text().catch(() => "");
+        req.log.warn(
+          {
+            status: r.status,
+            body: body.slice(0, 200),
+            voiceId: previousVoiceId,
+          },
+          "[delete-account] ElevenLabs voice delete returned non-OK",
+        );
+      }
+    } catch (err) {
+      req.log.warn(
+        { err, voiceId: previousVoiceId },
+        "[delete-account] ElevenLabs voice delete threw",
+      );
+    }
+  }
+
+  let cloudRowsDeleted = 0;
+  try {
+    cloudRowsDeleted = await deleteAllUserAudioAssets(user.id, req.log);
+  } catch (err) {
+    req.log.warn(
+      { err, userId: user.id },
+      "[delete-account] cloud audio purge threw",
+    );
+  }
+
+  let filesDeleted = 0;
+  try {
+    filesDeleted = deleteUserAudioCache(user.id);
+  } catch (err) {
+    req.log.warn(
+      { err, userId: user.id },
+      "[delete-account] disk cache purge threw",
+    );
+  }
+
+  try {
+    // Cascade FKs (sessions, password_resets, user_audio_assets,
+    // promo_codes, promo_redemptions) drop the dependent rows
+    // automatically — see lib/db schema.
+    await db.delete(usersTable).where(eq(usersTable.id, user.id));
+  } catch (err) {
+    req.log.error({ err, userId: user.id }, "[delete-account] row delete failed");
+    res.status(500).json({
+      error: "internal_error",
+      message: "Could not delete your account. Please try again.",
+    });
+    return;
+  }
+
+  // Drop the in-process tier cache entry so a stale "premium" can't
+  // resurface if a brand-new account is created with the same email.
+  try {
+    _clearTierCache(user.id);
+  } catch (err) {
+    req.log.warn({ err, userId: user.id }, "[delete-account] tier cache clear threw");
+  }
+
+  req.log.info(
+    {
+      userId: user.id,
+      email: user.email,
+      previousVoiceId,
+      audioFilesDeleted: filesDeleted,
+      cloudRowsDeleted,
+    },
+    "[delete-account] account deleted",
+  );
+
+  res.json({
+    ok: true,
+    message:
+      "Your account has been deleted. If you had an active subscription, " +
+      "remember to cancel it from the App Store (or Google Play) — those are " +
+      "managed by the storefront and can't be cancelled from inside the app.",
+  });
+});
+
 export { TEST_ACCOUNT_EMAIL };
 export default router;

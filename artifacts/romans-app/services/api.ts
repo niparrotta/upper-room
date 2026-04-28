@@ -344,6 +344,36 @@ export async function apiSignOut(token: string): Promise<void> {
   }
 }
 
+/**
+ * Permanently delete the signed-in user's account (Task #377 — App
+ * Store Guideline 5.1.1(v)). The server tears down the user row and
+ * its dependent data (sessions, password resets, custom voice on
+ * ElevenLabs, cloud audio renders, on-disk audio cache). Any active
+ * App Store / Play Store subscription is NOT cancelled by this call —
+ * the user has to do that from the storefront. The Profile screen's
+ * confirmation dialog spells that out before this function is ever
+ * reached.
+ *
+ * Any non-2xx — including 401 — is thrown as an `ApiHttpError`.
+ * Unlike `apiSignOut`, we deliberately do NOT swallow 401 here:
+ * if the bearer was rejected, the account row still exists on the
+ * server, and clearing local state would falsely tell the user
+ * their account had been deleted. The caller should surface the
+ * error and ask the user to sign in again before retrying — that's
+ * also what the App Store guideline expects (the in-app delete must
+ * actually delete; "we signed you out, your data is still there"
+ * is a rejection-worthy bait-and-switch).
+ */
+export async function apiDeleteAccount(token: string): Promise<void> {
+  const res = await apiFetch(`${BASE_URL}/api/auth/account`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Account deletion failed");
+  }
+}
+
 export interface CloneVoiceResponse {
   voice_id: string;
   voice_name: string;
