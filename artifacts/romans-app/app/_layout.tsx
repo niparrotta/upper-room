@@ -64,7 +64,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
-import { MeditationProvider } from "@/context/MeditationContext";
+import { MeditationProvider, useMeditation } from "@/context/MeditationContext";
 import {
   OnboardingProvider,
   useOnboarding,
@@ -103,15 +103,33 @@ function GatedNav() {
   const router = useRouter();
   const segments = useSegments();
 
-  // Wire up notification listeners once for the lifetime of the app. The
-  // handlers themselves are no-ops for now — they just log — but having
-  // them mounted proves the listener wiring works end-to-end and gives
-  // follow-up tasks an obvious place to add tap-to-route logic.
+  const { refreshNeedsUpdate } = useMeditation();
+
+  // Wire up notification listeners once per (router, refresh) identity.
+  // Two product hooks live here:
+  //   • Foreground RECEIVED → re-fetch the needs-update list so the
+  //     Profile banner reflects the new server state without waiting
+  //     for the next app-foreground transition.
+  //   • Background TAP RESPONSE → route the user to Profile when the
+  //     push was a "meditations updated" nudge (Task #385). Other
+  //     `data.kind` values are ignored here for now.
   useEffect(() => {
     if (!ENABLE_STARTUP_SERVICES) return;
-    const cleanup = addNotificationListeners();
+    const cleanup = addNotificationListeners({
+      onReceived: (data) => {
+        if (data && data.kind === "meditations_to_update") {
+          void refreshNeedsUpdate();
+        }
+      },
+      onResponse: (data) => {
+        if (data && data.kind === "meditations_to_update") {
+          void refreshNeedsUpdate();
+          router.push("/(tabs)/profile");
+        }
+      },
+    });
     return cleanup;
-  }, []);
+  }, [router, refreshNeedsUpdate]);
 
   // Re-fire Meta's `activateApp` beacon every time the app returns to
   // the foreground so each session shows up in Meta Ads Manager. The
@@ -135,11 +153,17 @@ function GatedNav() {
         void scheduleNextSmartReminder({
           hasOwnVoice: Boolean(user?.customVoiceId),
         });
+        // Re-pull needs-update so the Profile banner is current the
+        // moment the user comes back into the app — covers the case
+        // where the admin edited a meditation while the app was
+        // backgrounded and the push either failed to deliver or was
+        // suppressed by the per-user cooldown.
+        void refreshNeedsUpdate();
       }
       lastState = next;
     });
     return () => sub.remove();
-  }, [user?.customVoiceId]);
+  }, [user?.customVoiceId, refreshNeedsUpdate]);
 
   // Register / re-register the device's push token whenever the auth
   // token changes (sign-in, token refresh, account swap). The

@@ -6,6 +6,7 @@ import { eq, sql } from "drizzle-orm";
 import { requireAuth } from "../middlewares/requireAuth";
 import {
   isMeditationLockedForUser,
+  isMeditationVisibleToUser,
   isPremiumUser,
   isUnlimitedEmail,
 } from "../lib/access";
@@ -94,7 +95,7 @@ export function hashText(text: string): string {
 //        custom-voice settings dropped `style` to 0 and turned
 //        `use_speaker_boost` off to remove cloned-voice artifacts on
 //        sibilants/breaths. Default-voice settings unchanged.
-const AUDIO_RENDER_VERSION = 3;
+export const AUDIO_RENDER_VERSION = 3;
 
 // Preferred ElevenLabs MP3 output format. 192 kbps eliminates the 128 kbps
 // swirl on sibilants without breaking standard MP3 playback. Some plans do
@@ -1129,6 +1130,92 @@ router.get(
   }
   },
 );
+
+// GET /api/meditations/needs-update (Task #385) — tell the signed-in
+// user how many of their previously-rendered custom-voice meditations
+// are now stale because the admin edited the meditation text on the
+// server after they generated it.
+//
+// Eligibility:
+//   • Free users (no premium entitlement) → always returns an empty
+//     list. Free users either have no custom voice or only their one
+//     chosen meditation; they don't have a library to keep in sync.
+//   • Premium users without a customVoiceId → empty list (nothing to
+//     keep in sync).
+//
+// "Needs update" definition: the user does NOT currently have at
+// least one persisted asset row for (currentVoiceId, meditationId)
+// whose (textHash, renderVersion) match the meditation's CURRENT
+// (textHash, AUDIO_RENDER_VERSION). This intentionally includes
+//   • text-edit staleness (an admin edited the meditation after the
+//     user's last render),
+//   • renderVersion bumps (the audio pipeline shipped a new global
+//     render version since the user's last render), and
+//   • brand-new meditations the user has never rendered (the admin
+//     just added a new entry, which fires the same "meditations
+//     updated" push for paying voice users).
+//
+// These three cases share a single CTA surface ("Update now" on the
+// Profile banner) and a single ingestion pipeline (`runBulkGenerate`),
+// so we collapse them into one route. Free users and users without a
+// custom voice still get an empty list — they have no library to
+// keep in sync.
+router.get("/needs-update", requireAuth, async (req, res) => {
+  const user = req.user!;
+  const voiceId = user.customVoiceId;
+  if (!voiceId) {
+    res.json({ meditations: [] });
+    return;
+  }
+  if (!(await isPremiumUser(user))) {
+    res.json({ meditations: [] });
+    return;
+  }
+
+  try {
+    const allMeditations = await getActiveMeditations();
+    const visible: { id: string; title: string; text: string }[] = [];
+    for (const m of allMeditations) {
+      if (await isMeditationVisibleToUser(m, user)) {
+        visible.push({ id: m.id, title: m.title, text: m.text });
+      }
+    }
+
+    const allRows = await listUserAudioAssets(user.id);
+    // Group existing assets by meditationId, restricted to the user's
+    // CURRENT voice — a stale render under the previous voice is the
+    // re-record case, owned by the existing rehydrate flow, not this
+    // "admin changed the text" flow.
+    const rowsByMed = new Map<string, typeof allRows>();
+    for (const row of allRows) {
+      if (row.voiceId !== voiceId) continue;
+      const arr = rowsByMed.get(row.meditationId) ?? [];
+      arr.push(row);
+      rowsByMed.set(row.meditationId, arr);
+    }
+
+    const stale: { id: string; title: string }[] = [];
+    for (const m of visible) {
+      const rows = rowsByMed.get(m.id) ?? [];
+      const currentHash = hashText(m.text);
+      // A meditation is "current" only when the user has at least one
+      // asset row at BOTH the current textHash AND the current global
+      // AUDIO_RENDER_VERSION. Anything else (no row, stale text, or
+      // older renderVersion) is something the user should re-render.
+      const hasCurrent = rows.some(
+        (r) =>
+          r.textHash === currentHash &&
+          r.renderVersion === AUDIO_RENDER_VERSION,
+      );
+      if (!hasCurrent) stale.push({ id: m.id, title: m.title });
+    }
+
+    res.json({ meditations: stale });
+  } catch (err) {
+    req.log.error({ err }, "[needs-update] lookup failed");
+    res.status(500).json({ error: "internal_error" });
+  }
+});
 
 // GET /api/meditations/audio — list every cloud-stored audio render
 // belonging to the signed-in user. Used by the mobile rehydrate flow on

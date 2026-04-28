@@ -56,6 +56,7 @@ import {
   meditationVersion,
   ttsWithBitrateFallback,
 } from "./meditations";
+import { notifyUsersOfMeditationUpdate } from "../lib/meditationUpdateNotifier";
 
 const router = Router();
 
@@ -444,6 +445,12 @@ router.post("/", requireAuth, async (req, res) => {
       })
       .returning();
     invalidateMeditationCache();
+    // Fan-out push to paid users with a custom voice + push token.
+    // Only fires for ACTIVE rows — a draft (isActive=false) row has
+    // no user-visible audio yet and shouldn't nudge anyone.
+    if (row.isActive) {
+      notifyUsersOfMeditationUpdate({ log: req.log });
+    }
     res.json({ meditation: row });
   } catch (err) {
     req.log.error({ err, id }, "[adminMeditations] create failed");
@@ -529,6 +536,10 @@ router.patch("/:id", requireAuth, async (req, res) => {
         meditationId: id,
         log: req.log,
       });
+      // Fan-out push to paid users with a custom voice + push token.
+      // Coalesces across the burst-debounce window — multiple rapid
+      // edits collapse to a single push per user.
+      notifyUsersOfMeditationUpdate({ log: req.log });
     }
 
     // If the image key was replaced, drop the previous bytes.

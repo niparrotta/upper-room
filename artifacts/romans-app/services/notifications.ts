@@ -208,31 +208,71 @@ export async function unregisterPushNotifications(
 }
 
 /**
- * Wire the foreground/response listeners. The handlers currently just
- * log so the listeners are proven to fire; routing on tap will be added
- * in a follow-up task once we have product triggers to route to.
+ * Shape of the per-listener callbacks the root layout passes in.
+ *
+ *   • `onReceived`  — fires for both foreground pushes AND the
+ *                     foreground delivery of a tapped background push.
+ *                     Used to refresh in-app state (e.g. re-fetch the
+ *                     "needs update" list) without waiting for the user
+ *                     to tap.
+ *   • `onResponse`  — fires when the user TAPS a notification (any
+ *                     state). Used for navigation/routing.
+ *
+ * The Expo SDK invokes these with the raw `data` payload we attached
+ * server-side; we forward it as `Record<string, unknown>` so callers
+ * can switch on `data.kind` without the SDK's typed shape leaking
+ * into product code.
+ */
+export interface NotificationHandlers {
+  onReceived?: (data: Record<string, unknown> | null) => void;
+  onResponse?: (data: Record<string, unknown> | null) => void;
+}
+
+/**
+ * Wire the foreground/response listeners. Forwards each push's `data`
+ * payload to the supplied handlers so callers can react to product
+ * events (e.g. "meditations updated" → refresh + route to Profile)
+ * without duplicating the listener wiring.
  *
  * Returns a cleanup function the caller should run on unmount.
  */
-export function addNotificationListeners(): () => void {
+export function addNotificationListeners(
+  handlers?: NotificationHandlers,
+): () => void {
   ensureForegroundHandler();
 
   const receivedSub = Notifications.addNotificationReceivedListener(
     (notification) => {
+      const data = (notification.request.content.data ?? null) as
+        | Record<string, unknown>
+        | null;
       console.log(
         "[Notifications] received foreground:",
         notification.request.content.title,
-        notification.request.content.data,
+        data,
       );
+      try {
+        handlers?.onReceived?.(data);
+      } catch (err) {
+        console.warn("[Notifications] onReceived handler threw:", err);
+      }
     },
   );
   const responseSub = Notifications.addNotificationResponseReceivedListener(
     (response) => {
+      const data = (response.notification.request.content.data ?? null) as
+        | Record<string, unknown>
+        | null;
       console.log(
         "[Notifications] tapped:",
         response.notification.request.content.title,
-        response.notification.request.content.data,
+        data,
       );
+      try {
+        handlers?.onResponse?.(data);
+      } catch (err) {
+        console.warn("[Notifications] onResponse handler threw:", err);
+      }
     },
   );
 

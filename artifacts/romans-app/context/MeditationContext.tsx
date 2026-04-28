@@ -40,8 +40,10 @@ import { useOnboarding } from "@/context/OnboardingContext";
 import { isPremiumUser, isUnlimitedEmail } from "@/services/access";
 import {
   apiListMeditations,
+  apiListNeedsUpdate,
   isApiHttpError,
   meditationImageAbsoluteUrl,
+  type NeedsUpdateMeditation,
   type PublicMeditation,
 } from "@/services/api";
 import { isMeditationLockedForUser } from "@/services/meditationAccess";
@@ -215,6 +217,32 @@ interface MeditationContextType {
    * is finished (success or failure).
    */
   customAudioSyncing: boolean;
+
+  /**
+   * Meditations whose admin-side text has changed since this user last
+   * rendered them in their own voice. Drives the "X meditations to
+   * update" banner on Profile and is refreshed on sign-in, app
+   * foreground, and on receipt of a "meditations_to_update" push.
+   *
+   * Always empty for free users, users without a custom voice, and
+   * users whose library is fully up to date.
+   */
+  meditationsNeedingUpdate: NeedsUpdateMeditation[];
+  /**
+   * Re-fetch the needs-update list. Safe to call from any
+   * surface (foreground, sign-in, push tap). Silently swallows
+   * network errors so a flaky lookup doesn't surface as a banner
+   * flicker.
+   */
+  refreshNeedsUpdate: () => Promise<void>;
+  /**
+   * Re-render the supplied meditation ids in the user's custom voice.
+   * Wraps the existing bulk-generate pipeline so progress flows into
+   * `bulkGenStatus` exactly like "Generate all in my voice". When `ids`
+   * is omitted, defaults to every meditation currently flagged as
+   * needing an update.
+   */
+  updateStaleMeditations: (ids?: string[]) => void;
 
   /**
    * Force a re-fetch of the master meditation library from the server.
@@ -2047,6 +2075,76 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     void runBulkGenerate(bulkGenStatus.failedIds);
   }, [bulkGenStatus, runBulkGenerate]);
 
+  // ─── Needs-update banner (Task #385) ────────────────────────────────────
+  // Tracks meditations whose admin-side text has changed since this
+  // user last rendered them in their own voice. Refreshed on sign-in,
+  // app foreground, and on receipt of a "meditations_to_update" push.
+  const [meditationsNeedingUpdate, setMeditationsNeedingUpdate] = useState<
+    NeedsUpdateMeditation[]
+  >([]);
+
+  const refreshNeedsUpdate = useCallback(async (): Promise<void> => {
+    if (!token) {
+      setMeditationsNeedingUpdate([]);
+      return;
+    }
+    if (!user?.customVoiceId) {
+      setMeditationsNeedingUpdate([]);
+      return;
+    }
+    if (!isPremiumUser(user)) {
+      setMeditationsNeedingUpdate([]);
+      return;
+    }
+    try {
+      const list = await apiListNeedsUpdate(token);
+      setMeditationsNeedingUpdate(list);
+    } catch (err) {
+      // Network failures are non-fatal — leave the previous list in
+      // place so a flaky lookup doesn't make the banner flicker on
+      // and off across foreground transitions.
+      console.warn("[needs-update] refresh failed:", err);
+    }
+  }, [token, user]);
+
+  // Initial fetch + refresh whenever auth identity / voice / tier
+  // changes. Mirrors the cadence of `recomputeVoiceLibraryAvailability`
+  // so the banner reflects the current account at all times.
+  useEffect(() => {
+    void refreshNeedsUpdate();
+  }, [refreshNeedsUpdate, user?.id, user?.customVoiceId, user?.tier]);
+
+  const updateStaleMeditations = useCallback(
+    (ids?: string[]) => {
+      const targetIds = ids ?? meditationsNeedingUpdate.map((m) => m.id);
+      if (targetIds.length === 0) return;
+      if (!user || !user.customVoiceId) {
+        showPlaybackError("Record your voice first.");
+        return;
+      }
+      if (!isPremiumUser(user)) {
+        showPlaybackError("Premium required to update your meditations.");
+        return;
+      }
+      if (bulkRunningRef.current) return;
+      void runBulkGenerate(targetIds).then(() => {
+        // After a run finishes (success, partial, or cancelled) the
+        // stale list will have shrunk for any meditation we
+        // successfully re-rendered. Re-fetch from the server so the
+        // banner count goes down without waiting for the next
+        // foreground transition.
+        void refreshNeedsUpdate();
+      });
+    },
+    [
+      meditationsNeedingUpdate,
+      runBulkGenerate,
+      user,
+      showPlaybackError,
+      refreshNeedsUpdate,
+    ],
+  );
+
   // ─── Voice library availability (Profile "X of Y in your voice") ─────────
   // The `voiceLibraryStatus` useState itself is hoisted above the
   // rehydrate effect so that effect can update it inline; below are the
@@ -3054,6 +3152,9 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         voiceLibraryStatus,
         refreshVoiceLibrary,
         customAudioSyncing,
+        meditationsNeedingUpdate,
+        refreshNeedsUpdate,
+        updateStaleMeditations,
         refreshMeditations: performMeditationSync,
       }}
     >

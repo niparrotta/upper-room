@@ -474,6 +474,39 @@ export interface UserAudioAssetSummary {
   createdAt: string;
 }
 
+/**
+ * One entry in the "needs-update" response. The server flags a
+ * meditation as needing an update when its current text differs from
+ * every render the user has under their CURRENT custom voice.
+ */
+export interface NeedsUpdateMeditation {
+  id: string;
+  title: string;
+}
+
+/**
+ * Fetch the list of meditations whose text has changed since the
+ * signed-in user last rendered them in their own voice. Returns an
+ * empty list for free users, users without a custom voice, and users
+ * whose library is fully up-to-date.
+ *
+ * Throws on network / 5xx so callers can quietly retry; treats 401 as
+ * an empty list (the auth context will handle the redirect).
+ */
+export async function apiListNeedsUpdate(
+  token: string,
+): Promise<NeedsUpdateMeditation[]> {
+  const res = await apiFetch(`${BASE_URL}/api/meditations/needs-update`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (res.status === 401) return [];
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not load needs-update");
+  }
+  const body = await readJson<{ meditations: NeedsUpdateMeditation[] }>(res);
+  return body.meditations ?? [];
+}
+
 export async function apiListUserAudio(
   token: string,
 ): Promise<UserAudioAssetSummary[]> {

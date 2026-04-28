@@ -652,6 +652,8 @@ export default function ProfileScreen() {
     retryFailedBulkGenerate,
     voiceLibraryStatus,
     refreshVoiceLibrary,
+    meditationsNeedingUpdate,
+    updateStaleMeditations,
   } = useMeditation();
   const { restore, refreshCustomerInfo, customerInfo } = useSubscription();
 
@@ -1965,6 +1967,105 @@ export default function ProfileScreen() {
                     >
                       Free upgrade used — voice and meditation are locked in.
                     </Text>
+                  </View>
+                ) : null}
+                {/* "X meditations to update" banner (Task #385). Visible
+                    only to premium users with a custom voice on file
+                    when the server has flagged at least one of their
+                    previously-rendered meditations as stale (admin
+                    edited the text after the user generated it).
+                    "Update now" reuses the existing bulk-generate
+                    pipeline so progress flows into the same status
+                    block below. */}
+                {isPremium && meditationsNeedingUpdate.length > 0 ? (
+                  <View
+                    style={[
+                      styles.bulkGenBlock,
+                      {
+                        backgroundColor: "rgba(212,175,55,0.10)",
+                        borderColor: "rgba(212,175,55,0.45)",
+                        marginBottom: 12,
+                      },
+                    ]}
+                    accessibilityRole="summary"
+                    accessibilityLabel={`${meditationsNeedingUpdate.length} ${meditationsNeedingUpdate.length === 1 ? "meditation has" : "meditations have"} new text to update in your voice`}
+                  >
+                    <View style={styles.bulkGenHeader}>
+                      <Feather
+                        name="refresh-cw"
+                        size={16}
+                        color={colors.gold}
+                      />
+                      <Text
+                        style={[
+                          styles.bulkGenTitle,
+                          {
+                            color: colors.cream,
+                            fontFamily: "Inter_600SemiBold",
+                          },
+                        ]}
+                      >
+                        {meditationsNeedingUpdate.length === 1
+                          ? "1 meditation to update"
+                          : `${meditationsNeedingUpdate.length} meditations to update`}
+                      </Text>
+                    </View>
+                    <Text
+                      style={[
+                        styles.bulkGenSubtle,
+                        {
+                          color: colors.creamMuted,
+                          fontFamily: "Inter_400Regular",
+                        },
+                      ]}
+                    >
+                      The text was updated by the team. Tap below to
+                      re-render in your own voice.
+                    </Text>
+                    <Pressable
+                      onPress={() => updateStaleMeditations()}
+                      disabled={bulkGenStatus.state === "running"}
+                      accessibilityRole="button"
+                      accessibilityLabel="Update meditations now in your voice"
+                      style={({ pressed }) => [
+                        styles.btnPrimary,
+                        {
+                          backgroundColor: colors.gold,
+                          opacity:
+                            bulkGenStatus.state === "running"
+                              ? 0.6
+                              : pressed
+                                ? 0.9
+                                : 1,
+                        },
+                      ]}
+                    >
+                      {bulkGenStatus.state === "running" ? (
+                        <ActivityIndicator
+                          size="small"
+                          color={colors.deepNavy}
+                        />
+                      ) : (
+                        <Feather
+                          name="refresh-cw"
+                          size={16}
+                          color={colors.deepNavy}
+                        />
+                      )}
+                      <Text
+                        style={[
+                          styles.btnPrimaryText,
+                          {
+                            color: colors.deepNavy,
+                            fontFamily: "Inter_600SemiBold",
+                          },
+                        ]}
+                      >
+                        {bulkGenStatus.state === "running"
+                          ? "Updating…"
+                          : "Update now"}
+                      </Text>
+                    </Pressable>
                   </View>
                 ) : null}
                 {/* Post-upgrade nudge — owns its own render policy
