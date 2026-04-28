@@ -1422,8 +1422,11 @@ export default function ProfileScreen() {
         {/*
           Section ordering depends on auth state:
             • Signed in (Free or Premium):
-                Account → Plan → Default Voice → Your Voice
-              (unchanged from previous behavior)
+                Plan → Owner Tools (owner-only) → Your Voice →
+                Daily reminders → Default Voice → Account
+              (Task #474 — moved Account to the bottom so day-to-day
+               controls are seen first and the destructive sign-out /
+               delete affordances live out of the way at the end.)
             • Signed out:
                 Your Voice (primary CTA) → Account (secondary) → Default Voice
               (Task #223 — make "Try Your Voice" the obvious primary action
@@ -1432,308 +1435,6 @@ export default function ProfileScreen() {
         */}
         {user ? (
           <>
-            {/* Account section (signed in) */}
-            <SectionHeader
-              title="Account"
-              subtitle="You're signed in to Romans 12:2"
-              colors={colors}
-            />
-            <View
-              style={[
-                styles.card,
-                {
-                  backgroundColor: "rgba(255,255,255,0.025)",
-                  borderColor: "rgba(212,175,55,0.28)",
-                },
-              ]}
-            >
-              <View style={styles.accountRow}>
-                <View
-                  style={[
-                    styles.accountIcon,
-                    {
-                      backgroundColor: colors.highlightStrong,
-                      borderColor: "rgba(212,175,55,0.40)",
-                    },
-                  ]}
-                >
-                  <Feather name="user" size={20} color={colors.gold} />
-                </View>
-                <View style={styles.accountText}>
-                  {editingName ? (
-                    <>
-                      <TextInput
-                        value={nameDraft}
-                        onChangeText={setNameDraft}
-                        autoFocus
-                        autoCapitalize="words"
-                        autoCorrect={false}
-                        editable={!nameSaving}
-                        placeholder="Your name"
-                        placeholderTextColor={colors.mutedForeground}
-                        onSubmitEditing={handleSaveName}
-                        returnKeyType="done"
-                        style={[
-                          styles.accountNameInput,
-                          {
-                            color: colors.cream,
-                            backgroundColor: "rgba(255,255,255,0.04)",
-                            borderColor: "rgba(212,175,55,0.40)",
-                            fontFamily: "Inter_600SemiBold",
-                          },
-                        ]}
-                      />
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.accountMeta,
-                          {
-                            color: colors.creamMuted,
-                            fontFamily: "Inter_400Regular",
-                          },
-                        ]}
-                      >
-                        {user.email}
-                      </Text>
-                    </>
-                  ) : user.name ? (
-                    <>
-                      <Pressable
-                        onPress={beginEditName}
-                        accessibilityRole="button"
-                        accessibilityLabel="Edit your name"
-                        hitSlop={6}
-                        style={styles.accountNameRow}
-                      >
-                        <Text
-                          numberOfLines={1}
-                          style={[
-                            styles.accountName,
-                            {
-                              color: colors.cream,
-                              fontFamily: "Inter_600SemiBold",
-                            },
-                          ]}
-                        >
-                          {user.name}
-                        </Text>
-                        <Feather
-                          name="edit-2"
-                          size={12}
-                          color={colors.creamMuted}
-                          style={styles.accountNameEditIcon}
-                        />
-                      </Pressable>
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.accountMeta,
-                          {
-                            color: colors.creamMuted,
-                            fontFamily: "Inter_400Regular",
-                          },
-                        ]}
-                      >
-                        {user.email}
-                      </Text>
-                    </>
-                  ) : (
-                    <>
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.accountEmail,
-                          {
-                            color: colors.cream,
-                            fontFamily: "Inter_600SemiBold",
-                          },
-                        ]}
-                      >
-                        {user.email}
-                      </Text>
-                      <Pressable
-                        onPress={beginEditName}
-                        accessibilityRole="button"
-                        accessibilityLabel="Add your name"
-                        hitSlop={6}
-                        style={styles.accountAddNameRow}
-                      >
-                        <Feather
-                          name="plus"
-                          size={12}
-                          color={colors.gold}
-                        />
-                        <Text
-                          style={[
-                            styles.accountAddNameText,
-                            {
-                              color: colors.gold,
-                              fontFamily: "Inter_600SemiBold",
-                            },
-                          ]}
-                        >
-                          Add your name
-                        </Text>
-                      </Pressable>
-                    </>
-                  )}
-                </View>
-              </View>
-              {editingName ? (
-                <>
-                  {nameError ? (
-                    <Text
-                      style={[
-                        styles.accountNameError,
-                        {
-                          color: colors.destructive,
-                          fontFamily: "Inter_400Regular",
-                        },
-                      ]}
-                    >
-                      {nameError}
-                    </Text>
-                  ) : null}
-                  <View style={styles.accountNameActions}>
-                    <Pressable
-                      onPress={cancelEditName}
-                      disabled={nameSaving}
-                      accessibilityRole="button"
-                      accessibilityLabel="Cancel editing name"
-                      style={({ pressed }) => [
-                        styles.btnSecondary,
-                        styles.accountNameActionBtn,
-                        {
-                          borderColor: "rgba(212,175,55,0.40)",
-                          backgroundColor: "rgba(255,255,255,0.04)",
-                          opacity: pressed || nameSaving ? 0.85 : 1,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.btnSecondaryText,
-                          {
-                            color: colors.creamMuted,
-                            fontFamily: "Inter_600SemiBold",
-                          },
-                        ]}
-                      >
-                        Cancel
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={handleSaveName}
-                      disabled={nameSaving}
-                      accessibilityRole="button"
-                      accessibilityLabel="Save your name"
-                      style={({ pressed }) => [
-                        styles.btnSecondary,
-                        styles.accountNameActionBtn,
-                        {
-                          borderColor: colors.gold,
-                          backgroundColor: colors.gold,
-                          opacity: nameSaving ? 0.6 : pressed ? 0.85 : 1,
-                        },
-                      ]}
-                    >
-                      {nameSaving ? (
-                        <ActivityIndicator
-                          color={colors.deepNavy}
-                          size="small"
-                        />
-                      ) : (
-                        <Text
-                          style={[
-                            styles.btnSecondaryText,
-                            {
-                              color: colors.deepNavy,
-                              fontFamily: "Inter_600SemiBold",
-                            },
-                          ]}
-                        >
-                          Save
-                        </Text>
-                      )}
-                    </Pressable>
-                  </View>
-                </>
-              ) : null}
-              <Pressable
-                onPress={handleSignOut}
-                accessibilityRole="button"
-                accessibilityLabel="Sign out"
-                style={({ pressed }) => [
-                  styles.btnSecondary,
-                  {
-                    borderColor: "rgba(212,175,55,0.40)",
-                    backgroundColor: "rgba(255,255,255,0.04)",
-                    opacity: pressed ? 0.85 : 1,
-                  },
-                ]}
-              >
-                <Feather name="log-out" size={14} color={colors.creamMuted} />
-                <Text
-                  style={[
-                    styles.btnSecondaryText,
-                    {
-                      color: colors.creamMuted,
-                      fontFamily: "Inter_600SemiBold",
-                    },
-                  ]}
-                >
-                  Sign out
-                </Text>
-              </Pressable>
-              {/*
-                Permanent account deletion — App Store Guideline
-                5.1.1(v) requires this affordance live inside the app
-                (Task #377). Styled in the destructive colour so it
-                reads clearly as a one-way door, and gated behind a
-                two-step confirmation in `handleDeleteAccount` so a
-                stray tap can't wipe an account.
-              */}
-              <Pressable
-                onPress={handleDeleteAccount}
-                disabled={deletingAccount}
-                accessibilityRole="button"
-                accessibilityLabel="Delete account"
-                accessibilityHint="Permanently deletes your account and all data associated with it"
-                style={({ pressed }) => [
-                  styles.btnSecondary,
-                  {
-                    borderColor: colors.destructive,
-                    backgroundColor: "rgba(255,255,255,0.04)",
-                    opacity: deletingAccount ? 0.5 : pressed ? 0.85 : 1,
-                  },
-                ]}
-              >
-                {deletingAccount ? (
-                  <ActivityIndicator
-                    size="small"
-                    color={colors.destructive}
-                  />
-                ) : (
-                  <Feather
-                    name="trash-2"
-                    size={14}
-                    color={colors.destructive}
-                  />
-                )}
-                <Text
-                  style={[
-                    styles.btnSecondaryText,
-                    {
-                      color: colors.destructive,
-                      fontFamily: "Inter_600SemiBold",
-                    },
-                  ]}
-                >
-                  {deletingAccount ? "Deleting…" : "Delete account"}
-                </Text>
-              </Pressable>
-            </View>
-
             {/* Plan section — shows the tier of the signed-in user and a
                 showcase of Premium benefits. Free users see an aspirational
                 list with a visual-only "Coming soon" CTA; Premium users see
@@ -2559,6 +2260,308 @@ export default function ProfileScreen() {
                   colors={colors}
                 />
               ) : null}
+            </View>
+
+            {/* Account section (signed in) — rendered last; see Task #474. */}
+            <SectionHeader
+              title="Account"
+              subtitle="You're signed in to Romans 12:2"
+              colors={colors}
+            />
+            <View
+              style={[
+                styles.card,
+                {
+                  backgroundColor: "rgba(255,255,255,0.025)",
+                  borderColor: "rgba(212,175,55,0.28)",
+                },
+              ]}
+            >
+              <View style={styles.accountRow}>
+                <View
+                  style={[
+                    styles.accountIcon,
+                    {
+                      backgroundColor: colors.highlightStrong,
+                      borderColor: "rgba(212,175,55,0.40)",
+                    },
+                  ]}
+                >
+                  <Feather name="user" size={20} color={colors.gold} />
+                </View>
+                <View style={styles.accountText}>
+                  {editingName ? (
+                    <>
+                      <TextInput
+                        value={nameDraft}
+                        onChangeText={setNameDraft}
+                        autoFocus
+                        autoCapitalize="words"
+                        autoCorrect={false}
+                        editable={!nameSaving}
+                        placeholder="Your name"
+                        placeholderTextColor={colors.mutedForeground}
+                        onSubmitEditing={handleSaveName}
+                        returnKeyType="done"
+                        style={[
+                          styles.accountNameInput,
+                          {
+                            color: colors.cream,
+                            backgroundColor: "rgba(255,255,255,0.04)",
+                            borderColor: "rgba(212,175,55,0.40)",
+                            fontFamily: "Inter_600SemiBold",
+                          },
+                        ]}
+                      />
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.accountMeta,
+                          {
+                            color: colors.creamMuted,
+                            fontFamily: "Inter_400Regular",
+                          },
+                        ]}
+                      >
+                        {user.email}
+                      </Text>
+                    </>
+                  ) : user.name ? (
+                    <>
+                      <Pressable
+                        onPress={beginEditName}
+                        accessibilityRole="button"
+                        accessibilityLabel="Edit your name"
+                        hitSlop={6}
+                        style={styles.accountNameRow}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.accountName,
+                            {
+                              color: colors.cream,
+                              fontFamily: "Inter_600SemiBold",
+                            },
+                          ]}
+                        >
+                          {user.name}
+                        </Text>
+                        <Feather
+                          name="edit-2"
+                          size={12}
+                          color={colors.creamMuted}
+                          style={styles.accountNameEditIcon}
+                        />
+                      </Pressable>
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.accountMeta,
+                          {
+                            color: colors.creamMuted,
+                            fontFamily: "Inter_400Regular",
+                          },
+                        ]}
+                      >
+                        {user.email}
+                      </Text>
+                    </>
+                  ) : (
+                    <>
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.accountEmail,
+                          {
+                            color: colors.cream,
+                            fontFamily: "Inter_600SemiBold",
+                          },
+                        ]}
+                      >
+                        {user.email}
+                      </Text>
+                      <Pressable
+                        onPress={beginEditName}
+                        accessibilityRole="button"
+                        accessibilityLabel="Add your name"
+                        hitSlop={6}
+                        style={styles.accountAddNameRow}
+                      >
+                        <Feather
+                          name="plus"
+                          size={12}
+                          color={colors.gold}
+                        />
+                        <Text
+                          style={[
+                            styles.accountAddNameText,
+                            {
+                              color: colors.gold,
+                              fontFamily: "Inter_600SemiBold",
+                            },
+                          ]}
+                        >
+                          Add your name
+                        </Text>
+                      </Pressable>
+                    </>
+                  )}
+                </View>
+              </View>
+              {editingName ? (
+                <>
+                  {nameError ? (
+                    <Text
+                      style={[
+                        styles.accountNameError,
+                        {
+                          color: colors.destructive,
+                          fontFamily: "Inter_400Regular",
+                        },
+                      ]}
+                    >
+                      {nameError}
+                    </Text>
+                  ) : null}
+                  <View style={styles.accountNameActions}>
+                    <Pressable
+                      onPress={cancelEditName}
+                      disabled={nameSaving}
+                      accessibilityRole="button"
+                      accessibilityLabel="Cancel editing name"
+                      style={({ pressed }) => [
+                        styles.btnSecondary,
+                        styles.accountNameActionBtn,
+                        {
+                          borderColor: "rgba(212,175,55,0.40)",
+                          backgroundColor: "rgba(255,255,255,0.04)",
+                          opacity: pressed || nameSaving ? 0.85 : 1,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.btnSecondaryText,
+                          {
+                            color: colors.creamMuted,
+                            fontFamily: "Inter_600SemiBold",
+                          },
+                        ]}
+                      >
+                        Cancel
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={handleSaveName}
+                      disabled={nameSaving}
+                      accessibilityRole="button"
+                      accessibilityLabel="Save your name"
+                      style={({ pressed }) => [
+                        styles.btnSecondary,
+                        styles.accountNameActionBtn,
+                        {
+                          borderColor: colors.gold,
+                          backgroundColor: colors.gold,
+                          opacity: nameSaving ? 0.6 : pressed ? 0.85 : 1,
+                        },
+                      ]}
+                    >
+                      {nameSaving ? (
+                        <ActivityIndicator
+                          color={colors.deepNavy}
+                          size="small"
+                        />
+                      ) : (
+                        <Text
+                          style={[
+                            styles.btnSecondaryText,
+                            {
+                              color: colors.deepNavy,
+                              fontFamily: "Inter_600SemiBold",
+                            },
+                          ]}
+                        >
+                          Save
+                        </Text>
+                      )}
+                    </Pressable>
+                  </View>
+                </>
+              ) : null}
+              <Pressable
+                onPress={handleSignOut}
+                accessibilityRole="button"
+                accessibilityLabel="Sign out"
+                style={({ pressed }) => [
+                  styles.btnSecondary,
+                  {
+                    borderColor: "rgba(212,175,55,0.40)",
+                    backgroundColor: "rgba(255,255,255,0.04)",
+                    opacity: pressed ? 0.85 : 1,
+                  },
+                ]}
+              >
+                <Feather name="log-out" size={14} color={colors.creamMuted} />
+                <Text
+                  style={[
+                    styles.btnSecondaryText,
+                    {
+                      color: colors.creamMuted,
+                      fontFamily: "Inter_600SemiBold",
+                    },
+                  ]}
+                >
+                  Sign out
+                </Text>
+              </Pressable>
+              {/*
+                Permanent account deletion — App Store Guideline
+                5.1.1(v) requires this affordance live inside the app
+                (Task #377). Styled in the destructive colour so it
+                reads clearly as a one-way door, and gated behind a
+                two-step confirmation in `handleDeleteAccount` so a
+                stray tap can't wipe an account.
+              */}
+              <Pressable
+                onPress={handleDeleteAccount}
+                disabled={deletingAccount}
+                accessibilityRole="button"
+                accessibilityLabel="Delete account"
+                accessibilityHint="Permanently deletes your account and all data associated with it"
+                style={({ pressed }) => [
+                  styles.btnSecondary,
+                  {
+                    borderColor: colors.destructive,
+                    backgroundColor: "rgba(255,255,255,0.04)",
+                    opacity: deletingAccount ? 0.5 : pressed ? 0.85 : 1,
+                  },
+                ]}
+              >
+                {deletingAccount ? (
+                  <ActivityIndicator
+                    size="small"
+                    color={colors.destructive}
+                  />
+                ) : (
+                  <Feather
+                    name="trash-2"
+                    size={14}
+                    color={colors.destructive}
+                  />
+                )}
+                <Text
+                  style={[
+                    styles.btnSecondaryText,
+                    {
+                      color: colors.destructive,
+                      fontFamily: "Inter_600SemiBold",
+                    },
+                  ]}
+                >
+                  {deletingAccount ? "Deleting…" : "Delete account"}
+                </Text>
+              </Pressable>
             </View>
           </>
         ) : (
