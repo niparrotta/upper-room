@@ -102,21 +102,17 @@ vi.mock("@/lib/revenuecat", () => ({
     appVersion: "1.0.0",
   }),
   REVENUECAT_ENTITLEMENT_IDENTIFIER: "premium",
-  // Shared post-purchase / post-restore tier-flip helper. We mimic
-  // the real helper's first iteration (one cache-busting `refresh`
-  // call) and then return `false` synchronously, which keeps the
-  // existing "refreshMock called once" assertions intact while
-  // skipping the real 1.2s poll delays.
-  waitForPremiumTier: vi.fn(
-    async (
-      refresh: (opts?: { force?: boolean }) => Promise<unknown>,
-    ) => {
-      await refresh({ force: true });
-      return false;
+  // Background tier-convergence helper (Task #461). The real helper
+  // fires a `refresh({ force: true })` call immediately (unawaited)
+  // and then schedules follow-ups via setTimeout — the immediate
+  // call is what the existing "refreshMock called once" assertions
+  // key on. We mirror that behaviour synchronously here so tests
+  // don't need to advance fake timers to observe it.
+  convergeServerTierInBackground: vi.fn(
+    (refresh: (opts?: { force?: boolean }) => Promise<unknown>) => {
+      void refresh({ force: true });
     },
   ),
-  PREMIUM_TIER_PROPAGATING_MESSAGE:
-    "Premium is taking a moment to propagate. We'll unlock everything within a minute.",
   // The paywall now imports these two helpers from `@/lib/revenuecat`
   // for friendly error rendering. Tests don't care about exact wording,
   // only that the screen mounts and the empty-state copy still appears,

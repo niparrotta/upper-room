@@ -56,6 +56,7 @@ import {
   iosApiKey as BAKED_IOS_API_KEY,
   testApiKey as BAKED_TEST_API_KEY,
 } from "@/constants/revenuecatKeys";
+import { useAuth } from "@/context/AuthContext";
 
 /**
  * Resolve a key by preferring the EAS-provided env var (per-build-profile
@@ -86,56 +87,61 @@ const REVENUECAT_ANDROID_API_KEY = _pickKey(
 export const REVENUECAT_ENTITLEMENT_IDENTIFIER = "premium";
 
 /**
- * Calm copy shown after a successful purchase or restore when the
- * RevenueCat SDK confirms the entitlement but the server-stamped
- * `tier` is still propagating (the server caches tier for ~60s in
- * `access.ts`). Shared between the paywall purchase flow, the paywall
- * restore flow, and the Profile restore flow so users see the same
- * reassuring message everywhere.
- */
-export const PREMIUM_TIER_PROPAGATING_MESSAGE =
-  "Premium is taking a moment to propagate. We'll unlock everything within a minute.";
-
-/**
- * Minimal shape `waitForPremiumTier` needs from the auth `refresh`
- * function. Defined structurally so callers don't have to import the
- * full `PublicUser` type just to satisfy the signature.
+ * Minimal shape `convergeServerTierInBackground` needs from the auth
+ * `refresh` function. Defined structurally so callers don't have to
+ * import the full `PublicUser` type just to satisfy the signature.
  */
 type RefreshForTier = (
   opts?: { force?: boolean },
 ) => Promise<{ tier?: "free" | "premium" } | null>;
 
 /**
- * Pull `/me` (with `force: true` so the server busts its 60-second
- * tier cache) up to `attempts` times until the server-stamped
- * `tier` flips to `"premium"`. Used after a successful purchase /
- * restore so the rest of the app re-renders with the unlocked
- * library before we surface a success message — without this,
- * RevenueCat may report the entitlement instantly while our server
- * still returns the cached "free" tier from a moment earlier.
+ * Fire-and-forget background loop (Task #461) that nudges the server
+ * to converge its per-user `tier` to `"premium"` after a successful
+ * purchase or restore. The client unlocks everything immediately on
+ * the strength of the RevenueCat SDK's confirmation (see
+ * `setRcPremiumActive` on AuthContext) — this loop just keeps the
+ * server-stamped tier in sync so any cold reads on this device, or
+ * other devices the same user signs into, see the right tier as soon
+ * as RevenueCat's webhook lands and the 60-second per-user cache is
+ * cleared.
  *
- * Returns `true` once the tier flip is observed; `false` if every
- * attempt completed and the server still reports "free". Callers
- * should fall back to `PREMIUM_TIER_PROPAGATING_MESSAGE` on `false`.
+ * Defaults are tuned to the server's 60s `tierCache` TTL: the first
+ * nudge happens almost immediately so the local user payload picks
+ * up the new monthly cap promptly, then a small handful of follow-up
+ * attempts spread over ~30s so a slow webhook still lands in this
+ * window. Errors are swallowed — this is best-effort background
+ * convergence and must never surface a failure to the user.
  *
- * Defaults (4 attempts, 1.2s apart) are tuned to the server's 60s
- * tier cache TTL — long enough to catch the typical flip, short
- * enough to keep the spinner from feeling stuck.
+ * Stops as soon as the server reports `tier === "premium"`. Never
+ * blocks the UI: callers should invoke without `await`.
  */
-export async function waitForPremiumTier(
+export function convergeServerTierInBackground(
   refresh: RefreshForTier,
   opts?: { attempts?: number; delayMs?: number },
-): Promise<boolean> {
-  const attempts = opts?.attempts ?? 4;
-  const delayMs = opts?.delayMs ?? 1200;
-  for (let i = 0; i < attempts; i++) {
-    const me = await refresh({ force: true });
-    if (me?.tier === "premium") return true;
-    if (i < attempts - 1) {
-      await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
+): void {
+  const attempts = opts?.attempts ?? 6;
+  const delayMs = opts?.delayMs ?? 5000;
+  let i = 0;
+  const tick = async () => {
+    if (i >= attempts) return;
+    i += 1;
+    try {
+      const me = await refresh({ force: true });
+      if (me?.tier === "premium") return;
+    } catch {
+      // Ignore — background convergence never surfaces errors.
     }
-  }
-  return false;
+    if (i < attempts) {
+      setTimeout(() => {
+        void tick();
+      }, delayMs);
+    }
+  };
+  // Fire the first attempt immediately (still async/non-blocking) so
+  // the local user payload and any future cold read pick up the new
+  // tier as soon as the server's RevenueCat lookup catches up.
+  void tick();
 }
 
 /**
@@ -545,6 +551,32 @@ export function SubscriptionProvider({
   const value = useSubscriptionContext();
   const queryClient = useQueryClient();
   const lastUserIdRef = useRef<string | null | undefined>(undefined);
+  const { setRcPremiumActive } = useAuth();
+
+  /**
+   * Push the SDK-confirmed premium entitlement into AuthContext as
+   * the optimistic tier override (Task #461). This is what makes
+   * every `isPremiumUser(user)` / `isMeditationLockedForUser` call
+   * site flip to unlocked the moment the customerInfo cache reports
+   * the entitlement — without waiting on the server `/me` round-trip.
+   *
+   * Gated on `userId` so an anonymous RC session (signed-out device)
+   * cannot ever flip the app into a "premium" state. When the user
+   * signs out we explicitly clear the override too, even if the SDK
+   * still reports an entitlement against the now-anonymous customer.
+   */
+  useEffect(() => {
+    if (!userId) {
+      setRcPremiumActive(false);
+      return;
+    }
+    const hasPremium = Boolean(
+      value.customerInfo?.entitlements?.active?.[
+        REVENUECAT_ENTITLEMENT_IDENTIFIER
+      ],
+    );
+    setRcPremiumActive(hasPremium);
+  }, [userId, value.customerInfo, setRcPremiumActive]);
 
   useEffect(() => {
     if (!initialised) return;

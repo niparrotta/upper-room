@@ -38,9 +38,32 @@ import { ENABLE_STARTUP_SERVICES } from "@/constants/featureFlags";
 const STORAGE_KEY_TOKEN = "romans_auth_token";
 
 interface AuthContextValue {
+  /**
+   * Public-facing user — folds in the optimistic "RevenueCat says
+   * premium" override (Task #461) so every consumer of `useAuth().user`
+   * (Library locks, paywall gates, MeditationContext etc.) flips to
+   * Premium the instant the SDK confirms the entitlement, without
+   * waiting on the server `/me` round-trip. The raw server payload is
+   * still preserved on `user` for everything except `tier`.
+   */
   user: PublicUser | null;
   token: string | null;
   ready: boolean;
+  /**
+   * Push the "RevenueCat SDK confirmed Premium entitlement" signal
+   * into the auth layer (Task #461). When `true` the publicly
+   * exposed `user.tier` is overridden to `"premium"` for as long as
+   * the user stays signed in, regardless of the server-stamped tier.
+   * The `SubscriptionProvider` keeps this in sync with
+   * `customerInfo.entitlements.active.premium`; the paywall /
+   * Profile restore flows also call it directly so the unlock is
+   * immediate and not gated on a re-render of the RC query.
+   *
+   * Has no effect when no user is signed in — we never want an
+   * anonymous RC session on a fresh install to flip a signed-out
+   * device into "Premium" state.
+   */
+  setRcPremiumActive: (active: boolean) => void;
   /**
    * Create the account, persist the bearer, and return the freshly
    * issued user payload (Task #350). Callers that need to branch on
@@ -118,6 +141,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUserState] = useState<PublicUser | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  /**
+   * Optimistic "RevenueCat SDK confirmed Premium" flag (Task #461).
+   * Folded into the publicly exposed `user.tier` below so a successful
+   * purchase or restore unlocks the app instantly, before the server
+   * `tier` cache catches up. Cleared whenever local auth state is
+   * torn down (sign-out, account delete) so a future signed-out
+   * device never carries the override forward.
+   */
+  const [rcPremiumActive, setRcPremiumActiveState] = useState(false);
+
+  const setRcPremiumActive = useCallback((active: boolean) => {
+    setRcPremiumActiveState(active);
+  }, []);
 
   useEffect(() => {
     if (!ENABLE_STARTUP_SERVICES) {
@@ -237,6 +273,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await secureDelete(STORAGE_KEY_TOKEN);
     setToken(null);
     setUserState(null);
+    // Drop any optimistic RC premium override — the next signed-in
+    // user starts from "server tier wins" again.
+    setRcPremiumActiveState(false);
   }, [token]);
 
   const signOut = useCallback(async () => {
@@ -267,6 +306,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await secureDelete(STORAGE_KEY_TOKEN);
     setToken(null);
     setUserState(null);
+    // Drop the optimistic RC premium override (Task #461) so a fresh
+    // sign-in on the same device starts from a clean tier slate.
+    setRcPremiumActiveState(false);
   }, [token]);
 
   const deleteAccount = useCallback(async (): Promise<void> => {
@@ -324,11 +366,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [token],
   );
 
+  /**
+   * Public-facing user object (Task #461). When the RevenueCat SDK
+   * has reported the premium entitlement (`rcPremiumActive`) and there
+   * is a signed-in user, override the tier to "premium" so every
+   * `isPremiumUser(user)` / `isMeditationLockedForUser(...)` call site
+   * reflects the unlocked state immediately. The raw server payload is
+   * left untouched on every other field — this is purely a tier
+   * override for display/gating purposes; the server remains the
+   * source of truth for actual premium-gated API calls.
+   *
+   * Falls back to the unmodified `user` whenever:
+   *   - no one is signed in (don't flip an anonymous device to premium)
+   *   - the server already says premium (override is a no-op)
+   *   - RC has not confirmed premium (override is inactive)
+   */
+  const publicUser = useMemo<PublicUser | null>(() => {
+    if (!user) return null;
+    if (!rcPremiumActive) return user;
+    if (user.tier === "premium") return user;
+    return { ...user, tier: "premium" };
+  }, [user, rcPremiumActive]);
+
   const value = useMemo<AuthContextValue>(
     () => ({
-      user,
+      user: publicUser,
       token,
       ready,
+      setRcPremiumActive,
       signUp,
       signIn,
       completePendingSignIn,
@@ -339,9 +404,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       applySession,
     }),
     [
-      user,
+      publicUser,
       token,
       ready,
+      setRcPremiumActive,
       signUp,
       signIn,
       completePendingSignIn,

@@ -49,13 +49,12 @@ import {
 } from "@/lib/legal";
 import {
   classifyRevenueCatError,
+  convergeServerTierInBackground,
   extractRevenueCatErrorDetails,
   getRevenueCatApiKeyMode,
   getRevenueCatDiagnostics,
   isRevenueCatTestMode,
-  PREMIUM_TIER_PROPAGATING_MESSAGE,
   useSubscription,
-  waitForPremiumTier,
 } from "@/lib/revenuecat";
 
 const PREMIUM_FEATURES: { icon: keyof typeof Feather.glyphMap; text: string }[] =
@@ -142,22 +141,16 @@ export default function PaywallScreen() {
       try {
         await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       } catch {}
-      // Server uses the same RC entitlement to compute `tier`; pull
-      // `/me` in a short retry loop (cache-busting) until the tier
-      // flip lands so the library / profile re-render unlocked
-      // BEFORE we dismiss the paywall. Shared with the Profile
-      // restore flow via `lib/revenuecat#waitForPremiumTier`.
+      // Unlock immediately on the strength of the RevenueCat client
+      // confirmation (Task #461). Refreshing customerInfo lets the
+      // SubscriptionProvider effect push the entitlement into
+      // AuthContext as the optimistic tier override, so the rest of
+      // the app re-renders unlocked the moment we dismiss — no need
+      // to wait on the server's per-user tier cache to flip. The
+      // background convergence loop keeps the server-stamped `tier`
+      // in sync silently for cold reads.
       await refreshCustomerInfo();
-      const flipped = await waitForPremiumTier(refresh);
-      if (!flipped) {
-        // Even when the tier flip is still propagating, the user did
-        // pay — we surface a calm notice instead of leaving them
-        // staring at the paywall. The Library / Profile post-upgrade
-        // card and the periodic refresh elsewhere in the app will
-        // pick up the flip when it lands.
-        setRestoreNotice(PREMIUM_TIER_PROPAGATING_MESSAGE);
-        return;
-      }
+      convergeServerTierInBackground(refresh);
       dismissToNext();
     } catch (err) {
       const classification = classifyRevenueCatError(err);
@@ -203,22 +196,19 @@ export default function PaywallScreen() {
       const hasPremium = Boolean(info.entitlements.active.premium);
       await refreshCustomerInfo();
       if (hasPremium) {
-        // Same retry contract as completePurchase — RC may report the
-        // entitlement immediately while our server still returns a
-        // cached "free" tier, so we busy-poll `/me?refresh=1` for a
-        // short window before dismissing. Shared with the Profile
-        // restore flow via `lib/revenuecat#waitForPremiumTier`.
-        const flipped = await waitForPremiumTier(refresh);
+        // Unlock immediately on the strength of the RevenueCat client
+        // confirmation (Task #461). The SubscriptionProvider effect
+        // picks up the refreshed customerInfo and flips AuthContext's
+        // optimistic tier override, so the library / profile re-render
+        // unlocked the instant we dismiss. Background convergence
+        // takes care of the server-stamped `tier` silently.
         try {
           await Haptics.notificationAsync(
             Haptics.NotificationFeedbackType.Success,
           );
         } catch {}
-        if (flipped) {
-          dismissToNext();
-        } else {
-          setRestoreNotice(PREMIUM_TIER_PROPAGATING_MESSAGE);
-        }
+        convergeServerTierInBackground(refresh);
+        dismissToNext();
       } else {
         await refresh();
         setRestoreNotice(

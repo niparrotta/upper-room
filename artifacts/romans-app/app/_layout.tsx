@@ -71,6 +71,8 @@ import {
 } from "@/context/OnboardingContext";
 import { PlaylistsProvider } from "@/context/PlaylistsContext";
 import { initializeRevenueCat, SubscriptionProvider } from "@/lib/revenuecat";
+import { isPremiumUser } from "@/services/access";
+import { registerPremiumRecovery } from "@/services/api";
 import { initAnalytics } from "@/services/analyticsBoot";
 import { ENABLE_STARTUP_SERVICES } from "@/constants/featureFlags";
 import { logActivateApp } from "@/services/metaAnalytics";
@@ -295,8 +297,33 @@ function AuthAwareSubscriptionProvider({
 }: {
   children: React.ReactNode;
 }) {
-  const { user, ready } = useAuth();
+  const { user, ready, refresh } = useAuth();
   const userId = ready && user ? user.id : null;
+
+  /**
+   * Premium-recovery hook (Task #461). When a premium-gated server
+   * call answers `403 premium_required` despite the client believing
+   * the signed-in user is Premium (RC SDK confirmed → AuthContext
+   * tier override active), we kick `/me?refresh=1` so the server
+   * busts its 60s tier cache, then let `services/api.ts` retry the
+   * original request once. Returns `false` for free users so a
+   * legitimate paywall block still surfaces immediately.
+   */
+  useEffect(() => {
+    registerPremiumRecovery(async () => {
+      if (!isPremiumUser(user)) return false;
+      try {
+        const me = await refresh({ force: true });
+        return me?.tier === "premium";
+      } catch {
+        return false;
+      }
+    });
+    return () => {
+      registerPremiumRecovery(null);
+    };
+  }, [user, refresh]);
+
   return (
     <SubscriptionProvider userId={userId}>{children}</SubscriptionProvider>
   );

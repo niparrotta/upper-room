@@ -48,11 +48,10 @@ import {
 } from "@/lib/legal";
 import {
   classifyRevenueCatError,
+  convergeServerTierInBackground,
   getRevenueCatDiagnostics,
-  PREMIUM_TIER_PROPAGATING_MESSAGE,
   type RevenueCatErrorClassification,
   useSubscription,
-  waitForPremiumTier,
 } from "@/lib/revenuecat";
 import { isOwnerEmail, isPremiumUser } from "@/services/access";
 import {
@@ -151,13 +150,7 @@ function RestorePurchasesRow({
   const [notice, setNotice] = useState<string | null>(null);
   const [noticeTone, setNoticeTone] = useState<"info" | "error">("info");
   const [showDetailsLink, setShowDetailsLink] = useState(false);
-  // Tracks the post-SDK polling window where we wait for the
-  // server-stamped tier to flip to "premium". `isRestoring` only
-  // covers the SDK round-trip itself, so without this flag a user
-  // could tap Restore again mid-poll and stack two notices that
-  // disagree about the current state.
-  const [isPolling, setIsPolling] = useState(false);
-  const busy = isRestoring || isPolling;
+  const busy = isRestoring;
 
   const handleRestore = async () => {
     setNotice(null);
@@ -167,33 +160,22 @@ function RestorePurchasesRow({
       const hasPremium = Boolean(info.entitlements.active.premium);
       await refreshCustomerInfo();
       if (hasPremium) {
-        // Same retry contract the paywall uses after purchase /
-        // restore — RC may report the entitlement immediately while
-        // our server still returns a cached "free" tier. We only
-        // claim "Premium restored" after the server tier flip lands
-        // so the success message and the rest of the UI (Library
-        // locks, Upgrade button) agree at the same instant.
-        setIsPolling(true);
-        let flipped = false;
-        try {
-          flipped = await waitForPremiumTier(refresh);
-        } finally {
-          setIsPolling(false);
-        }
+        // Unlock immediately on the strength of the RevenueCat client
+        // confirmation (Task #461). Refreshing customerInfo lets the
+        // SubscriptionProvider effect flip AuthContext's optimistic
+        // tier override, so the Library locks, Upgrade button and
+        // success message all agree at the same instant. Background
+        // convergence keeps the server-stamped `tier` in sync silently.
+        convergeServerTierInBackground(refresh);
         setNoticeTone("info");
-        setNotice(
-          flipped
-            ? "Premium restored — enjoy!"
-            : PREMIUM_TIER_PROPAGATING_MESSAGE,
-        );
+        setNotice("Premium restored — enjoy!");
       } else {
-        // Nothing for the server to catch up to — skip the poll.
+        // Nothing for the server to catch up to — skip background convergence.
         await refresh();
         setNoticeTone("info");
         setNotice("No active Premium subscription found on this account.");
       }
     } catch (err) {
-      setIsPolling(false);
       const classification = classifyRevenueCatError(err);
       onError?.(classification);
       // Premium users don't need to see a "credentials issue" — their

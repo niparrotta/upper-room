@@ -272,6 +272,55 @@ async function httpErrorFromResponse(
   return new ApiHttpError(res.status, code, message);
 }
 
+/**
+ * Premium-recovery hook (Task #461). When the client believes the
+ * signed-in user is Premium (because the RevenueCat SDK confirmed
+ * the entitlement and AuthContext is exposing the optimistic tier
+ * override) but a premium-gated server endpoint still answers with
+ * `403 premium_required`, we let the registered recovery callback
+ * try to converge the server tier — typically by force-refreshing
+ * `/me` so the server busts its tier cache. If the callback returns
+ * `true`, the api helper retries the original request once.
+ *
+ * The registry is populated from `app/_layout.tsx` so we don't have
+ * to import AuthContext from a low-level service module (which would
+ * create a cycle: api.ts is imported by AuthContext indirectly).
+ *
+ * Returning `false` (or throwing) skips the retry; the original
+ * `premium_required` error bubbles to the caller as before.
+ */
+export type PremiumRecoveryFn = () => Promise<boolean>;
+let registeredPremiumRecovery: PremiumRecoveryFn | null = null;
+export function registerPremiumRecovery(fn: PremiumRecoveryFn | null): void {
+  registeredPremiumRecovery = fn;
+}
+
+/**
+ * Returns `true` once if a premium-gated 403 from the server should
+ * be retried because the client side believes the user is now
+ * Premium. Each `Response` object is allowed exactly one recovery
+ * attempt — repeated 403s in the same call site fall through.
+ *
+ * We key on both the HTTP status (403) and the server's
+ * machine-readable code (`premium_required`) so a 403 triggered by
+ * some other reason (e.g. `account_disabled`) isn't accidentally
+ * routed through the premium-recovery path.
+ */
+async function shouldRetryAfterPremiumRecovery(
+  res: Response,
+  body: Partial<ApiError>,
+): Promise<boolean> {
+  if (res.status !== 403) return false;
+  if (body.error !== "premium_required") return false;
+  const recover = registeredPremiumRecovery;
+  if (!recover) return false;
+  try {
+    return await recover();
+  } catch {
+    return false;
+  }
+}
+
 export async function apiSignUp(
   email: string,
   password: string,
@@ -586,21 +635,32 @@ export async function apiGenerateAudio(
   meditationId: string,
   runId?: string | null,
 ): Promise<ArrayBuffer> {
-  const res = await apiFetch(`${BASE_URL}/api/meditations/generate`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify(
-      runId ? { meditationId, runId } : { meditationId },
-    ),
-  });
+  const doFetch = () =>
+    apiFetch(`${BASE_URL}/api/meditations/generate`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(
+        runId ? { meditationId, runId } : { meditationId },
+      ),
+    });
+  let res = await doFetch();
   if (!res.ok) {
-    // Typed throw so the bulk-generate loop can branch on
-    // status / code (401 → re-auth, 403+premium_required →
-    // restore purchases) instead of regex-matching the
-    // localised message string.
+    // Premium-gated 403s get one shot at recovery (Task #461): if
+    // the client believes the user is Premium (RC SDK confirmed),
+    // we kick the server tier cache and retry once before
+    // surfacing the failure to the bulk-generate loop. The bulk
+    // loop already branches on status / code (401 → re-auth,
+    // 403+premium_required → restore purchases) so anything that
+    // survives the retry continues to flow through that path.
+    const peek = await res.clone().json().catch(() => ({}));
+    if (await shouldRetryAfterPremiumRecovery(res, peek)) {
+      res = await doFetch();
+    }
+  }
+  if (!res.ok) {
     throw await httpErrorFromResponse(res, "Audio generation failed");
   }
   return res.arrayBuffer();
@@ -689,10 +749,22 @@ export async function apiFetchUserAudio(
   token: string,
   meditationId: string,
 ): Promise<ArrayBuffer> {
-  const res = await apiFetch(
-    `${BASE_URL}/api/meditations/audio/${encodeURIComponent(meditationId)}`,
-    { headers: { Authorization: `Bearer ${token}` } },
-  );
+  const doFetch = () =>
+    apiFetch(
+      `${BASE_URL}/api/meditations/audio/${encodeURIComponent(meditationId)}`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+  let res = await doFetch();
+  if (!res.ok) {
+    // Same one-shot premium recovery as `apiGenerateAudio` (Task
+    // #461): the rehydrate flow can race a fresh upgrade and hit
+    // the server before its tier cache has flipped — retry once
+    // after the registered recovery callback bumps the cache.
+    const peek = await res.clone().json().catch(() => ({}));
+    if (await shouldRetryAfterPremiumRecovery(res, peek)) {
+      res = await doFetch();
+    }
+  }
   if (!res.ok) {
     throw await httpErrorFromResponse(res, "Could not fetch audio");
   }
