@@ -9,14 +9,16 @@
  * Files live under `assets/audio/<meditationId>_<voiceType>.mp3` and are
  * referenced via static `require(...)` so Metro can bundle them.
  *
- * NOTE: The `require(...)` paths still point at the previous launch's
- * MP3 filenames (`peace_*`, `perfect-love_*`, `yesterday_*`,
- * `strength_*`) because those binaries have not yet been re-cut for
- * the new master library — Task #404 will re-render them under the
- * new ids and swap the paths to `<new-id>_*.mp3`. Until then, the
- * new ids here mean playback briefly uses the old recordings; the
- * server fallback in `getDefaultVoiceUri` will replace them on first
- * network play with the freshly-rendered audio for the new text.
+ * The eight MP3s here are the freshly-rendered narration for the new
+ * master library (Task #404). They were produced by running
+ * `pnpm --filter @workspace/api-server pregen-default-audio`, which
+ * (re-)renders every active meditation through ElevenLabs and
+ * writes the four FREE ones into this folder under their canonical
+ * meditation ids. Re-running the script is a no-op once the cloud +
+ * bundle copies are in place; bumping `AUDIO_RENDER_VERSION` or
+ * editing a free meditation's text invalidates the relevant tuple
+ * and it will re-render on the next script run.
+ *
  * Missing files are tolerated — `Asset.fromModule(...).downloadAsync()`
  * is wrapped in a `.catch(() => {})` in `preloadBundledAudio`.
  */
@@ -38,26 +40,25 @@ export type VoicePreference = DefaultVoice | "original";
 type BundleMap = Record<string, Record<DefaultVoice, number>>;
 
 const BUNDLE: BundleMap = {
-  // Mapped 1:1 onto the four legacy launch MP3s — each new free
-  // meditation gets a distinct legacy recording so no two new ids
-  // share the same audio. The narration text is mismatched until
-  // Task #404 re-cuts under the new ids; the server fallback still
-  // streams the correct fresh render on first online play.
+  // Each free meditation now ships with its own freshly-rendered MP3
+  // (one per voice) named after the canonical meditation id. The text
+  // and audio match exactly — the server fallback no longer has to
+  // overwrite a placeholder on first online play.
   "he-will-not-leave-me": {
-    female: require("@/assets/audio/strength_female.mp3"),
-    male: require("@/assets/audio/strength_male.mp3"),
+    female: require("@/assets/audio/he-will-not-leave-me_female.mp3"),
+    male: require("@/assets/audio/he-will-not-leave-me_male.mp3"),
   },
   "peace-guards-my-mind": {
-    female: require("@/assets/audio/peace_female.mp3"),
-    male: require("@/assets/audio/peace_male.mp3"),
+    female: require("@/assets/audio/peace-guards-my-mind_female.mp3"),
+    male: require("@/assets/audio/peace-guards-my-mind_male.mp3"),
   },
   "perfect-love-casts-out-fear": {
-    female: require("@/assets/audio/perfect-love_female.mp3"),
-    male: require("@/assets/audio/perfect-love_male.mp3"),
+    female: require("@/assets/audio/perfect-love-casts-out-fear_female.mp3"),
+    male: require("@/assets/audio/perfect-love-casts-out-fear_male.mp3"),
   },
   "i-am-healed-and-whole": {
-    female: require("@/assets/audio/yesterday_female.mp3"),
-    male: require("@/assets/audio/yesterday_male.mp3"),
+    female: require("@/assets/audio/i-am-healed-and-whole_female.mp3"),
+    male: require("@/assets/audio/i-am-healed-and-whole_male.mp3"),
   },
 };
 
