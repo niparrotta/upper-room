@@ -11,12 +11,13 @@
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   Image,
+  LayoutAnimation,
   Linking,
   Platform,
   Pressable,
@@ -24,6 +25,7 @@ import {
   Switch,
   Text,
   TextInput,
+  UIManager,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -70,6 +72,15 @@ import {
 import {
   PROFILE_REMINDERS_COPY,
 } from "@/services/notificationsCopy";
+
+// LayoutAnimation needs to be opted in on Android so the collapsible Plan
+// block animates smoothly (no-op on iOS, idempotent at module scope).
+if (
+  Platform.OS === "android" &&
+  UIManager.setLayoutAnimationEnabledExperimental
+) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
 // ─── Bulk-generate sub-component ──────────────────────────────────────────
 // Lives in this file (kept colocated with the only screen that renders it)
@@ -708,6 +719,20 @@ export default function ProfileScreen() {
   // even if they didn't take a screenshot of the original failure.
   const [lastRestoreError, setLastRestoreError] =
     useState<RevenueCatErrorClassification | null>(null);
+
+  // Plan card collapsible state (task-455). Defaults to collapsed every
+  // time the Profile tab gains focus so the card always opens compact —
+  // we don't persist the expanded state across sessions or tab switches.
+  const [planExpanded, setPlanExpanded] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      setPlanExpanded(false);
+    }, []),
+  );
+  const togglePlanExpanded = useCallback(() => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setPlanExpanded((prev) => !prev);
+  }, []);
 
   // "Generate all in my voice" entry point: before kicking off the
   // bulk loop, force a fresh read of RevenueCat + API tier. Otherwise
@@ -1711,9 +1736,6 @@ export default function ProfileScreen() {
             <Pressable
               onLongPress={handlePlanCardDiagnostic}
               delayLongPress={600}
-              accessibilityRole="button"
-              accessibilityLabel="Plan card"
-              accessibilityHint="Long-press to show subscription diagnostic details for support"
               style={[
                 styles.card,
                 {
@@ -1724,107 +1746,163 @@ export default function ProfileScreen() {
                 },
               ]}
             >
-              <View style={styles.planHeader}>
-                <View
-                  style={[
-                    styles.planBadge,
-                    {
-                      backgroundColor: isPremium
-                        ? colors.gold
-                        : "rgba(255,255,255,0.06)",
-                      borderColor: isPremium
-                        ? colors.gold
-                        : "rgba(212,175,55,0.40)",
-                    },
-                  ]}
-                >
-                  <Feather
-                    name={isPremium ? "star" : "user"}
-                    size={13}
-                    color={isPremium ? colors.deepNavy : colors.gold}
-                  />
-                  <Text
-                    style={[
-                      styles.planBadgeText,
-                      {
-                        color: isPremium ? colors.deepNavy : colors.gold,
-                        fontFamily: "Inter_600SemiBold",
-                      },
-                    ]}
-                  >
-                    {isPremium ? "PREMIUM" : "FREE"}
-                  </Text>
-                </View>
+              {/* Compact, always-visible header row (task-455). Tap to
+                  expand / collapse the existing plan details below.
+                  This row is the announced actionable control for the
+                  Plan card; the outer Pressable only carries the
+                  long-press diagnostic, so it intentionally has no
+                  accessibility role. Long-press is also wired here so
+                  it works from the header alone when collapsed. */}
+              <Pressable
+                onPress={togglePlanExpanded}
+                onLongPress={handlePlanCardDiagnostic}
+                delayLongPress={600}
+                accessibilityRole="button"
+                accessibilityLabel={`Membership: ${isPremium ? "Premium" : "Free"}`}
+                accessibilityState={{ expanded: planExpanded }}
+                accessibilityHint={
+                  planExpanded
+                    ? "Tap to collapse plan details"
+                    : "Tap to expand plan details"
+                }
+                hitSlop={8}
+                style={({ pressed }) => [
+                  styles.planToggleRow,
+                  { opacity: pressed ? 0.7 : 1 },
+                ]}
+              >
                 <Text
                   style={[
-                    styles.planTitle,
+                    styles.planToggleLabel,
                     { color: colors.cream, fontFamily: "Inter_600SemiBold" },
                   ]}
                 >
-                  {isPremium ? "Premium Active" : "Free Plan"}
+                  Membership:{" "}
+                  <Text
+                    style={{
+                      color: isPremium ? colors.gold : colors.creamMuted,
+                    }}
+                  >
+                    {isPremium ? "Premium" : "Free"}
+                  </Text>
                 </Text>
-              </View>
-              <Text
-                style={[
-                  styles.planSubtitle,
-                  { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-                ]}
-              >
-                {isPremium
-                  ? "Thanks for being a Premium member — every benefit below is included in your plan."
-                  : "With Premium you unlock the full Romans 12:2 experience:"}
-              </Text>
-              <View style={styles.planFeatureList}>
-                {PREMIUM_FEATURES.map((feature) => (
-                  <PlanFeatureRow
-                    key={feature.text}
-                    icon={feature.icon}
-                    text={feature.text}
-                    unlocked={isPremium}
-                    colors={colors}
-                  />
-                ))}
-              </View>
-              {isPremium ? (
-                <ManageSubscriptionRow colors={colors} />
-              ) : (
-                <Pressable
-                  onPress={openPaywall}
-                  accessibilityRole="button"
-                  accessibilityLabel="Upgrade to Premium"
-                  style={({ pressed }) => [
-                    styles.btnPrimary,
-                    styles.upgradeCta,
-                    {
-                      backgroundColor: colors.gold,
-                      opacity: pressed ? 0.85 : 1,
-                    },
-                  ]}
-                >
-                  <Feather
-                    name="arrow-up-circle"
-                    size={15}
-                    color={colors.deepNavy}
-                  />
+                <Feather
+                  name={planExpanded ? "chevron-up" : "chevron-down"}
+                  size={20}
+                  color={colors.creamMuted}
+                />
+              </Pressable>
+              {planExpanded ? (
+                <>
+                  <View style={styles.planHeader}>
+                    <View
+                      style={[
+                        styles.planBadge,
+                        {
+                          backgroundColor: isPremium
+                            ? colors.gold
+                            : "rgba(255,255,255,0.06)",
+                          borderColor: isPremium
+                            ? colors.gold
+                            : "rgba(212,175,55,0.40)",
+                        },
+                      ]}
+                    >
+                      <Feather
+                        name={isPremium ? "star" : "user"}
+                        size={13}
+                        color={isPremium ? colors.deepNavy : colors.gold}
+                      />
+                      <Text
+                        style={[
+                          styles.planBadgeText,
+                          {
+                            color: isPremium ? colors.deepNavy : colors.gold,
+                            fontFamily: "Inter_600SemiBold",
+                          },
+                        ]}
+                      >
+                        {isPremium ? "PREMIUM" : "FREE"}
+                      </Text>
+                    </View>
+                    <Text
+                      style={[
+                        styles.planTitle,
+                        {
+                          color: colors.cream,
+                          fontFamily: "Inter_600SemiBold",
+                        },
+                      ]}
+                    >
+                      {isPremium ? "Premium Active" : "Free Plan"}
+                    </Text>
+                  </View>
                   <Text
                     style={[
-                      styles.btnPrimaryText,
+                      styles.planSubtitle,
                       {
-                        color: colors.deepNavy,
-                        fontFamily: "Inter_600SemiBold",
+                        color: colors.creamMuted,
+                        fontFamily: "Inter_400Regular",
                       },
                     ]}
                   >
-                    Upgrade to Premium
+                    {isPremium
+                      ? "Thanks for being a Premium member — every benefit below is included in your plan."
+                      : "With Premium you unlock the full Romans 12:2 experience:"}
                   </Text>
-                </Pressable>
-              )}
-              <RestorePurchasesRow
-                colors={colors}
-                isPremium={isPremium}
-                onError={setLastRestoreError}
-                onShowDiagnostics={handlePlanCardDiagnostic}
-              />
+                  <View style={styles.planFeatureList}>
+                    {PREMIUM_FEATURES.map((feature) => (
+                      <PlanFeatureRow
+                        key={feature.text}
+                        icon={feature.icon}
+                        text={feature.text}
+                        unlocked={isPremium}
+                        colors={colors}
+                      />
+                    ))}
+                  </View>
+                  {isPremium ? (
+                    <ManageSubscriptionRow colors={colors} />
+                  ) : (
+                    <Pressable
+                      onPress={openPaywall}
+                      accessibilityRole="button"
+                      accessibilityLabel="Upgrade to Premium"
+                      style={({ pressed }) => [
+                        styles.btnPrimary,
+                        styles.upgradeCta,
+                        {
+                          backgroundColor: colors.gold,
+                          opacity: pressed ? 0.85 : 1,
+                        },
+                      ]}
+                    >
+                      <Feather
+                        name="arrow-up-circle"
+                        size={15}
+                        color={colors.deepNavy}
+                      />
+                      <Text
+                        style={[
+                          styles.btnPrimaryText,
+                          {
+                            color: colors.deepNavy,
+                            fontFamily: "Inter_600SemiBold",
+                          },
+                        ]}
+                      >
+                        Upgrade to Premium
+                      </Text>
+                    </Pressable>
+                  )}
+                  <RestorePurchasesRow
+                    colors={colors}
+                    isPremium={isPremium}
+                    onError={setLastRestoreError}
+                    onShowDiagnostics={handlePlanCardDiagnostic}
+                  />
+                </>
+              ) : null}
             </Pressable>
 
             {/* Owner-only admin entry rows. Mirror of the server-side
@@ -3196,6 +3274,19 @@ const styles = StyleSheet.create({
   },
 
   // Plan / tier
+  planToggleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    minHeight: 28,
+  },
+  planToggleLabel: {
+    flex: 1,
+    fontSize: 15,
+    lineHeight: 20,
+    letterSpacing: -0.1,
+  },
   planHeader: {
     flexDirection: "row",
     alignItems: "center",
