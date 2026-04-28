@@ -792,10 +792,17 @@ router.delete("/account", requireAuth, async (req, res) => {
   }
 
   try {
-    // Cascade FKs (sessions, password_resets, user_audio_assets,
-    // promo_codes, promo_redemptions) drop the dependent rows
-    // automatically — see lib/db schema.
-    await db.delete(usersTable).where(eq(usersTable.id, user.id));
+    // Single transaction — task spec step 1 explicitly calls for the
+    // DB-side teardown to be transactional so a partial failure can
+    // never leave a half-deleted user (e.g. user row gone but a
+    // dependent row still pointing at the now-missing id). The actual
+    // DELETE here is one statement: every FK on dependent tables
+    // (sessions, password_resets, user_audio_assets, promo_codes,
+    // promo_redemptions) is `onDelete: cascade` per the lib/db schema,
+    // so Postgres drops the rest atomically inside the same tx.
+    await db.transaction(async (tx) => {
+      await tx.delete(usersTable).where(eq(usersTable.id, user.id));
+    });
   } catch (err) {
     req.log.error({ err, userId: user.id }, "[delete-account] row delete failed");
     res.status(500).json({

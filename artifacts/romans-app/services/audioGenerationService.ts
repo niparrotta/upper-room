@@ -738,6 +738,46 @@ export async function pruneDefaultAudio(
   }
 }
 
+/**
+ * Wipe every cached meditation audio file on this device — both default
+ * (`female`/`male`) renders and custom-voice renders. Used by the
+ * "Delete account" flow (Task #377 / App Store 5.1.1(v) step 4) so the
+ * user's downloaded audio doesn't survive on disk after their account
+ * is gone. Best-effort: any FS error is swallowed because we still want
+ * the rest of the deletion-cleanup chain to run.
+ *
+ * Web    → drop every `localStorage` key under `WEB_AUDIO_PREFIX`.
+ * Native → recursively delete the `romans_audio/` directory.
+ * Always → clear the in-memory `_memCache`.
+ */
+export async function wipeAllLocalAudio(): Promise<void> {
+  if (Platform.OS === "web") {
+    try {
+      const remove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith(WEB_AUDIO_PREFIX)) remove.push(key);
+      }
+      for (const k of remove) {
+        try {
+          localStorage.removeItem(k);
+        } catch {}
+      }
+    } catch {}
+  } else {
+    try {
+      const dir = (FS.documentDirectory ?? "") + "romans_audio/";
+      const info = await FS.getInfoAsync(dir);
+      if (info.exists) {
+        await FS.deleteAsync(dir, { idempotent: true });
+      }
+    } catch {}
+  }
+  for (const k of Object.keys(_memCache)) {
+    delete _memCache[k];
+  }
+}
+
 // ─── Native filesystem helpers ────────────────────────────────────────────
 
 async function _nativeAudioPath(cacheKey: string): Promise<string> {

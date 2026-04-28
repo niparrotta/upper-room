@@ -25,6 +25,7 @@ import {
   apiSignUp,
   type PublicUser,
 } from "@/services/api";
+import { wipeAllLocalAudio } from "@/services/audioGenerationService";
 import {
   cancelSmartReminders,
   unregisterPushNotifications,
@@ -241,11 +242,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // the row was not actually deleted, otherwise we'd lie to the user
     // and the auditor that their account was gone when it still exists.
     await apiDeleteAccount(token);
-    // Server delete confirmed succeeded. Now tear down the device-local
-    // state so every user-keyed context (MeditationContext,
-    // SubscriptionProvider) resets — same on-device cleanup signOut
-    // performs, except we skip the network signout (the session was
-    // already dropped server-side as part of the row delete cascade).
+    // Server delete confirmed succeeded. Wipe every cached meditation
+    // audio file on disk BEFORE we drop the bearer — once `clearLocal
+    // AuthState` runs, MeditationContext rehydration will not run
+    // again for this user (no token, no userId), so this is the only
+    // chance to clean up downloaded MP3s. Mirrors the server-side
+    // `deleteUserAudioCache` step so a future sign-up on the same
+    // device starts with a fresh `romans_audio/` directory.
+    try {
+      await wipeAllLocalAudio();
+    } catch (err) {
+      console.warn("[Auth] wipeAllLocalAudio error:", err);
+    }
+    // Now tear down the device-local auth state so every user-keyed
+    // context (MeditationContext, SubscriptionProvider) resets — same
+    // on-device cleanup signOut performs, except we skip the network
+    // signout (the session was already dropped server-side as part of
+    // the row delete cascade).
     await clearLocalAuthState();
   }, [token, clearLocalAuthState]);
 

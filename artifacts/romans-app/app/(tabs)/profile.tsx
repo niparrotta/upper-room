@@ -649,7 +649,7 @@ export default function ProfileScreen() {
     voiceLibraryStatus,
     refreshVoiceLibrary,
   } = useMeditation();
-  const { restore, refreshCustomerInfo } = useSubscription();
+  const { restore, refreshCustomerInfo, customerInfo } = useSubscription();
 
   const [voiceBusy, setVoiceBusy] = useState<VoicePreference | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -1144,14 +1144,41 @@ export default function ProfileScreen() {
   };
 
   /**
+   * Open the storefront's "manage subscription" deep link. Used by
+   * the delete-account confirmation dialog (Task #377 step 3 — the
+   * dialog must let the user jump straight to the storefront so they
+   * can cancel the recurring charge that survives our account delete).
+   */
+  const openManageSubscription = useCallback(async () => {
+    const managementURL = customerInfo?.managementURL ?? null;
+    if (!managementURL) {
+      Alert.alert(
+        "Manage subscription",
+        Platform.OS === "ios"
+          ? "Open the Settings app and tap your Apple ID → Subscriptions to manage your Romans 12:2 Premium subscription."
+          : "Open the Google Play Store, tap your profile and choose Payments & subscriptions → Subscriptions to manage Romans 12:2 Premium.",
+      );
+      return;
+    }
+    try {
+      await Linking.openURL(managementURL);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Could not open the subscription page.";
+      Alert.alert("Manage subscription", msg);
+    }
+  }, [customerInfo]);
+
+  /**
    * Permanent account deletion (Task #377 — App Store Guideline
-   * 5.1.1(v)). Two-tap confirmation:
-   *   1. First confirm explains what gets removed (account + custom
-   *      voice + cloud renders) and explicitly tells the user that
-   *      any active subscription must be cancelled separately in the
-   *      App Store / Google Play (we can't touch storefront state).
-   *   2. Second confirm is a final "are you sure" to guard against an
-   *      accidental tap on the destructive row.
+   * 5.1.1(v)). Confirmation flow:
+   *   - Native + storefront link known: 3-button dialog (Cancel /
+   *     Manage subscription / Delete account). "Manage subscription"
+   *     deep-links to App Store / Play Store and does NOT proceed.
+   *   - Otherwise: 2-button confirm with the storefront warning copy.
+   *   - Final "are you sure?" guard before the destructive call.
    * Errors are surfaced inline; on success the AuthContext signs the
    * user out as part of `deleteAccount`, so the screen will re-render
    * to the signed-out state automatically.
@@ -1167,60 +1194,92 @@ export default function ProfileScreen() {
             "(Play Store → Profile → Payments & subscriptions → Subscriptions). Google doesn't allow apps to cancel subscriptions for you."
           : " If you have an active subscription, remember to cancel it from the App Store or Google Play — those are managed by the storefront.";
 
-    confirmAnd(
-      "Delete account",
+    const message =
       "This permanently deletes your Romans 12:2 account, your custom voice, and any meditations rendered in your voice. This cannot be undone." +
-        subscriptionWarning,
-      "Delete account",
-      () => {
-        // Belt-and-braces second confirm so a stray tap doesn't wipe
-        // the user's account silently. Same destructive treatment.
-        confirmAnd(
-          "Are you sure?",
-          "This will sign you out and permanently remove your account. There's no way to recover it.",
-          "Yes, delete",
-          async () => {
-            setDeletingAccount(true);
-            try {
-              await deleteAccount();
-              // No follow-up navigation needed — once the auth
-              // context clears `user`, the Profile screen flips to
-              // its signed-out layout on the next render.
-            } catch (err) {
-              // 401 means the bearer was rejected by the server. The
-              // account row was NOT deleted, so we must not pretend
-              // it was. Show a specific "session expired" message and
-              // sign the user out so they can re-authenticate cleanly
-              // and retry — `deleteAccount()` already left local
-              // state intact, so we drive the sign-out from here.
-              if (isApiHttpError(err) && err.status === 401) {
-                Alert.alert(
-                  "Session expired",
-                  "Your session expired before we could delete your account. " +
-                    "Sign in again and try once more — your account has not been deleted.",
-                  [
-                    {
-                      text: "OK",
-                      onPress: () => {
-                        signOut().catch(() => {});
-                      },
+      subscriptionWarning;
+
+    // Final-confirm + delete chain, factored out so both the
+    // 2-button (no managementURL / web) and 3-button (native with a
+    // known storefront link) paths reuse the same logic.
+    const proceedToFinalConfirm = () => {
+      confirmAnd(
+        "Are you sure?",
+        "This will sign you out and permanently remove your account. There's no way to recover it.",
+        "Yes, delete",
+        async () => {
+          setDeletingAccount(true);
+          try {
+            await deleteAccount();
+            // No follow-up navigation needed — once the auth context
+            // clears `user`, the Profile screen flips to its signed-
+            // out layout on the next render.
+          } catch (err) {
+            // 401 means the bearer was rejected by the server. The
+            // account row was NOT deleted, so we must not pretend it
+            // was. Show a specific "session expired" message and sign
+            // the user out so they can re-authenticate cleanly and
+            // retry — `deleteAccount()` already left local state
+            // intact, so we drive the sign-out from here.
+            if (isApiHttpError(err) && err.status === 401) {
+              Alert.alert(
+                "Session expired",
+                "Your session expired before we could delete your account. " +
+                  "Sign in again and try once more — your account has not been deleted.",
+                [
+                  {
+                    text: "OK",
+                    onPress: () => {
+                      signOut().catch(() => {});
                     },
-                  ],
-                );
-              } else {
-                const msg =
-                  err instanceof Error
-                    ? err.message
-                    : "Could not delete your account. Please try again.";
-                Alert.alert("Account deletion failed", msg);
-              }
-            } finally {
-              setDeletingAccount(false);
+                  },
+                ],
+              );
+            } else {
+              const msg =
+                err instanceof Error
+                  ? err.message
+                  : "Could not delete your account. Please try again.";
+              Alert.alert("Account deletion failed", msg);
             }
+          } finally {
+            setDeletingAccount(false);
+          }
+        },
+      );
+    };
+
+    // 3-button path (native + active subscription known): Cancel /
+    // Manage subscription / Delete account. The "Manage subscription"
+    // button deep-links into the storefront and DOES NOT proceed to
+    // delete — Apple/Play own the recurring charge, and the user
+    // typically wants to handle that first, then come back and tap
+    // "Delete account" again. This satisfies the task spec line:
+    // "links them to Manage Subscription".
+    //
+    // Falls back to the original 2-button confirm on web (no native
+    // Alert), or when we don't have a storefront managementURL (free
+    // user, or RevenueCat hasn't loaded customerInfo yet — in which
+    // case the warning copy alone is enough).
+    const managementURL = customerInfo?.managementURL ?? null;
+    if (Platform.OS !== "web" && managementURL) {
+      Alert.alert("Delete account", message, [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Manage subscription",
+          onPress: () => {
+            void openManageSubscription();
           },
-        );
-      },
-    );
+        },
+        {
+          text: "Delete account",
+          style: "destructive",
+          onPress: proceedToFinalConfirm,
+        },
+      ]);
+      return;
+    }
+
+    confirmAnd("Delete account", message, "Delete account", proceedToFinalConfirm);
   };
 
   return (
