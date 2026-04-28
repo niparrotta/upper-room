@@ -731,7 +731,12 @@ export default function ProfileScreen() {
       // action and the server still gate properly.
     }
     try {
-      await refresh();
+      // `force: true` busts the server's per-user 60s tier cache so a
+      // freshly-purchased subscription is recognised on the very next
+      // /generate call. Without this flag the cached "free" tier from
+      // a pre-purchase /me read could linger for up to a minute and
+      // every item in the bulk loop would hit a 403 needlessly.
+      await refresh({ force: true });
     } catch {
       // Same: a stale tier just produces the entitlement
       // completion banner instead of a silent failure.
@@ -745,7 +750,17 @@ export default function ProfileScreen() {
     try {
       await restore();
       await refreshCustomerInfo();
-      await refresh();
+      // `force: true` busts the server's per-user 60s tier cache so
+      // the restore is reflected in the very next /generate call. A
+      // plain `refresh()` here would happily return the stale "free"
+      // tier from before the restore and the auto-retry below would
+      // hit the entitlement banner all over again.
+      await refresh({ force: true });
+      // Keep nudging the server in the background in case RevenueCat's
+      // entitlement propagation lags the restore by a few seconds —
+      // the convergence loop swallows errors and stops the moment the
+      // server reports premium.
+      convergeServerTierInBackground(refresh);
       // Auto-retry the failed items so a successful restore feels
       // like one tap. retryFailedBulkGenerate is a no-op when the
       // failed list is empty, which is the correct fallback.

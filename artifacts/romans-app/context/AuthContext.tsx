@@ -385,7 +385,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!user) return null;
     if (!rcPremiumActive) return user;
     if (user.tier === "premium") return user;
-    return { ...user, tier: "premium" };
+    // Server still says "free" but RevenueCat has confirmed premium on
+    // device. Override the tier so every gating helper unlocks, AND
+    // override the monthly quota fields so the Profile counter line
+    // doesn't keep showing the stale free-tier "0 of 1 — resets …"
+    // copy after a successful purchase. Premium tier uses a 3/mo cap;
+    // we recompute remaining from the server-reported `used` count so
+    // a paid user who already burned a free slot earlier this month
+    // sees the correct "X of 3 remaining" until the server converges.
+    // Once `convergeServerTierInBackground` lands and the next /me
+    // returns tier=premium, this override becomes a no-op and the
+    // server-stamped fields take over again.
+    const PAID_CAP = 3;
+    const used =
+      typeof user.generationsUsedThisMonth === "number"
+        ? user.generationsUsedThisMonth
+        : 0;
+    const remaining = Math.max(0, PAID_CAP - used);
+    return {
+      ...user,
+      tier: "premium",
+      generationsCapThisMonth: PAID_CAP,
+      generationsRemainingThisMonth: remaining,
+      // Free tier sets `freeGenerationUsed=true` after the single
+      // monthly slot is spent. For an overridden premium user that
+      // flag would still gate the primary CTA into "free quota
+      // exhausted" copy — clear it so the premium CTA renders.
+      freeGenerationUsed: remaining <= 0 ? true : false,
+    };
   }, [user, rcPremiumActive]);
 
   const value = useMemo<AuthContextValue>(
