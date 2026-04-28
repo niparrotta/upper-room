@@ -270,14 +270,24 @@ export default function UsersAdminScreen() {
         >
           <Feather name="x" size={20} color={colors.cream} />
         </Pressable>
-        <Text
-          style={[
-            styles.headerTitle,
-            { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-          ]}
-        >
-          Manage Users
-        </Text>
+        <View style={styles.headerTitleWrap}>
+          <Text
+            style={[
+              styles.headerTitle,
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            Manage Users
+          </Text>
+          <Text
+            style={[
+              styles.headerSubtitle,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            Look up users, reset quotas & passwords
+          </Text>
+        </View>
         <View style={styles.headerBtn} />
       </View>
 
@@ -478,7 +488,11 @@ export default function UsersAdminScreen() {
           </View>
         ) : null}
 
-        {/* ── Reset quotas action ─────────────────────────────── */}
+        {/* ── Actions ─────────────────────────────────────────── */}
+        {/* Both reset actions live inside one "Actions" card so they
+            read as two sub-sections of the same area instead of two
+            visually identical free-standing cards. Confirmation
+            dialogs and behavior are unchanged. */}
         {target ? (
           <View
             style={[
@@ -492,6 +506,27 @@ export default function UsersAdminScreen() {
             <Text
               style={[
                 styles.eyebrow,
+                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              ACTIONS
+            </Text>
+            <Text
+              style={[
+                styles.cardBody,
+                {
+                  color: colors.creamMuted,
+                  fontFamily: "Inter_400Regular",
+                },
+              ]}
+            >
+              Things you can do for {target.email}.
+            </Text>
+
+            {/* — Sub-section: Reset quotas — */}
+            <Text
+              style={[
+                styles.subEyebrow,
                 { color: colors.gold, fontFamily: "Inter_600SemiBold" },
               ]}
             >
@@ -584,23 +619,21 @@ export default function UsersAdminScreen() {
                 {resettingQuotas ? "Resetting…" : "Reset quotas"}
               </Text>
             </Pressable>
-          </View>
-        ) : null}
 
-        {/* ── Reset password action ───────────────────────────── */}
-        {target ? (
-          <View
-            style={[
-              styles.card,
-              {
-                backgroundColor: colors.midNavy,
-                borderColor: "rgba(212,175,55,0.20)",
-              },
-            ]}
-          >
+            {/* Hairline divider between the two sub-sections so the
+                "Actions" card reads as two grouped items, not one
+                long blob. */}
+            <View
+              style={[
+                styles.subDivider,
+                { backgroundColor: "rgba(212,175,55,0.20)" },
+              ]}
+            />
+
+            {/* — Sub-section: Reset password — */}
             <Text
               style={[
-                styles.eyebrow,
+                styles.subEyebrow,
                 { color: colors.gold, fontFamily: "Inter_600SemiBold" },
               ]}
             >
@@ -816,7 +849,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  headerTitleWrap: { flex: 1, alignItems: "center", gap: 2 },
   headerTitle: { fontSize: 17, letterSpacing: 0.2 },
+  headerSubtitle: { fontSize: 11, letterSpacing: 0.2 },
   scroll: {
     paddingHorizontal: 16,
     paddingBottom: 24,
@@ -832,6 +867,22 @@ const styles = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 1.6,
     textTransform: "uppercase",
+  },
+  // Smaller-tracked sub-eyebrow for the two sub-sections inside the
+  // grouped "Actions" card (Reset Quotas / Reset Password). Same
+  // gold colour as the parent eyebrow but de-emphasised so the
+  // hierarchy reads parent → child.
+  subEyebrow: {
+    fontSize: 10,
+    letterSpacing: 1.4,
+    textTransform: "uppercase",
+    marginTop: 12,
+    marginBottom: 2,
+    opacity: 0.85,
+  },
+  subDivider: {
+    height: 1,
+    marginVertical: 10,
   },
   cardTitle: { fontSize: 18, lineHeight: 24, marginTop: 2 },
   cardBody: { fontSize: 13, lineHeight: 19, marginBottom: 4 },

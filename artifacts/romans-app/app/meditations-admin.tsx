@@ -60,14 +60,12 @@ import {
   apiAdminRegenerateAll,
   apiAdminRegenerateAllStatus,
   apiAdminRegenerateMeditation,
-  apiAdminResetUserGenerations,
   apiAdminUpdateMeditation,
   apiAdminUploadImage,
   meditationImageAbsoluteUrl,
   type AdminBatchJob,
   type AdminMeditation,
   type AdminMeditationInput,
-  type AdminResetUserGenerationsResult,
   type DefaultVoiceType,
 } from "@/services/api";
 
@@ -144,16 +142,6 @@ export default function MeditationsAdminScreen() {
   const [batchKickoffError, setBatchKickoffError] = useState<string | null>(
     null,
   );
-
-  // ─── User quota reset (owner-only) ────────────────────────────────
-  // Lets the owner type any user's email and zero out their free +
-  // paid generation counters so they can render fresh audio without
-  // the owner having to hit the database directly.
-  const [resetEmail, setResetEmail] = useState("");
-  const [resetting, setResetting] = useState(false);
-  const [resetError, setResetError] = useState<string | null>(null);
-  const [resetResult, setResetResult] =
-    useState<AdminResetUserGenerationsResult | null>(null);
 
   const isOwner = isOwnerEmail(user?.email);
 
@@ -506,37 +494,6 @@ export default function MeditationsAdminScreen() {
     };
   }, [token, isOwner, startPolling]);
 
-  const handleResetUserGenerations = async () => {
-    if (!token || resetting) return;
-    const email = resetEmail.trim();
-    if (!email) {
-      setResetError("Enter the user's email first.");
-      return;
-    }
-    setResetting(true);
-    setResetError(null);
-    setResetResult(null);
-    try {
-      const result = await apiAdminResetUserGenerations(token, email);
-      setResetResult(result);
-      setResetEmail("");
-      try {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      } catch {}
-    } catch (err) {
-      try {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      } catch {}
-      setResetError(
-        err instanceof Error
-          ? err.message
-          : "Could not reset that user's counters.",
-      );
-    } finally {
-      setResetting(false);
-    }
-  };
-
   const handleRegenerateAll = async () => {
     if (!token) return;
     setBatchKickoffError(null);
@@ -592,14 +549,24 @@ export default function MeditationsAdminScreen() {
         >
           <Feather name="x" size={20} color={colors.cream} />
         </Pressable>
-        <Text
-          style={[
-            styles.headerTitle,
-            { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-          ]}
-        >
-          Meditation Library
-        </Text>
+        <View style={styles.headerTitleWrap}>
+          <Text
+            style={[
+              styles.headerTitle,
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            Meditation Library
+          </Text>
+          <Text
+            style={[
+              styles.headerSubtitle,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            Add, edit, regenerate audio
+          </Text>
+        </View>
         <View style={styles.headerBtn} />
       </View>
 
@@ -639,6 +606,16 @@ export default function MeditationsAdminScreen() {
             ]}
           >
             {draft.editingId ? draft.title || "Editing…" : "New entry"}
+          </Text>
+
+          {/* ── Identity sub-group: id (new only), title, scripture ─ */}
+          <Text
+            style={[
+              styles.subEyebrow,
+              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            IDENTITY
           </Text>
 
           {!draft.editingId ? (
@@ -732,6 +709,16 @@ export default function MeditationsAdminScreen() {
             maxLength={120}
           />
 
+          {/* ── Content sub-group: body text + char count ─────── */}
+          <Text
+            style={[
+              styles.subEyebrow,
+              styles.subEyebrowSpaced,
+              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            CONTENT
+          </Text>
           <Text
             style={[
               styles.fieldLabel,
@@ -768,6 +755,16 @@ export default function MeditationsAdminScreen() {
             {charCount} / 4000
           </Text>
 
+          {/* ── Classification sub-group: category + tier + active ─ */}
+          <Text
+            style={[
+              styles.subEyebrow,
+              styles.subEyebrowSpaced,
+              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            CLASSIFICATION
+          </Text>
           <Text
             style={[
               styles.fieldLabel,
@@ -891,13 +888,23 @@ export default function MeditationsAdminScreen() {
             />
           </View>
 
+          {/* ── Cover image sub-group ─────────────────────────── */}
+          <Text
+            style={[
+              styles.subEyebrow,
+              styles.subEyebrowSpaced,
+              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            COVER IMAGE
+          </Text>
           <Text
             style={[
               styles.fieldLabel,
               { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
             ]}
           >
-            Cover image
+            Image attached to this meditation
           </Text>
           {draft.imagePreview ? (
             <Image
@@ -1057,296 +1064,29 @@ export default function MeditationsAdminScreen() {
           </View>
         </View>
 
-        {/* ── Batch regenerate-all ───────────────────────────── */}
-        <View
-          style={[
-            styles.card,
-            {
-              backgroundColor: colors.midNavy,
-              borderColor: "rgba(212,175,55,0.20)",
-            },
-          ]}
-        >
-          <Text
-            style={[
-              styles.eyebrow,
-              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            BATCH REGENERATE
-          </Text>
-          <Text
-            style={[
-              styles.cardBody,
-              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            Re-renders the female (Sarah) and male (Josh) default voices
-            for every active meditation. Slow + costs ElevenLabs credits
-            — only run after a bulk text edit.
-          </Text>
-          {batchJob && batchJob.status === "running" ? (
-            <View style={{ gap: 8, marginTop: 8 }}>
-              <Text
-                style={[
-                  styles.batchStatus,
-                  { color: colors.cream, fontFamily: "Inter_500Medium" },
-                ]}
-              >
-                Running… {batchJob.completed}/{batchJob.total} (generated
-                {" "}
-                {batchJob.generated}, failed {batchJob.failed})
-              </Text>
-              <View
-                style={[
-                  styles.progressTrack,
-                  { backgroundColor: "rgba(255,255,255,0.10)" },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.progressFill,
-                    {
-                      backgroundColor: colors.gold,
-                      width: `${
-                        batchJob.total > 0
-                          ? Math.min(
-                              100,
-                              Math.round(
-                                (batchJob.completed / batchJob.total) * 100,
-                              ),
-                            )
-                          : 0
-                      }%`,
-                    },
-                  ]}
-                />
-              </View>
-            </View>
-          ) : null}
-          {batchJob &&
-          (batchJob.status === "complete" || batchJob.status === "failed") ? (
-            <Text
-              style={[
-                styles.batchStatus,
-                {
-                  color:
-                    batchJob.failed === 0 ? colors.gold : colors.destructive,
-                  fontFamily: "Inter_500Medium",
-                },
-              ]}
-            >
-              {batchJob.status === "complete"
-                ? `Done — ${batchJob.generated} generated, ${batchJob.failed} failed.`
-                : `Failed — ${batchJob.generated} generated, ${batchJob.failed} failed.`}
-            </Text>
-          ) : null}
-          {batchKickoffError ? (
-            <Text
-              style={[
-                styles.errorText,
-                { color: colors.destructive, fontFamily: "Inter_500Medium" },
-              ]}
-            >
-              {batchKickoffError}
-            </Text>
-          ) : null}
-          <Pressable
-            onPress={handleRegenerateAll}
-            disabled={batchJob?.status === "running"}
-            accessibilityRole="button"
-            style={({ pressed }) => [
-              styles.cta,
-              {
-                backgroundColor: "rgba(212,175,55,0.18)",
-                borderWidth: 1,
-                borderColor: colors.gold,
-                opacity:
-                  batchJob?.status === "running"
-                    ? 0.5
-                    : pressed
-                      ? 0.85
-                      : 1,
-                marginTop: 12,
-              },
-            ]}
-          >
-            <Feather name="refresh-cw" size={16} color={colors.gold} />
-            <Text
-              style={[
-                styles.ctaText,
-                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              {batchJob?.status === "running"
-                ? "Running…"
-                : "Regenerate all default audio"}
-            </Text>
-          </Pressable>
-        </View>
-
-        {/* ── Reset a user's generation tokens ─────────────────── */}
-        <View
-          style={[
-            styles.card,
-            {
-              backgroundColor: colors.midNavy,
-              borderColor: "rgba(212,175,55,0.20)",
-            },
-          ]}
-        >
-          <Text
-            style={[
-              styles.eyebrow,
-              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            RESET USER QUOTA
-          </Text>
-          <Text
-            style={[
-              styles.cardTitle,
-              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            Give someone more generations
-          </Text>
-          <Text
-            style={[
-              styles.cardBody,
-              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            Zeros out a user's free + paid generation counters so they
-            can render fresh meditation audio again. Use this when a
-            user has hit their cap and you want to gift them more
-            generations.
-          </Text>
-
-          <Text
-            style={[
-              styles.fieldLabel,
-              { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
-            ]}
-          >
-            User email
-          </Text>
-          <TextInput
-            value={resetEmail}
-            onChangeText={setResetEmail}
-            placeholder="user@example.com"
-            placeholderTextColor={colors.mutedForeground}
-            editable={!resetting}
-            autoCapitalize="none"
-            keyboardType="email-address"
-            autoCorrect={false}
-            style={[
-              styles.input,
-              {
-                color: colors.cream,
-                backgroundColor: "rgba(255,255,255,0.04)",
-                borderColor: "rgba(212,175,55,0.30)",
-                fontFamily: "Inter_500Medium",
-              },
-            ]}
-            maxLength={254}
-          />
-
-          {resetError ? (
-            <Text
-              style={[
-                styles.errorText,
-                {
-                  color: colors.destructive,
-                  fontFamily: "Inter_500Medium",
-                },
-              ]}
-            >
-              {resetError}
-            </Text>
-          ) : null}
-
-          {resetResult ? (
-            <View
-              style={[
-                styles.resetResultBox,
-                {
-                  borderColor: colors.gold,
-                  backgroundColor: "rgba(212,175,55,0.10)",
-                },
-              ]}
-            >
-              <Feather name="check-circle" size={14} color={colors.gold} />
-              <View style={{ flex: 1 }}>
-                <Text
-                  style={[
-                    styles.resetResultTitle,
-                    {
-                      color: colors.cream,
-                      fontFamily: "Inter_600SemiBold",
-                    },
-                  ]}
-                >
-                  Reset {resetResult.user.email}
-                </Text>
-                <Text
-                  style={[
-                    styles.resetResultBody,
-                    {
-                      color: colors.creamMuted,
-                      fontFamily: "Inter_400Regular",
-                    },
-                  ]}
-                >
-                  Free counter: {resetResult.user.freeGenerationsUsed} ·
-                  This-month paid:{" "}
-                  {resetResult.user.paidGenerationsCount}
-                </Text>
-              </View>
-            </View>
-          ) : null}
-
-          <Pressable
-            onPress={handleResetUserGenerations}
-            disabled={resetting}
-            accessibilityRole="button"
-            style={({ pressed }) => [
-              styles.cta,
-              {
-                backgroundColor: "rgba(212,175,55,0.18)",
-                borderWidth: 1,
-                borderColor: colors.gold,
-                opacity: resetting ? 0.5 : pressed ? 0.85 : 1,
-                marginTop: 12,
-              },
-            ]}
-          >
-            {resetting ? (
-              <ActivityIndicator size="small" color={colors.gold} />
-            ) : (
-              <Feather name="rotate-ccw" size={16} color={colors.gold} />
-            )}
-            <Text
-              style={[
-                styles.ctaText,
-                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              {resetting ? "Resetting…" : "Reset generation tokens"}
-            </Text>
-          </Pressable>
-        </View>
-
         {/* ── List ───────────────────────────────────────────── */}
         <View style={styles.listHeader}>
-          <Text
-            style={[
-              styles.eyebrow,
-              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            LIBRARY
-          </Text>
+          <View style={{ flex: 1 }}>
+            <Text
+              style={[
+                styles.eyebrow,
+                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              LIBRARY
+            </Text>
+            <Text
+              style={[
+                styles.listSubtitle,
+                {
+                  color: colors.creamMuted,
+                  fontFamily: "Inter_400Regular",
+                },
+              ]}
+            >
+              Per-row edit, regenerate audio, or delete.
+            </Text>
+          </View>
           <Text
             style={[
               styles.listCount,
@@ -1464,18 +1204,6 @@ export default function MeditationsAdminScreen() {
                   >
                     {m.scripture} • {m.category}
                   </Text>
-                  <Text
-                    style={[
-                      styles.itemId,
-                      {
-                        color: colors.mutedForeground,
-                        fontFamily: "Inter_400Regular",
-                      },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    id: {m.id}
-                  </Text>
                 </View>
               </View>
 
@@ -1526,17 +1254,31 @@ export default function MeditationsAdminScreen() {
                 {m.text}
               </Text>
 
-              <Text
-                style={[
-                  styles.itemUpdated,
-                  {
-                    color: colors.mutedForeground,
-                    fontFamily: "Inter_400Regular",
-                  },
-                ]}
-              >
-                Updated {formatDate(m.updatedAt)}
-              </Text>
+              <View style={styles.itemMetaRow}>
+                <Text
+                  style={[
+                    styles.itemUpdated,
+                    {
+                      color: colors.mutedForeground,
+                      fontFamily: "Inter_400Regular",
+                    },
+                  ]}
+                >
+                  Updated {formatDate(m.updatedAt)}
+                </Text>
+                <Text
+                  style={[
+                    styles.itemId,
+                    {
+                      color: colors.mutedForeground,
+                      fontFamily: "Inter_400Regular",
+                    },
+                  ]}
+                  numberOfLines={1}
+                >
+                  id: {m.id}
+                </Text>
+              </View>
 
               <View style={styles.actionRow}>
                 <Pressable
@@ -1616,6 +1358,149 @@ export default function MeditationsAdminScreen() {
           );
         })}
 
+        {/* ── Batch regenerate-all ───────────────────────────── */}
+        <View style={styles.listHeader}>
+          <View style={{ flex: 1 }}>
+            <Text
+              style={[
+                styles.eyebrow,
+                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              BATCH REGENERATE
+            </Text>
+            <Text
+              style={[
+                styles.listSubtitle,
+                {
+                  color: colors.creamMuted,
+                  fontFamily: "Inter_400Regular",
+                },
+              ]}
+            >
+              Re-render every active meditation in one job.
+            </Text>
+          </View>
+        </View>
+        <View
+          style={[
+            styles.card,
+            {
+              backgroundColor: colors.midNavy,
+              borderColor: "rgba(212,175,55,0.20)",
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.cardBody,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            Re-renders the female (Sarah) and male (Josh) default voices
+            for every active meditation. Slow + costs ElevenLabs credits
+            — only run after a bulk text edit.
+          </Text>
+          {batchJob && batchJob.status === "running" ? (
+            <View style={{ gap: 8, marginTop: 8 }}>
+              <Text
+                style={[
+                  styles.batchStatus,
+                  { color: colors.cream, fontFamily: "Inter_500Medium" },
+                ]}
+              >
+                Running… {batchJob.completed}/{batchJob.total} (generated
+                {" "}
+                {batchJob.generated}, failed {batchJob.failed})
+              </Text>
+              <View
+                style={[
+                  styles.progressTrack,
+                  { backgroundColor: "rgba(255,255,255,0.10)" },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.progressFill,
+                    {
+                      backgroundColor: colors.gold,
+                      width: `${
+                        batchJob.total > 0
+                          ? Math.min(
+                              100,
+                              Math.round(
+                                (batchJob.completed / batchJob.total) * 100,
+                              ),
+                            )
+                          : 0
+                      }%`,
+                    },
+                  ]}
+                />
+              </View>
+            </View>
+          ) : null}
+          {batchJob &&
+          (batchJob.status === "complete" || batchJob.status === "failed") ? (
+            <Text
+              style={[
+                styles.batchStatus,
+                {
+                  color:
+                    batchJob.failed === 0 ? colors.gold : colors.destructive,
+                  fontFamily: "Inter_500Medium",
+                },
+              ]}
+            >
+              {batchJob.status === "complete"
+                ? `Done — ${batchJob.generated} generated, ${batchJob.failed} failed.`
+                : `Failed — ${batchJob.generated} generated, ${batchJob.failed} failed.`}
+            </Text>
+          ) : null}
+          {batchKickoffError ? (
+            <Text
+              style={[
+                styles.errorText,
+                { color: colors.destructive, fontFamily: "Inter_500Medium" },
+              ]}
+            >
+              {batchKickoffError}
+            </Text>
+          ) : null}
+          <Pressable
+            onPress={handleRegenerateAll}
+            disabled={batchJob?.status === "running"}
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.cta,
+              {
+                backgroundColor: "rgba(212,175,55,0.18)",
+                borderWidth: 1,
+                borderColor: colors.gold,
+                opacity:
+                  batchJob?.status === "running"
+                    ? 0.5
+                    : pressed
+                      ? 0.85
+                      : 1,
+                marginTop: 12,
+              },
+            ]}
+          >
+            <Feather name="refresh-cw" size={16} color={colors.gold} />
+            <Text
+              style={[
+                styles.ctaText,
+                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              {batchJob?.status === "running"
+                ? "Running…"
+                : "Regenerate all default audio"}
+            </Text>
+          </Pressable>
+        </View>
+
         <View style={{ height: 32 }} />
       </ScrollView>
     </SafeAreaView>
@@ -1662,7 +1547,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  headerTitleWrap: { flex: 1, alignItems: "center", gap: 2 },
   headerTitle: { fontSize: 17, letterSpacing: 0.2 },
+  headerSubtitle: { fontSize: 11, letterSpacing: 0.2 },
   scroll: {
     paddingHorizontal: 16,
     paddingBottom: 24,
@@ -1678,6 +1565,21 @@ const styles = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 1.6,
     textTransform: "uppercase",
+  },
+  // Smaller-tracked "sub-eyebrow" used to mark each sub-group inside
+  // the Add/Edit form (Identity / Content / Classification / Cover
+  // image), so the form scans as four short sections instead of one
+  // long scroll of inputs.
+  subEyebrow: {
+    fontSize: 10,
+    letterSpacing: 1.4,
+    textTransform: "uppercase",
+    marginTop: 6,
+    marginBottom: 2,
+    opacity: 0.8,
+  },
+  subEyebrowSpaced: {
+    marginTop: 18,
   },
   cardTitle: { fontSize: 18, lineHeight: 24, marginTop: 2 },
   cardBody: { fontSize: 13, lineHeight: 19, marginBottom: 4 },
@@ -1753,11 +1655,13 @@ const styles = StyleSheet.create({
   ctaText: { fontSize: 15, letterSpacing: 0.2 },
   listHeader: {
     flexDirection: "row",
-    alignItems: "baseline",
+    alignItems: "flex-end",
     justifyContent: "space-between",
+    gap: 12,
     marginTop: 4,
     marginBottom: -6,
   },
+  listSubtitle: { fontSize: 12, lineHeight: 16, marginTop: 2 },
   listCount: { fontSize: 12, letterSpacing: 0.4 },
   retryBtn: {
     flexDirection: "row",
@@ -1794,7 +1698,14 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
   },
   itemBody: { fontSize: 13, lineHeight: 19, marginTop: 4 },
-  itemUpdated: { fontSize: 11, marginTop: 2 },
+  itemMetaRow: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    justifyContent: "space-between",
+    gap: 8,
+    marginTop: 2,
+  },
+  itemUpdated: { fontSize: 11 },
   actionRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 4 },
   actionBtn: {
     flexDirection: "row",
@@ -1813,15 +1724,4 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   progressFill: { height: "100%", borderRadius: 999 },
-  resetResultBox: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 8,
-    padding: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    marginTop: 10,
-  },
-  resetResultTitle: { fontSize: 13, lineHeight: 18 },
-  resetResultBody: { fontSize: 12, lineHeight: 17, marginTop: 2 },
 });

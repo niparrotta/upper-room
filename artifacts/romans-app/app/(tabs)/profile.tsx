@@ -1774,13 +1774,16 @@ export default function ProfileScreen() {
             </Pressable>
 
             {/* Owner-only admin entry rows. Mirror of the server-side
-                `isOwnerEmail` gate so non-owners never see them. */}
+                `isOwnerEmail` gate so non-owners never see them. The
+                two entries (Meditation Library, Users) live together
+                in a single grouped "Owner Tools" card so the Profile
+                tab doesn't sprout two near-duplicate one-button
+                sections. */}
             {isOwner ? (
               <>
-                {/* Owner-only Meditation Library admin entry (Task #347). */}
                 <SectionHeader
-                  title="Meditation Library"
-                  subtitle="Owner-only — add, edit, regenerate audio"
+                  title="Owner Tools"
+                  subtitle="Owner-only — library content & user accounts"
                   colors={colors}
                 />
                 <View
@@ -1789,6 +1792,9 @@ export default function ProfileScreen() {
                     {
                       backgroundColor: "rgba(255,255,255,0.025)",
                       borderColor: "rgba(212,175,55,0.40)",
+                      gap: 0,
+                      paddingVertical: 4,
+                      paddingHorizontal: 4,
                     },
                   ]}
                 >
@@ -1797,71 +1803,102 @@ export default function ProfileScreen() {
                     accessibilityRole="button"
                     accessibilityLabel="Manage meditations"
                     style={({ pressed }) => [
-                      styles.btnSecondary,
-                      {
-                        borderColor: "rgba(212,175,55,0.45)",
-                        backgroundColor: "rgba(212,175,55,0.10)",
-                        opacity: pressed ? 0.85 : 1,
-                      },
+                      styles.ownerRow,
+                      { opacity: pressed ? 0.7 : 1 },
                     ]}
                   >
-                    <Feather name="book-open" size={14} color={colors.gold} />
-                    <Text
+                    <View
                       style={[
-                        styles.btnSecondaryText,
-                        {
-                          color: colors.gold,
-                          fontFamily: "Inter_600SemiBold",
-                        },
+                        styles.ownerRowIcon,
+                        { backgroundColor: "rgba(212,175,55,0.12)" },
                       ]}
                     >
-                      Manage meditations
-                    </Text>
+                      <Feather name="book-open" size={16} color={colors.gold} />
+                    </View>
+                    <View style={styles.ownerRowText}>
+                      <Text
+                        style={[
+                          styles.ownerRowLabel,
+                          {
+                            color: colors.cream,
+                            fontFamily: "Inter_600SemiBold",
+                          },
+                        ]}
+                      >
+                        Meditation Library
+                      </Text>
+                      <Text
+                        style={[
+                          styles.ownerRowHint,
+                          {
+                            color: colors.creamMuted,
+                            fontFamily: "Inter_400Regular",
+                          },
+                        ]}
+                      >
+                        Add, edit, regenerate audio
+                      </Text>
+                    </View>
+                    <Feather
+                      name="chevron-right"
+                      size={18}
+                      color={colors.creamMuted}
+                    />
                   </Pressable>
-                </View>
 
-                {/* Owner-only Users admin entry (Task #370). Same gating
-                    as Meditation Library — server re-checks owner status
-                    on every request, this row is just the entry point. */}
-                <SectionHeader
-                  title="Users"
-                  subtitle="Owner-only — reset passwords + generation quotas"
-                  colors={colors}
-                />
-                <View
-                  style={[
-                    styles.card,
-                    {
-                      backgroundColor: "rgba(255,255,255,0.025)",
-                      borderColor: "rgba(212,175,55,0.40)",
-                    },
-                  ]}
-                >
+                  <View
+                    style={[
+                      styles.ownerRowDivider,
+                      { backgroundColor: "rgba(212,175,55,0.18)" },
+                    ]}
+                  />
+
                   <Pressable
                     onPress={openUsersAdmin}
                     accessibilityRole="button"
                     accessibilityLabel="Manage users"
                     style={({ pressed }) => [
-                      styles.btnSecondary,
-                      {
-                        borderColor: "rgba(212,175,55,0.45)",
-                        backgroundColor: "rgba(212,175,55,0.10)",
-                        opacity: pressed ? 0.85 : 1,
-                      },
+                      styles.ownerRow,
+                      { opacity: pressed ? 0.7 : 1 },
                     ]}
                   >
-                    <Feather name="users" size={14} color={colors.gold} />
-                    <Text
+                    <View
                       style={[
-                        styles.btnSecondaryText,
-                        {
-                          color: colors.gold,
-                          fontFamily: "Inter_600SemiBold",
-                        },
+                        styles.ownerRowIcon,
+                        { backgroundColor: "rgba(212,175,55,0.12)" },
                       ]}
                     >
-                      Manage users
-                    </Text>
+                      <Feather name="users" size={16} color={colors.gold} />
+                    </View>
+                    <View style={styles.ownerRowText}>
+                      <Text
+                        style={[
+                          styles.ownerRowLabel,
+                          {
+                            color: colors.cream,
+                            fontFamily: "Inter_600SemiBold",
+                          },
+                        ]}
+                      >
+                        Users
+                      </Text>
+                      <Text
+                        style={[
+                          styles.ownerRowHint,
+                          {
+                            color: colors.creamMuted,
+                            fontFamily: "Inter_400Regular",
+                          },
+                        ]}
+                      >
+                        Look up users, reset quotas & passwords
+                      </Text>
+                    </View>
+                    <Feather
+                      name="chevron-right"
+                      size={18}
+                      color={colors.creamMuted}
+                    />
                   </Pressable>
                 </View>
               </>
@@ -3059,6 +3096,29 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   btnSecondaryText: { fontSize: 13, letterSpacing: 0.2 },
+
+  // Owner Tools — list-row style entries inside one grouped card so
+  // the two admin entries (Meditation Library, Users) read as one
+  // tidy section instead of two stacked one-button cards.
+  ownerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+  ownerRowIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  ownerRowText: { flex: 1, gap: 2 },
+  ownerRowLabel: { fontSize: 14, lineHeight: 18, letterSpacing: -0.1 },
+  ownerRowHint: { fontSize: 12, lineHeight: 16 },
+  ownerRowDivider: { height: 1, marginHorizontal: 12 },
   // Small helper line that sits directly under the "Try Your Voice"
   // primary CTA on the signed-out Profile, e.g. "1 free meditation
   // included". Centered to align with the button it qualifies.
