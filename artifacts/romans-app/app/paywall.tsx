@@ -53,7 +53,9 @@ import {
   getRevenueCatApiKeyMode,
   getRevenueCatDiagnostics,
   isRevenueCatTestMode,
+  PREMIUM_TIER_PROPAGATING_MESSAGE,
   useSubscription,
+  waitForPremiumTier,
 } from "@/lib/revenuecat";
 
 const PREMIUM_FEATURES: { icon: keyof typeof Feather.glyphMap; text: string }[] =
@@ -133,34 +135,6 @@ export default function PaywallScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLoading, isSubscribed]);
 
-  /**
-   * Pull `/me` (with `force: true` so the server busts its 60-second
-   * tier cache) up to `attempts` times until the server-stamped
-   * `tier` flips to "premium". Used after a successful purchase /
-   * restore so the rest of the app re-renders with the unlocked
-   * library before we dismiss the paywall — without this, RevenueCat
-   * may report the entitlement instantly while our server still
-   * returns the cached "free" tier from a moment earlier.
-   *
-   * Returns `true` once the tier flip is observed; `false` if every
-   * attempt completed and the server still reports "free". The caller
-   * dismisses on success and falls back to a friendly "still
-   * propagating" notice on failure.
-   */
-  const waitForPremiumTier = async (
-    attempts = 4,
-    delayMs = 1200,
-  ): Promise<boolean> => {
-    for (let i = 0; i < attempts; i++) {
-      const me = await refresh({ force: true });
-      if (me?.tier === "premium") return true;
-      if (i < attempts - 1) {
-        await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
-      }
-    }
-    return false;
-  };
-
   const completePurchase = async (pkg: PurchasesPackage) => {
     setPurchaseError(null);
     try {
@@ -171,18 +145,17 @@ export default function PaywallScreen() {
       // Server uses the same RC entitlement to compute `tier`; pull
       // `/me` in a short retry loop (cache-busting) until the tier
       // flip lands so the library / profile re-render unlocked
-      // BEFORE we dismiss the paywall.
+      // BEFORE we dismiss the paywall. Shared with the Profile
+      // restore flow via `lib/revenuecat#waitForPremiumTier`.
       await refreshCustomerInfo();
-      const flipped = await waitForPremiumTier();
+      const flipped = await waitForPremiumTier(refresh);
       if (!flipped) {
         // Even when the tier flip is still propagating, the user did
         // pay — we surface a calm notice instead of leaving them
         // staring at the paywall. The Library / Profile post-upgrade
         // card and the periodic refresh elsewhere in the app will
         // pick up the flip when it lands.
-        setRestoreNotice(
-          "Premium is taking a moment to propagate. You can close this and we'll unlock everything within a minute.",
-        );
+        setRestoreNotice(PREMIUM_TIER_PROPAGATING_MESSAGE);
         return;
       }
       dismissToNext();
@@ -233,8 +206,9 @@ export default function PaywallScreen() {
         // Same retry contract as completePurchase — RC may report the
         // entitlement immediately while our server still returns a
         // cached "free" tier, so we busy-poll `/me?refresh=1` for a
-        // short window before dismissing.
-        const flipped = await waitForPremiumTier();
+        // short window before dismissing. Shared with the Profile
+        // restore flow via `lib/revenuecat#waitForPremiumTier`.
+        const flipped = await waitForPremiumTier(refresh);
         try {
           await Haptics.notificationAsync(
             Haptics.NotificationFeedbackType.Success,
@@ -243,9 +217,7 @@ export default function PaywallScreen() {
         if (flipped) {
           dismissToNext();
         } else {
-          setRestoreNotice(
-            "Premium is taking a moment to propagate. You can close this and we'll unlock everything within a minute.",
-          );
+          setRestoreNotice(PREMIUM_TIER_PROPAGATING_MESSAGE);
         }
       } else {
         await refresh();

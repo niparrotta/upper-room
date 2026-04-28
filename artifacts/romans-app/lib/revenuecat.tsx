@@ -70,6 +70,59 @@ const REVENUECAT_ANDROID_API_KEY = _pickKey(
 export const REVENUECAT_ENTITLEMENT_IDENTIFIER = "premium";
 
 /**
+ * Calm copy shown after a successful purchase or restore when the
+ * RevenueCat SDK confirms the entitlement but the server-stamped
+ * `tier` is still propagating (the server caches tier for ~60s in
+ * `access.ts`). Shared between the paywall purchase flow, the paywall
+ * restore flow, and the Profile restore flow so users see the same
+ * reassuring message everywhere.
+ */
+export const PREMIUM_TIER_PROPAGATING_MESSAGE =
+  "Premium is taking a moment to propagate. We'll unlock everything within a minute.";
+
+/**
+ * Minimal shape `waitForPremiumTier` needs from the auth `refresh`
+ * function. Defined structurally so callers don't have to import the
+ * full `PublicUser` type just to satisfy the signature.
+ */
+type RefreshForTier = (
+  opts?: { force?: boolean },
+) => Promise<{ tier?: "free" | "premium" } | null>;
+
+/**
+ * Pull `/me` (with `force: true` so the server busts its 60-second
+ * tier cache) up to `attempts` times until the server-stamped
+ * `tier` flips to `"premium"`. Used after a successful purchase /
+ * restore so the rest of the app re-renders with the unlocked
+ * library before we surface a success message — without this,
+ * RevenueCat may report the entitlement instantly while our server
+ * still returns the cached "free" tier from a moment earlier.
+ *
+ * Returns `true` once the tier flip is observed; `false` if every
+ * attempt completed and the server still reports "free". Callers
+ * should fall back to `PREMIUM_TIER_PROPAGATING_MESSAGE` on `false`.
+ *
+ * Defaults (4 attempts, 1.2s apart) are tuned to the server's 60s
+ * tier cache TTL — long enough to catch the typical flip, short
+ * enough to keep the spinner from feeling stuck.
+ */
+export async function waitForPremiumTier(
+  refresh: RefreshForTier,
+  opts?: { attempts?: number; delayMs?: number },
+): Promise<boolean> {
+  const attempts = opts?.attempts ?? 4;
+  const delayMs = opts?.delayMs ?? 1200;
+  for (let i = 0; i < attempts; i++) {
+    const me = await refresh({ force: true });
+    if (me?.tier === "premium") return true;
+    if (i < attempts - 1) {
+      await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+  return false;
+}
+
+/**
  * `__DEV__` is true in Expo Go / development builds, where the App Store
  * and Play Store SDKs cannot fulfill purchases. `executionEnvironment ===
  * "storeClient"` covers Expo Go specifically. Web is also routed to the

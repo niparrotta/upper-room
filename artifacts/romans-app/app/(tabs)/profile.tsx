@@ -48,8 +48,10 @@ import {
 import {
   classifyRevenueCatError,
   getRevenueCatDiagnostics,
+  PREMIUM_TIER_PROPAGATING_MESSAGE,
   type RevenueCatErrorClassification,
   useSubscription,
+  waitForPremiumTier,
 } from "@/lib/revenuecat";
 import { isOwnerEmail, isPremiumUser } from "@/services/access";
 import {
@@ -140,6 +142,13 @@ function RestorePurchasesRow({
   const [notice, setNotice] = useState<string | null>(null);
   const [noticeTone, setNoticeTone] = useState<"info" | "error">("info");
   const [showDetailsLink, setShowDetailsLink] = useState(false);
+  // Tracks the post-SDK polling window where we wait for the
+  // server-stamped tier to flip to "premium". `isRestoring` only
+  // covers the SDK round-trip itself, so without this flag a user
+  // could tap Restore again mid-poll and stack two notices that
+  // disagree about the current state.
+  const [isPolling, setIsPolling] = useState(false);
+  const busy = isRestoring || isPolling;
 
   const handleRestore = async () => {
     setNotice(null);
@@ -148,14 +157,34 @@ function RestorePurchasesRow({
       const info = await restore();
       const hasPremium = Boolean(info.entitlements.active.premium);
       await refreshCustomerInfo();
-      await refresh();
-      setNoticeTone("info");
-      setNotice(
-        hasPremium
-          ? "Premium restored — enjoy!"
-          : "No active Premium subscription found on this account.",
-      );
+      if (hasPremium) {
+        // Same retry contract the paywall uses after purchase /
+        // restore — RC may report the entitlement immediately while
+        // our server still returns a cached "free" tier. We only
+        // claim "Premium restored" after the server tier flip lands
+        // so the success message and the rest of the UI (Library
+        // locks, Upgrade button) agree at the same instant.
+        setIsPolling(true);
+        let flipped = false;
+        try {
+          flipped = await waitForPremiumTier(refresh);
+        } finally {
+          setIsPolling(false);
+        }
+        setNoticeTone("info");
+        setNotice(
+          flipped
+            ? "Premium restored — enjoy!"
+            : PREMIUM_TIER_PROPAGATING_MESSAGE,
+        );
+      } else {
+        // Nothing for the server to catch up to — skip the poll.
+        await refresh();
+        setNoticeTone("info");
+        setNotice("No active Premium subscription found on this account.");
+      }
     } catch (err) {
+      setIsPolling(false);
       const classification = classifyRevenueCatError(err);
       onError?.(classification);
       // Premium users don't need to see a "credentials issue" — their
@@ -179,18 +208,18 @@ function RestorePurchasesRow({
     <View style={styles.subscriptionRowWrap}>
       <Pressable
         onPress={handleRestore}
-        disabled={isRestoring}
+        disabled={busy}
         accessibilityRole="button"
         accessibilityLabel="Restore purchases"
         style={({ pressed }) => [
           styles.subscriptionRow,
           {
             borderColor: "rgba(212,175,55,0.30)",
-            opacity: pressed || isRestoring ? 0.7 : 1,
+            opacity: pressed || busy ? 0.7 : 1,
           },
         ]}
       >
-        {isRestoring ? (
+        {busy ? (
           <ActivityIndicator size="small" color={colors.gold} />
         ) : (
           <Feather name="refresh-ccw" size={14} color={colors.gold} />
