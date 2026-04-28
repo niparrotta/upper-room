@@ -137,6 +137,42 @@ vi.mock("drizzle-orm", () => {
   };
 });
 
+// `meditationStore` reads the `meditations` table via the (mocked) db.
+// The db mock below intentionally does not back arbitrary tables — it
+// only handles `sessions` and `user_audio_assets`. So leaving the
+// store unmocked makes every meditation lookup throw, which in turn
+// causes routes like `/api/meditations`, `/api/meditations/generate`,
+// `/api/meditations/audio/:id`, and `/api/meditations/:id/audio/:voice`
+// to 500. Mock the store at file scope so all of those routes can
+// resolve a meditation by id from the seed list — the same shape
+// production sees once `seedMeditationsIfEmpty` has run.
+vi.mock("../lib/meditationStore", async () => {
+  const seedModule = await import("../lib/meditationSeed");
+  const all = seedModule.SEED_MEDITATIONS.map((s, idx) => ({
+    ...s,
+    sortOrder: idx * 10,
+    imageStorageKey: null,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+  }));
+  return {
+    getAllMeditations: vi.fn(async () => all),
+    getActiveMeditations: vi.fn(async () => all.filter((m) => m.isActive)),
+    findMeditationById: vi.fn(
+      async (id: string) => all.find((m) => m.id === id) ?? null,
+    ),
+    findActiveMeditationById: vi.fn(
+      async (id: string) =>
+        all.find((m) => m.id === id && m.isActive) ?? null,
+    ),
+    getActiveMeditationIdSet: vi.fn(
+      async () => new Set(all.filter((m) => m.isActive).map((m) => m.id)),
+    ),
+    invalidateMeditationCache: vi.fn(),
+    seedMeditationsIfEmpty: vi.fn(async () => ({ seeded: 0 })),
+  };
+});
+
 vi.mock("@workspace/db", () => {
   // Helpers that translate the SUT's drizzle query shape into mock data.
   function selectUsersByToken(token: string) {
@@ -199,6 +235,14 @@ vi.mock("@workspace/db", () => {
       limit(_n: number) {
         return runQuery();
       },
+      // `for("update")` is what the /generate route's quota-reservation
+      // transaction uses to row-lock the user before incrementing the
+      // counter. The mock has no real locking; we just resolve to the
+      // query result so the route's `await tx.select()...for("update")`
+      // sees a row back.
+      for(_mode: string) {
+        return Promise.resolve(runQuery());
+      },
       then(resolve: (rows: unknown[]) => void) {
         resolve(runQuery());
       },
@@ -219,13 +263,30 @@ vi.mock("@workspace/db", () => {
         }
         return rows;
       }
+      // `users` is read inside the /generate route's reservation
+      // transaction (`SELECT ... FOR UPDATE`). Return our test user
+      // so the route can reason about its quota counters.
+      if (table === "users") {
+        if (predicate.id && predicate.id !== TEST_USER.id) return [];
+        return [
+          {
+            ...TEST_USER,
+            paidGenerationsCount: 0,
+            paidGenerationsMonthKey: null,
+            freeGenerationsUsed: TEST_USER.meditationGeneratedAt ? 1 : 0,
+          },
+        ];
+      }
       return [];
     }
 
     return builder;
   }
 
-  const dbStub = {
+  // Forward-typed because `transaction` below recursively hands the
+  // same stub back as the `tx` argument and TS would otherwise infer
+  // `any` from the self-reference.
+  const dbStub: Record<string, unknown> = {
     select: (cols?: unknown) => buildSelect(cols),
     insert: (_t: unknown) => ({
       values: (vals: AudioRow) => ({
@@ -256,6 +317,12 @@ vi.mock("@workspace/db", () => {
         returning: async () => [],
       }),
     }),
+    // The /generate route wraps its quota check + counter increment in
+    // a serializable transaction. The mock has no real isolation; we
+    // just hand the same dbStub back as the `tx` argument so the inner
+    // `tx.select()...for("update")` and `tx.update()...` calls land on
+    // the same in-memory state our outer-scope select/update use.
+    transaction: async <T,>(fn: (tx: unknown) => Promise<T>) => fn(dbStub),
   };
 
   return {
@@ -605,7 +672,11 @@ describe("self-heal: legacy locked user re-render seeds cloud (task-236 step 5)"
         .send({ meditationId: other.id });
 
       expect(genRes.status).toBe(403);
-      expect(genRes.body.error).toBe("already_generated");
+      // The route distinguishes "you tried a meditation that isn't the
+      // one your free credit was committed to" from "you've already
+      // burned your free credit on the right meditation". This test
+      // exercises the former.
+      expect(genRes.body.error).toBe("wrong_meditation");
       // No ElevenLabs call should have been made.
       const ttsCalls = fetchSpy.mock.calls.filter(([input]) => {
         const url =
@@ -721,9 +792,9 @@ describe("default-voice audio cache layering (task-339)", () => {
       );
 
     try {
-      const res = await req.get(
-        `/api/meditations/${meditation.id}/audio/female`,
-      );
+      const res = await req
+        .get(`/api/meditations/${meditation.id}/audio/female`)
+        .set("Authorization", `Bearer ${TEST_TOKEN}`);
       expect(res.status).toBe(200);
       expect(res.body.toString()).toBe("durable-cloud-bytes");
       expect(res.headers["content-type"]).toMatch(/audio\/mpeg/);
@@ -753,18 +824,18 @@ describe("default-voice audio cache layering (task-339)", () => {
     mockDownload.mockResolvedValue([Buffer.from("warmed-bytes")]);
 
     // First request: cloud hit → disk re-warm.
-    const first = await req.get(
-      `/api/meditations/${meditation.id}/audio/female`,
-    );
+    const first = await req
+      .get(`/api/meditations/${meditation.id}/audio/female`)
+      .set("Authorization", `Bearer ${TEST_TOKEN}`);
     expect(first.status).toBe(200);
     expect(first.body.toString()).toBe("warmed-bytes");
     const downloadsAfterFirst = mockDownload.mock.calls.length;
     expect(downloadsAfterFirst).toBeGreaterThan(0);
 
     // Second request: must hit the warm disk file, NOT the cloud.
-    const second = await req.get(
-      `/api/meditations/${meditation.id}/audio/female`,
-    );
+    const second = await req
+      .get(`/api/meditations/${meditation.id}/audio/female`)
+      .set("Authorization", `Bearer ${TEST_TOKEN}`);
     expect(second.status).toBe(200);
     expect(second.body.toString()).toBe("warmed-bytes");
     expect(mockDownload.mock.calls.length).toBe(downloadsAfterFirst);
@@ -794,9 +865,9 @@ describe("default-voice audio cache layering (task-339)", () => {
       });
 
     try {
-      const res = await req.get(
-        `/api/meditations/${meditation.id}/audio/male`,
-      );
+      const res = await req
+        .get(`/api/meditations/${meditation.id}/audio/male`)
+        .set("Authorization", `Bearer ${TEST_TOKEN}`);
       expect(res.status).toBe(200);
       expect(res.body.toString()).toBe("fresh-elevenlabs-bytes");
 
