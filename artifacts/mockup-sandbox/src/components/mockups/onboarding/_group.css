@@ -1,0 +1,68 @@
+/*
+ * Romans 12:2 onboarding extraction.
+ * Tokens copied verbatim from artifacts/romans-app/constants/colors.ts so
+ * the canvas mockup renders the exact same palette the iOS app ships with.
+ * Inter is already preloaded by the sandbox index.html.
+ */
+:root {
+  --r122-deep-navy: #0A0E1A;
+  --r122-mid-navy: #131929;
+  --r122-light-navy: #1E2A40;
+  --r122-cream: #F5E6D3;
+  --r122-cream-muted: #B8A898;
+  --r122-gold: #C9A96E;
+  --r122-gold-light: #E8CC99;
+  --r122-gold-dark: #9A7A4A;
+  --r122-gold-pressed: rgba(212, 175, 55, 0.92);
+  --r122-rule: rgba(212, 175, 55, 0.30);
+  --r122-dot-inactive: rgba(245, 241, 232, 0.18);
+}
+
+.r122-frame {
+  font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--r122-deep-navy);
+  color: var(--r122-cream);
+  width: 100%;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 28px 40px;
+  box-sizing: border-box;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.r122-dots {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 28px;
+}
+.r122-dot {
+  height: 6px;
+  width: 6px;
+  border-radius: 3px;
+  background: var(--r122-dot-inactive);
+}
+.r122-dot.active {
+  width: 22px;
+  background: var(--r122-gold);
+}
+
+.r122-cta {
+  height: 56px;
+  border-radius: 28px;
+  background: var(--r122-gold);
+  color: var(--r122-deep-navy);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  font-size: 16px;
+  letter-spacing: 0.2px;
+  text-align: center;
+  margin-top: 24px;
+  border: 0;
+  padding: 0 16px;
+  font-family: inherit;
+}
