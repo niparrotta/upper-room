@@ -51,6 +51,13 @@ export default function AboutScreen() {
   const { currentTrack } = useMeditation();
   const { user } = useAuth();
 
+  // Hide the "Hear it in your own voice" CTA once the signed-in user
+  // already has a saved custom voice (Task #443). Mirrors the same
+  // `customVoiceId` check used by Profile / PostUpgradeVoiceCard / the
+  // Library screen so the surfaces stay consistent. Signed-out users
+  // (no `user`) and signed-in users without a voice still see the card.
+  const hasOwnVoice = Boolean(user?.customVoiceId);
+
   const handleContactSupport = () => {
     Haptics.selectionAsync().catch(() => {});
     router.push("/contact-support");
@@ -171,58 +178,65 @@ export default function AboutScreen() {
           </Text>
         </View>
 
-        {/* Try your voice CTA — drives users into the voice flow */}
-        <View
-          style={[
-            styles.ctaCard,
-            {
-              backgroundColor: "rgba(255,255,255,0.025)",
-              borderColor: "rgba(212,175,55,0.28)",
-            },
-          ]}
-        >
-          <Text
+        {/* Try your voice CTA — drives users into the voice flow.
+            Hidden once the signed-in user already has a saved custom
+            voice (Task #443) so the page stops prompting them to do
+            something they've already done. The card reappears
+            automatically if the voice is later deleted because
+            `user.customVoiceId` flips back to null. */}
+        {!hasOwnVoice && (
+          <View
             style={[
-              styles.cardTitle,
-              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            Hear it in your own voice
-          </Text>
-          <Text
-            style={[
-              styles.body,
-              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            Record a short sample and hear a meditation in your own voice.
-            What you repeatedly hear becomes what you believe.
-          </Text>
-          <Pressable
-            onPress={handleTryYourVoice}
-            accessibilityRole="button"
-            accessibilityLabel="Try your voice"
-            accessibilityHint="Opens the voice recording flow"
-            style={({ pressed }) => [
-              styles.ctaButton,
+              styles.ctaCard,
               {
-                backgroundColor: colors.gold,
-                opacity: pressed ? 0.85 : 1,
-                transform: [{ scale: pressed ? 0.98 : 1 }],
+                backgroundColor: "rgba(255,255,255,0.025)",
+                borderColor: "rgba(212,175,55,0.28)",
               },
             ]}
           >
-            <Feather name="mic" size={16} color={colors.deepNavy} />
             <Text
               style={[
-                styles.ctaButtonText,
-                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+                styles.cardTitle,
+                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
               ]}
             >
-              Try your voice
+              Hear it in your own voice
             </Text>
-          </Pressable>
-        </View>
+            <Text
+              style={[
+                styles.body,
+                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+              ]}
+            >
+              Record a short sample and hear a meditation in your own voice.
+              What you repeatedly hear becomes what you believe.
+            </Text>
+            <Pressable
+              onPress={handleTryYourVoice}
+              accessibilityRole="button"
+              accessibilityLabel="Try your voice"
+              accessibilityHint="Opens the voice recording flow"
+              style={({ pressed }) => [
+                styles.ctaButton,
+                {
+                  backgroundColor: colors.gold,
+                  opacity: pressed ? 0.85 : 1,
+                  transform: [{ scale: pressed ? 0.98 : 1 }],
+                },
+              ]}
+            >
+              <Feather name="mic" size={16} color={colors.deepNavy} />
+              <Text
+                style={[
+                  styles.ctaButtonText,
+                  { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                Try your voice
+              </Text>
+            </Pressable>
+          </View>
+        )}
 
         {/* About This App section */}
         <SectionHeader
