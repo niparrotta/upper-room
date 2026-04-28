@@ -73,6 +73,7 @@ import { PlaylistsProvider } from "@/context/PlaylistsContext";
 import { initializeRevenueCat, SubscriptionProvider } from "@/lib/revenuecat";
 import { isPremiumUser } from "@/services/access";
 import { registerPremiumRecovery } from "@/services/api";
+import { prefetchAllDefaultAudio } from "@/services/defaultAudioPrefetch";
 import { initAnalytics } from "@/services/analyticsBoot";
 import { ENABLE_STARTUP_SERVICES } from "@/constants/featureFlags";
 import { logActivateApp } from "@/services/metaAnalytics";
@@ -347,6 +348,67 @@ function AuthAwareSubscriptionProvider({
   );
 }
 
+/**
+ * Background warmer for the default-voice audio cache.
+ * ───────────────────────────────────────────────────────
+ * When the signed-in user is Premium and the meditation library is
+ * loaded, this fires `prefetchAllDefaultAudio` to pull every (active
+ * meditation × {female, male}) MP3 into the on-device cache so the
+ * library is fully offline-ready without the user having to tap each
+ * tile. Idempotent — repeated triggers (e.g. after the library
+ * mutates in place from a server sync) skip anything already cached.
+ *
+ * Safe for free users: the prefetcher's caller-side guard short-
+ * circuits unless `isPremiumUser(user)` is true. Free users only ever
+ * play the 4 isFree meditations, whose default-voice MP3s are bundled
+ * with the app binary and don't need warming.
+ *
+ * Cancelled on sign-out / tear-down via AbortController, so a flipped
+ * tier or a logout never leaks an in-flight request.
+ */
+function DefaultAudioWarmer() {
+  const { user, token, ready } = useAuth();
+  const { meditations } = useMeditation();
+  const isPremium = isPremiumUser(user);
+
+  useEffect(() => {
+    if (!ready) return;
+    if (!isPremium) return;
+    if (!token) return;
+    if (!meditations || meditations.length === 0) return;
+
+    const controller = new AbortController();
+
+    // Snapshot only the (id, text) tuples we need — the meditations
+    // array is mutated in place by the library sync and the tuples
+    // are stable for the run's lifetime.
+    const targets = meditations.map((m) => ({ id: m.id, text: m.text }));
+
+    void prefetchAllDefaultAudio({
+      token,
+      meditations: targets,
+      signal: controller.signal,
+    }).catch(() => {
+      // The prefetcher already swallows individual failures; this
+      // catch just guards against the top-level promise rejecting
+      // unexpectedly so we never see an unhandled-rejection warning.
+    });
+
+    return () => {
+      controller.abort();
+    };
+    // We deliberately do NOT depend on `meditations` directly — the
+    // array reference is stable across in-place mutations from the
+    // server library sync, so depending on it would NOT re-trigger
+    // when new meditations land. We instead key on `meditations.length`
+    // so a sync that adds a new active meditation kicks off a fresh
+    // (idempotent) warm-up.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, isPremium, token, meditations.length]);
+
+  return null;
+}
+
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
@@ -397,6 +459,7 @@ export default function RootLayout() {
                   <OnboardingProvider>
                     <PlaylistsProvider>
                       <MeditationProvider>
+                        <DefaultAudioWarmer />
                         <GatedNav />
                       </MeditationProvider>
                     </PlaylistsProvider>
