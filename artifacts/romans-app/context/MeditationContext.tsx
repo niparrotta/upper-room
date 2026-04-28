@@ -2381,8 +2381,22 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         // be the user's CURRENT customVoiceId or a PRIOR one (post-
         // rerecord) — either way the bytes are valid and were already
         // paid for.
-        const playableVoiceId =
-          availableCustomIdsRef.current.get(meditation.id) ?? null;
+        //
+        // Tier gate (task-442): a free user (including a former premium
+        // user past their billing period) may only play the custom
+        // render for their `chosenMeditationId`. Without this check a
+        // stale local file from a prior premium subscription would keep
+        // streaming the user's voice on a meditation the server would
+        // refuse to re-issue, violating the "exactly one free meditation
+        // in your voice" rule.
+        const allowCustomFor =
+          !!customVoiceId &&
+          (chosenMeditationIdRef.current === meditation.id ||
+            isOwnerRef.current ||
+            isPremiumRef.current);
+        const playableVoiceId = allowCustomFor
+          ? availableCustomIdsRef.current.get(meditation.id) ?? null
+          : null;
         if (playableVoiceId) {
           const customUri = await getCustomVoiceUri(
             meditation.id,
@@ -3112,9 +3126,19 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       // Three-state preference (Task #274): see prior runner comment.
       const wantsBundled = pref === "female" || pref === "male";
       const bundledVoice: DefaultVoice = wantsBundled ? pref : dv;
-      const playableVoiceId = wantsBundled
-        ? null
-        : availableCustomIdsRef.current.get(meditation.id) ?? null;
+      // Tier gate (task-442): mirror the gate in `resolveAudioUri`. A
+      // free user may only see the custom render for their
+      // `chosenMeditationId`; everything else falls back to the
+      // bundled narrator even when a stale local file exists.
+      const allowCustomFor =
+        !wantsBundled &&
+        !!customVoiceIdRef.current &&
+        (chosenMeditationIdRef.current === meditation.id ||
+          isOwnerRef.current ||
+          isPremiumRef.current);
+      const playableVoiceId = allowCustomFor
+        ? availableCustomIdsRef.current.get(meditation.id) ?? null
+        : null;
       const cacheKey = playableVoiceId
         ? audioCacheKey(
             meditation.id,
@@ -3547,6 +3571,12 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     async (index: number) => {
       const meditation = MEDITATIONS[index];
       if (!meditation) return;
+      // Tier gate (task-442): defense-in-depth. The Library row tap
+      // already opens the upgrade prompt before reaching this entry
+      // point, but deep-links and stale state could still land here
+      // with a locked meditation. Silently bail so a free or anonymous
+      // user can never start playback of a premium track.
+      if (isMeditationLockedForUser(meditation, user)) return;
 
       stopPlayback();
       stoppedRef.current = false;
@@ -3638,21 +3668,35 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       resolveMeditationUri,
       showPlaybackError,
       noteListeningStarted,
+      user,
     ],
   );
 
   const loopMeditation = useCallback(
     (index: number) => {
+      // Tier gate (task-442): a locked meditation can never be looped.
+      // We flip `loopMode` to "one" here, so we must reject the call
+      // BEFORE that side-effect — otherwise a deep-link to a premium
+      // track for a free user would silently mutate the loop mode while
+      // playback bails.
+      const meditation = MEDITATIONS[index];
+      if (!meditation || isMeditationLockedForUser(meditation, user)) return;
       loopModeRef.current = "one";
       setLoopModeState("one");
       playMeditation(index);
     },
-    [playMeditation],
+    [playMeditation, user],
   );
 
   const addToQueue = useCallback(
     async (index: number) => {
       if (index < 0 || index >= MEDITATIONS.length) return;
+      // Tier gate (task-442): never enqueue a locked track. The
+      // actions menu that exposes this is opened from the row's "more"
+      // affordance which is hidden on locked rows, so this is a
+      // belt-and-braces guard for deep-links / stale state.
+      const lockCheck = MEDITATIONS[index];
+      if (lockCheck && isMeditationLockedForUser(lockCheck, user)) return;
       const queue = queueRef.current;
       if (queue.length === 0 || !isPlaying) {
         stoppedRef.current = false;
@@ -3699,7 +3743,14 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         }
       }
     },
-    [isPlaying, runNativeQueue, runWebQueueFrom, resolveMeditationUri, showPlaybackError],
+    [
+      isPlaying,
+      runNativeQueue,
+      runWebQueueFrom,
+      resolveMeditationUri,
+      showPlaybackError,
+      user,
+    ],
   );
 
   const clearQueue = useCallback(() => {
@@ -3940,6 +3991,70 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     },
     [startQueue, filterPlayableIndices],
   );
+
+  // Task-442 — tier-transition queue rebuild.
+  //
+  // When a user signs out, signs in, upgrades to premium, or downgrades,
+  // the rules for which meditations are playable change instantly. An
+  // active queue built under the old rules must not keep playing tracks
+  // the user can no longer access (the most consequential case is a
+  // mid-loop downgrade from premium to free — without this guard the
+  // engine would happily continue cycling through the ~60-meditation
+  // catalogue).
+  //
+  // Approach:
+  //   • If the current track has just become locked → stop playback.
+  //     The user re-taps Play to start a tier-correct queue.
+  //   • If the current track is still allowed but the queue contains
+  //     locked tracks → drop them from the React queue. On native, also
+  //     drop them from the RNTP queue so lock-screen Skip-Next can
+  //     never advance onto a freshly-locked track.
+  //   • Upgrades (free → premium) only widen the playable set so the
+  //     existing queue stays valid as a subset; the next user-initiated
+  //     Play action picks up the full library via filterPlayableIndices.
+  useEffect(() => {
+    const queue = queueRef.current;
+    if (queue.length === 0) return;
+    const filtered = queue.filter((i) => {
+      const m = MEDITATIONS[i];
+      return m ? !isMeditationLockedForUser(m, user) : false;
+    });
+    if (filtered.length === queue.length) return; // upgrade or no-op
+    const currentIdx = currentIndexRef.current;
+    const currentLocked =
+      currentIdx >= 0 && !filtered.includes(currentIdx);
+    if (filtered.length === 0 || currentLocked) {
+      stopPlayback();
+      return;
+    }
+    const newPos = filtered.indexOf(currentIdx);
+    queueRef.current = filtered;
+    queuePosRef.current = newPos;
+    setCurrentQueue(filtered);
+    if (IS_NATIVE) {
+      // Walk the original queue and drop each locked entry from RNTP
+      // by its OLD queue position. We do this in reverse order so each
+      // removal doesn't shift the indices we still have to remove.
+      const lockedPositions: number[] = [];
+      for (let i = 0; i < queue.length; i++) {
+        const m = MEDITATIONS[queue[i]];
+        if (m && isMeditationLockedForUser(m, user)) {
+          lockedPositions.push(i);
+        }
+      }
+      lockedPositions.sort((a, b) => b - a);
+      void (async () => {
+        try {
+          const tp = await import("@/services/audioPlayerNative");
+          for (const pos of lockedPositions) {
+            await tp.removeQueuePos(pos).catch(() => {});
+          }
+        } catch (err) {
+          console.warn("[Audio] tier-rebuild native prune failed:", err);
+        }
+      })();
+    }
+  }, [user, stopPlayback]);
 
   // ─── Derived values ───────────────────────────────────────────────────────
 
