@@ -146,20 +146,26 @@ export default function LibraryScreen() {
   );
 
   // Count of meditations per category for the curated playlist tiles.
-  // Computed against the full `MEDITATIONS` catalogue (not the playable
-  // subset) so the count on the card matches the number of items the
-  // user sees when they open the curated playlist detail screen — locked
-  // premium rows still appear there for free users, just gated.
-  const meditationCountByCategory = React.useMemo(() => {
-    const counts: Record<MeditationCategory, number> = {
-      Identity: 0,
-      Peace: 0,
-      Anxiety: 0,
-      Healing: 0,
-    };
-    for (const m of MEDITATIONS) counts[m.category] += 1;
-    return counts;
-  }, []);
+  // Computed against the full live catalogue (not the playable subset)
+  // so the count on the card matches the number of items the user sees
+  // when they open the curated playlist detail screen — locked premium
+  // rows still appear there for free users, just gated.
+  //
+  // NOT memoized: the provider mutates the underlying meditation array
+  // in place and re-emits via a tick, so the `meditations` reference
+  // stays stable across renders. A `useMemo([meditations])` would never
+  // recompute when category distribution changes (e.g. Healing grows to
+  // 16, Anxiety shrinks to 14) and the tiles would stay frozen at the
+  // mount-time bundled fallback — exactly the bug task-482 fixes. The
+  // loop is tiny (one pass over the catalogue, ~16 items) so computing
+  // it on every render is cheaper than any memo bookkeeping anyway.
+  const meditationCountByCategory: Record<MeditationCategory, number> = {
+    Identity: 0,
+    Peace: 0,
+    Anxiety: 0,
+    Healing: 0,
+  };
+  for (const m of meditations) meditationCountByCategory[m.category] += 1;
 
   // Tier indicator drives the small "Premium" pill and the Free upsell
   // card just below the Loop All Meditations button. Reads the server-stamped
