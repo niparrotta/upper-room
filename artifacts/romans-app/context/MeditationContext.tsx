@@ -930,6 +930,18 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   const errorClearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pauseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastOpacity = useRef(new Animated.Value(0)).current;
+  // Task #396 — non-blocking "Session complete" confirmation shown when
+  // a timed session auto-stops at a natural track boundary. We bump
+  // `sessionEndedTick` from every auto-stop branch (silence-pad gate,
+  // queue-ended, web wrap-around) so a single effect can drive the
+  // fade-in / hold / fade-out animation. The tick is NOT bumped from
+  // `stopPlayback` (manual stop) or from user-driven skips, so the
+  // banner only ever appears when the timer ran its full course.
+  const [sessionEndedTick, setSessionEndedTick] = useState<number>(0);
+  const sessionEndedOpacity = useRef(new Animated.Value(0)).current;
+  const markTimedSessionEnded = useCallback(() => {
+    setSessionEndedTick((n) => n + 1);
+  }, []);
 
   // Web-only: HTMLAudioElement used by the legacy JS queue runner.
   // Native uses react-native-track-player and never touches this ref.
@@ -1162,6 +1174,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
                   currentIndexRef.current = -1;
                   queuePosRef.current = -1;
                   TP.reset().catch(() => {});
+                  markTimedSessionEnded();
                   return;
                 }
                 setPlaybackPositionMs(0);
@@ -1251,6 +1264,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
                 setCurrentMeditationIndex(-1);
                 currentIndexRef.current = -1;
                 queuePosRef.current = -1;
+                markTimedSessionEnded();
                 return;
               }
               if (
@@ -1661,6 +1675,33 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     },
     [toastOpacity],
   );
+
+  // Task #396 — drive the "Session complete" confirmation fade-in /
+  // hold / fade-out whenever an auto-stop branch bumps
+  // `sessionEndedTick`. Skipped on the first render (tick === 0) so we
+  // don't flash the banner at provider mount. The hold window is
+  // ~3 seconds per the task spec; the fades sit on either side.
+  useEffect(() => {
+    if (sessionEndedTick === 0) return;
+    sessionEndedOpacity.stopAnimation();
+    const sequence = Animated.sequence([
+      Animated.timing(sessionEndedOpacity, {
+        toValue: 1,
+        duration: 220,
+        useNativeDriver: true,
+      }),
+      Animated.delay(3000),
+      Animated.timing(sessionEndedOpacity, {
+        toValue: 0,
+        duration: 320,
+        useNativeDriver: true,
+      }),
+    ]);
+    sequence.start();
+    return () => {
+      sequence.stop();
+    };
+  }, [sessionEndedTick, sessionEndedOpacity]);
 
   // When the active loop is a shuffle-on-loop one (Loop All / Loop
   // Category — task-345), we drive the wrap-around in JS via the
@@ -2884,6 +2925,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
             setCurrentMeditationIndex(-1);
             currentIndexRef.current = -1;
             queuePosRef.current = -1;
+            markTimedSessionEnded();
             return;
           }
           if (
@@ -2939,6 +2981,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           setCurrentMeditationIndex(-1);
           currentIndexRef.current = -1;
           queuePosRef.current = -1;
+          markTimedSessionEnded();
           return;
         }
         runWebQueueFrom(nextPos, 0);
@@ -2957,6 +3000,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           setCurrentMeditationIndex(-1);
           currentIndexRef.current = -1;
           queuePosRef.current = -1;
+          markTimedSessionEnded();
           return;
         }
         // Loop wrap-around. For Loop All / Loop Category we re-shuffle
@@ -2981,7 +3025,13 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         queuePosRef.current = -1;
       }
     },
-    [playAudioUrlWeb, resolveMeditationUri, showPlaybackError, noteListeningStarted],
+    [
+      playAudioUrlWeb,
+      resolveMeditationUri,
+      showPlaybackError,
+      noteListeningStarted,
+      markTimedSessionEnded,
+    ],
   );
 
   // Keep the ref in sync so the long-lived PlaybackQueueEnded listener
@@ -3552,6 +3602,19 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
             <Text style={styles.toastText}>{playbackError}</Text>
           </Animated.View>
         ) : null}
+        {sessionEndedTick > 0 ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.sessionEndedBanner,
+              { opacity: sessionEndedOpacity },
+            ]}
+          >
+            <Text style={styles.sessionEndedText}>
+              Session complete — see you tomorrow
+            </Text>
+          </Animated.View>
+        ) : null}
       </View>
     </MeditationContext.Provider>
   );
@@ -3581,6 +3644,34 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
     textAlign: "center",
+  },
+  // Task #396 — visually distinct from the playback-error toast
+  // (warmer, calmer palette) so it reads as a confirmation rather than
+  // an error. Sits a hair higher than the error toast in case both are
+  // visible at the very same moment.
+  sessionEndedBanner: {
+    position: "absolute",
+    bottom: 130,
+    left: 24,
+    right: 24,
+    backgroundColor: "rgba(30, 20, 10, 0.92)",
+    borderRadius: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 18,
+    borderWidth: 1,
+    borderColor: "rgba(212, 175, 110, 0.55)",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 8,
+  },
+  sessionEndedText: {
+    color: "#f5e9d0",
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: "center",
+    fontWeight: "500",
   },
 });
 
