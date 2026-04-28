@@ -259,6 +259,14 @@ function GatedNav() {
         name="meditations-admin"
         options={{ headerShown: false, presentation: "modal" }}
       />
+      <Stack.Screen
+        name="support-admin"
+        options={{ headerShown: false, presentation: "modal" }}
+      />
+      <Stack.Screen
+        name="contact-support"
+        options={{ headerShown: false, presentation: "modal" }}
+      />
       <Stack.Screen name="try" options={{ headerShown: false }} />
       <Stack.Screen
         name="reset-password"

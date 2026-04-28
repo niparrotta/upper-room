@@ -21,3 +21,4 @@ export * from "./users";
 export * from "./userAudioAssets";
 export * from "./passwordResets";
 export * from "./meditations";
+export * from "./supportRequests";

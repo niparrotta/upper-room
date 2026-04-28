@@ -916,3 +916,67 @@ export async function apiAdminSetUserPassword(
   return body.user;
 }
 
+// ─── Support intake (Task #409) ───────────────────────────────────────────
+//
+// Posts a contact-support form submission to the server. The request is
+// open to anyone — the bearer is sent only when present so the server
+// can stamp the row with the signed-in user's id, but a missing /
+// expired token never blocks the submission.
+
+export interface SupportSubmission {
+  name: string;
+  email: string;
+  message: string;
+  appVersion: string;
+  platform: string;
+}
+
+export async function apiSubmitSupport(
+  submission: SupportSubmission,
+  token: string | null,
+): Promise<{ id: string }> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await apiFetch(`${BASE_URL}/api/support`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(submission),
+  });
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not send your message");
+  }
+  const body = await readJson<{ ok: true; id: string }>(res);
+  return { id: body.id };
+}
+
+/**
+ * Owner-only: pull the most recent support submissions for review in
+ * the in-app support inbox. Returns rows newest-first; the server caps
+ * the response so this never has to paginate for the volume we expect.
+ */
+export interface AdminSupportRequestView {
+  id: string;
+  userId: string | null;
+  name: string;
+  replyEmail: string;
+  message: string;
+  appVersion: string;
+  platform: string;
+  createdAt: string;
+}
+
+export async function apiAdminListSupport(
+  token: string,
+): Promise<AdminSupportRequestView[]> {
+  const res = await apiFetch(`${BASE_URL}/api/admin/support`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not load support inbox");
+  }
+  const body = await readJson<{ requests: AdminSupportRequestView[] }>(res);
+  return body.requests ?? [];
+}
+

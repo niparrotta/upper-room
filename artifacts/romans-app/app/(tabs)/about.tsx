@@ -18,7 +18,6 @@ import { MINI_PLAYER_HEIGHT } from "@/components/MiniPlayer";
 import { useAuth } from "@/context/AuthContext";
 import { useMeditation } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
-import { openContactSupport } from "@/services/contactSupport";
 
 const SCRIPTURE_BODY = `"Do not conform to the pattern of this world, but be transformed by the renewing of your mind. Then you will be able to test and approve what God's will is — his good, pleasing and perfect will."`;
 const SCRIPTURE_REF = "— Romans 12:2";
@@ -54,7 +53,7 @@ export default function AboutScreen() {
 
   const handleContactSupport = () => {
     Haptics.selectionAsync().catch(() => {});
-    void openContactSupport(user);
+    router.push("/contact-support");
   };
 
   const handleTryYourVoice = () => {
@@ -361,9 +360,9 @@ export default function AboutScreen() {
           </Text>
         </View>
 
-        {/* Support section — opens the user's mail app pre-addressed to
-            niparrotta@gmail.com. Available without sign-in so anyone
-            who can reach this screen can reach support. */}
+        {/* Support section — opens the in-app contact form (Task #409).
+            Available without sign-in so anyone who can reach this
+            screen can reach support. */}
         <SectionHeader
           title="Support"
           subtitle="Questions, feedback, or trouble? We'd love to hear from you."
@@ -373,7 +372,7 @@ export default function AboutScreen() {
           onPress={handleContactSupport}
           accessibilityRole="button"
           accessibilityLabel="Contact support"
-          accessibilityHint="Opens your mail app with a new message to support"
+          accessibilityHint="Opens an in-app form to send us a message"
           style={({ pressed }) => [
             styles.card,
             styles.supportCard,
@@ -393,7 +392,7 @@ export default function AboutScreen() {
               },
             ]}
           >
-            <Feather name="mail" size={18} color={colors.gold} />
+            <Feather name="message-circle" size={18} color={colors.gold} />
           </View>
           <View style={styles.supportText}>
             <Text
@@ -410,7 +409,7 @@ export default function AboutScreen() {
                 { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
               ]}
             >
-              Email us and we'll get back to you.
+              Send us a message and we'll get back to you.
             </Text>
           </View>
           <Feather

@@ -59,7 +59,6 @@ import {
   isApiHttpError,
 } from "@/services/api";
 import type { DefaultVoice, VoicePreference } from "@/services/bundledAudio";
-import { openContactSupport } from "@/services/contactSupport";
 import {
   disableSmartReminders,
   enableSmartReminders,
@@ -1119,7 +1118,12 @@ export default function ProfileScreen() {
 
   const handleContactSupport = () => {
     Haptics.selectionAsync().catch(() => {});
-    void openContactSupport(user);
+    router.push("/contact-support");
+  };
+
+  const openSupportAdmin = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    router.push("/support-admin");
   };
 
   const handleSignOut = () => {
@@ -1892,6 +1896,65 @@ export default function ProfileScreen() {
                         ]}
                       >
                         Look up users, reset quotas & passwords
+                      </Text>
+                    </View>
+                    <Feather
+                      name="chevron-right"
+                      size={18}
+                      color={colors.creamMuted}
+                    />
+                  </Pressable>
+
+                  <View
+                    style={[
+                      styles.ownerRowDivider,
+                      { backgroundColor: "rgba(212,175,55,0.18)" },
+                    ]}
+                  />
+
+                  <Pressable
+                    onPress={openSupportAdmin}
+                    accessibilityRole="button"
+                    accessibilityLabel="Support inbox"
+                    style={({ pressed }) => [
+                      styles.ownerRow,
+                      { opacity: pressed ? 0.7 : 1 },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.ownerRowIcon,
+                        { backgroundColor: "rgba(212,175,55,0.12)" },
+                      ]}
+                    >
+                      <Feather
+                        name="inbox"
+                        size={16}
+                        color={colors.gold}
+                      />
+                    </View>
+                    <View style={styles.ownerRowText}>
+                      <Text
+                        style={[
+                          styles.ownerRowLabel,
+                          {
+                            color: colors.cream,
+                            fontFamily: "Inter_600SemiBold",
+                          },
+                        ]}
+                      >
+                        Support Inbox
+                      </Text>
+                      <Text
+                        style={[
+                          styles.ownerRowHint,
+                          {
+                            color: colors.creamMuted,
+                            fontFamily: "Inter_400Regular",
+                          },
+                        ]}
+                      >
+                        Read messages sent from Contact Support
                       </Text>
                     </View>
                     <Feather
@@ -2713,8 +2776,8 @@ export default function ProfileScreen() {
 
         {/* Support — placed at the end for both signed-in and signed-out
             users so anyone managing their account can reach support
-            without signing in or out first. Opens the user's mail app
-            pre-addressed to the support inbox. */}
+            without signing in or out first. Opens the in-app contact
+            form (Task #409) instead of routing through a mail client. */}
         <SectionHeader
           title="Support"
           subtitle="Questions, feedback, or trouble? We'd love to hear from you."
@@ -2724,7 +2787,7 @@ export default function ProfileScreen() {
           onPress={handleContactSupport}
           accessibilityRole="button"
           accessibilityLabel="Contact support"
-          accessibilityHint="Opens your mail app with a new message to support"
+          accessibilityHint="Opens an in-app form to send us a message"
           style={({ pressed }) => [
             styles.card,
             styles.supportCard,
@@ -2744,7 +2807,7 @@ export default function ProfileScreen() {
               },
             ]}
           >
-            <Feather name="mail" size={18} color={colors.gold} />
+            <Feather name="message-circle" size={18} color={colors.gold} />
           </View>
           <View style={styles.supportText}>
             <Text
@@ -2761,7 +2824,7 @@ export default function ProfileScreen() {
                 { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
               ]}
             >
-              Email us and we'll get back to you.
+              Send us a message and we'll get back to you.
             </Text>
           </View>
           <Feather

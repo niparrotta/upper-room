@@ -187,3 +187,21 @@ export const RATE_LIMIT_SIGNUP_PER_IP_DAY: RateLimit = {
   windowMs: DAY,
   max: 15,
 };
+
+/**
+ * Support form submissions (Task #409). The form is reachable without
+ * sign-in so the limiter has to be IP-based. Real users will only ever
+ * submit a handful of messages per day; the cap exists to stop a bot
+ * from flooding the inbox or using the field as a relay to harass the
+ * owner. The per-hour bound shapes burstiness; the per-day bound caps
+ * total volume from one source.
+ */
+export const RATE_LIMIT_SUPPORT_PER_IP_HOUR: RateLimit = {
+  windowMs: HOUR,
+  max: 10,
+};
+
+export const RATE_LIMIT_SUPPORT_PER_IP_DAY: RateLimit = {
+  windowMs: DAY,
+  max: 30,
+};
