@@ -34,6 +34,7 @@ import { deleteUserAudioCache } from "../lib/audioCache";
 import { deleteAllUserAudioAssets } from "../lib/userAudioStore";
 import { sendEmail } from "../lib/email";
 import { getMonthlyQuotaInfo } from "./meditations";
+import { getQuotaCycleForUser } from "../lib/quotaCycle";
 
 const router = Router();
 
@@ -109,11 +110,18 @@ async function quotaSnapshotFor(user: User): Promise<{
 }> {
   const tier = await getUserTier(user);
   const isPremium = tier === "premium";
+  // Resolve the user's anniversary-anchored quota cycle (Task #475)
+  // and feed it to `getMonthlyQuotaInfo` so the snapshot reflects the
+  // same window the /generate route enforces. `generationsResetAt`
+  // therefore points at the user's next renewal anniversary, not the
+  // first of the next calendar month.
+  const cycle = await getQuotaCycleForUser({ user });
   const info = getMonthlyQuotaInfo({
     email: user.email,
     isPremium,
     paidGenerationsCount: user.paidGenerationsCount,
     paidGenerationsMonthKey: user.paidGenerationsMonthKey,
+    cycle,
   });
   return { ...info, isPremium };
 }

@@ -11,6 +11,11 @@ import {
   isUnlimitedEmail,
 } from "../lib/access";
 import {
+  cycleKeyFromStart,
+  getQuotaCycleForUser,
+  type QuotaCycle,
+} from "../lib/quotaCycle";
+import {
   ipRateLimiter,
   userRateLimiter,
   consumeToken,
@@ -164,20 +169,6 @@ export const ALL_MEDITATIONS: ServerMeditation[] = SEED_MEDITATIONS;
 const FREE_GENERATIONS_PER_MONTH_CAP = 1;
 const PAID_GENERATIONS_PER_MONTH_CAP = 3;
 
-/** Calendar-month key in `YYYY-MM` UTC, used to bucket monthly quota. */
-function currentMonthKey(now: Date = new Date()): string {
-  const y = now.getUTCFullYear();
-  const m = String(now.getUTCMonth() + 1).padStart(2, "0");
-  return `${y}-${m}`;
-}
-
-/** First instant of the next UTC calendar month (when the quota resets). */
-export function nextMonthResetAt(now: Date = new Date()): Date {
-  const y = now.getUTCFullYear();
-  const m = now.getUTCMonth();
-  return new Date(Date.UTC(y, m + 1, 1, 0, 0, 0, 0));
-}
-
 /**
  * Per-tier monthly cap. Allowlisted unlimited emails report
  * `Number.POSITIVE_INFINITY` so call sites see "unlimited".
@@ -196,13 +187,26 @@ export function monthlyGenerationCap(opts: {
  * Snapshot of a user's monthly quota — used by /me and the publicUser
  * payload so the client can surface "X library generations remaining
  * this month." without recomputing the math.
+ *
+ * The "month" here is a per-user anniversary cycle (Task #475), NOT
+ * the calendar month. Callers compute the cycle once via
+ * `getQuotaCycleForUser` and pass it in so this stays a pure function
+ * (and so the same cycle drives both the snapshot AND the atomic
+ * reservation check inside /generate).
+ *
+ * The stored `paidGenerationsMonthKey` column now holds the ISO
+ * timestamp of the cycle's start instead of the legacy `YYYY-MM`
+ * string. A row whose stored key doesn't match the current cycle's
+ * start is treated as "0 used this cycle" — which means the very first
+ * /generate call after the anniversary rolls cleanly resets the
+ * counter for that user.
  */
 export function getMonthlyQuotaInfo(opts: {
   email: string;
   isPremium: boolean;
   paidGenerationsCount: number | null;
   paidGenerationsMonthKey: string | null;
-  now?: Date;
+  cycle: QuotaCycle;
 }): {
   used: number;
   remaining: number;
@@ -210,10 +214,9 @@ export function getMonthlyQuotaInfo(opts: {
   resetAt: string;
   unlimited: boolean;
 } {
-  const now = opts.now ?? new Date();
-  const monthKey = currentMonthKey(now);
+  const expectedKey = cycleKeyFromStart(opts.cycle.cycleStart);
   const used =
-    opts.paidGenerationsMonthKey === monthKey
+    opts.paidGenerationsMonthKey === expectedKey
       ? opts.paidGenerationsCount ?? 0
       : 0;
   const cap = monthlyGenerationCap({
@@ -226,13 +229,13 @@ export function getMonthlyQuotaInfo(opts: {
     used,
     remaining: unlimited ? Number.POSITIVE_INFINITY : remaining,
     cap,
-    resetAt: nextMonthResetAt(now).toISOString(),
+    resetAt: opts.cycle.cycleEnd.toISOString(),
     unlimited,
   };
 }
 
 const MONTHLY_QUOTA_EXCEEDED_MESSAGE =
-  "You've used all your generations this month. Your quota resets next month.";
+  "You've used all your generations this month. Your quota resets on your next renewal date.";
 
 // ─── Run-scoped slot reservation ──────────────────────────────────────
 //
@@ -687,7 +690,16 @@ router.post(
   // concurrent /generate calls can never both squeak past the cap.
   const isUnlimited = isUnlimitedEmail(user.email);
   const isPremium = await isPremiumUser(user);
-  const monthKey = currentMonthKey();
+  // Resolve the user's CURRENT quota cycle once. Premium users follow
+  // the RC subscription billing period; free users (and premium users
+  // whose subscription couldn't be surfaced by RC) anchor to their
+  // signup-anniversary with end-of-month clamping. The cycleKey is
+  // stored in the existing `paidGenerationsMonthKey` text column —
+  // any stale value (legacy `YYYY-MM` or a previous cycle's ISO) is
+  // treated as "0 used this cycle" so the counter resets cleanly on
+  // the first /generate call past the anniversary.
+  const quotaCycle = await getQuotaCycleForUser({ user });
+  const cycleKey = cycleKeyFromStart(quotaCycle.cycleStart);
   const cap = monthlyGenerationCap({ email: user.email, isPremium });
 
   // Self-heal precondition lookup (for the rare "locked-but-needs-to-
@@ -712,7 +724,7 @@ router.post(
   //       re-render seeds the missing row.
   let isSelfHealAllowed = false;
   const monthlyUsed =
-    user.paidGenerationsMonthKey === monthKey
+    user.paidGenerationsMonthKey === cycleKey
       ? user.paidGenerationsCount ?? 0
       : 0;
   const quotaExhausted = !isUnlimited && monthlyUsed >= cap;
@@ -827,7 +839,7 @@ router.post(
       return { kind: "denied", reason: "monthly_quota_exceeded" };
     }
     const lockedMonthlyCount =
-      locked.paidGenerationsMonthKey === monthKey
+      locked.paidGenerationsMonthKey === cycleKey
         ? locked.paidGenerationsCount ?? 0
         : 0;
     const now = new Date();
@@ -863,7 +875,7 @@ router.post(
       meditationGeneratedAt?: Date;
     } = {
       paidGenerationsCount: lockedMonthlyCount + 1,
-      paidGenerationsMonthKey: monthKey,
+      paidGenerationsMonthKey: cycleKey,
       updatedAt: now,
     };
     if (!isPremium && !locked.meditationGeneratedAt) {
@@ -878,7 +890,16 @@ router.post(
 
   if (reservation.kind === "denied") {
     req.log.info(
-      { userId: user.id, email: user.email, monthKey, isPremium, cap },
+      {
+        userId: user.id,
+        email: user.email,
+        cycleKey,
+        cycleStart: quotaCycle.cycleStart.toISOString(),
+        cycleEnd: quotaCycle.cycleEnd.toISOString(),
+        cycleAnchor: quotaCycle.anchor,
+        isPremium,
+        cap,
+      },
       "[generate] monthly quota reached (atomic check)",
     );
     res.status(403).json({
