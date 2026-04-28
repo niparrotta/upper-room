@@ -164,28 +164,37 @@ function GatedNav() {
   useEffect(() => {
     if (!onboardingReady || !authReady) return;
     const inOnboarding = segments[0] === "onboarding";
-    // Task #369: on the very first launch of a fresh install (mobile
-    // only), route the user through the permissions intro screen so
-    // the OS mic + notification prompts fire before they reach the
-    // record screen. Web is intentionally skipped — browsers don't
-    // support pre-prompting and the existing in-page getUserMedia
-    // flow handles permission inline.
+    // On the very first launch of a fresh install (mobile only), route
+    // the user into the 3-screen first-launch flow:
+    //   /onboarding/welcome → /onboarding/why → /onboarding/practice
+    // The final screen marks `firstLaunchPermissionsCompleted` true
+    // and forwards the user into `/upgrade` (the voice-setup entry).
+    // The OS notification + microphone prompts are pre-prompted from
+    // inside that flow so the recording screen never has to ask mid
+    // session (which breaks the recorder state machine). Web is
+    // intentionally skipped — browsers don't support pre-prompting
+    // and the existing in-page getUserMedia flow handles inline.
     //
     // Voice-picker onboarding is temporarily disabled — every user
     // (fresh install or returning) lands directly in the Library
-    // after the permissions screen. A sensible default voice is
-    // provided silently by OnboardingContext so the rest of the app
-    // keeps working. To re-enable that onboarding step, fold a
-    // `needsVoicePicker` check (using `selectedDefaultVoice` and
-    // `user`) into `needsOnboarding` below.
-    const needsPermissions =
+    // unless they're being routed into voice setup as above. A sensible
+    // default voice is provided silently by OnboardingContext so the
+    // rest of the app keeps working. To re-enable that onboarding
+    // step, fold a `needsVoicePicker` check (using `selectedDefaultVoice`
+    // and `user`) into `needsOnboarding` below.
+    const needsFirstLaunchFlow =
       Platform.OS !== "web" && !firstLaunchPermissionsCompleted;
-    const needsOnboarding = needsPermissions;
+    const needsOnboarding = needsFirstLaunchFlow;
     if (needsOnboarding && !inOnboarding) {
-      router.replace("/onboarding/permissions");
-    } else if (!needsOnboarding && inOnboarding) {
-      router.replace("/(tabs)");
+      router.replace("/onboarding/welcome");
     }
+    // No `bounce-out` branch on purpose. The 3-screen flow ends with
+    // `practice.tsx` marking the flag true and then explicitly
+    // navigating to `/upgrade`. A bounce-out branch here would race
+    // with that navigation: state can flip to true a render before
+    // `segments` reflects the new route, which used to send the user
+    // to `/(tabs)` and clobber the explicit `/upgrade` navigation.
+    // Each onboarding screen owns its own forward navigation.
   }, [
     onboardingReady,
     authReady,
