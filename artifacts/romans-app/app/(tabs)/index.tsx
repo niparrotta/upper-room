@@ -1330,7 +1330,7 @@ export default function LibraryScreen() {
                     },
                   ]}
                 >
-                  Want all 25 in your voice?
+                  Want all 60 in your voice?
                 </Text>
                 <Text
                   style={[
@@ -1341,8 +1341,7 @@ export default function LibraryScreen() {
                     },
                   ]}
                 >
-                  Premium lets you regenerate the full voice library 3
-                  times per month.
+                  Premium unlocks all 60 meditations in your own voice.
                 </Text>
               </View>
               <View

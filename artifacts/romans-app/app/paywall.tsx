@@ -494,8 +494,7 @@ export default function PaywallScreen() {
             { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
           ]}
         >
-          Premium unlocks the full library and lets you generate every
-          meditation in your own voice.
+          Access all 60 meditations in your own voice.
         </Text>
 
         <View
@@ -664,7 +663,7 @@ export default function PaywallScreen() {
                   },
                 ]}
               >
-                Cancel anytime — billed monthly until you cancel.
+                Cancel anytime.
               </Text>
             </View>
 

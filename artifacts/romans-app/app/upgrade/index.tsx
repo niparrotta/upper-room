@@ -233,8 +233,7 @@ export default function UpgradePickMeditationScreen() {
               { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
             ]}
           >
-            You have unlimited access to our 60 meditations in your own
-            voice.
+            You have access to all 60 meditations in your own voice.
           </Text>
 
           <Pressable
@@ -493,8 +492,7 @@ export default function UpgradePickMeditationScreen() {
               { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
             ]}
           >
-            Want more? Premium unlocks 50 voice meditations per month plus
-            full access.
+            Want more? Premium unlocks all 60 meditations in your own voice.
           </Text>
 
           <Pressable

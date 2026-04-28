@@ -182,8 +182,8 @@ export function UpgradePromptSheet({
             ]}
           >
             {meditationTitle
-              ? `“${meditationTitle}” is a Premium meditation. Upgrade to Premium to unlock the full library and generate every meditation in your own voice.`
-              : "Upgrade to Premium to unlock the full library and generate every meditation in your own voice."}
+              ? `“${meditationTitle}” is a Premium meditation. Upgrade for access to all 60 meditations in your own voice.`
+              : "Upgrade to Premium for access to all 60 meditations in your own voice."}
           </Text>
 
           <Pressable
