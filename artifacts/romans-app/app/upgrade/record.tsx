@@ -128,7 +128,7 @@ export default function UpgradeRecordScreen() {
   const colors = useColors();
   const router = useRouter();
   const { user } = useAuth();
-  const { chosenMeditationId, setRecordingUri, recordingUri } = useUpgrade();
+  const { chosenMeditationId, setRecordingUri, recordingUri, reset: resetUpgradeContext } = useUpgrade();
 
   // Voice-only mode (Task #342): Premium users entering from Profile's
   // "Record your voice" / "Re-record" buttons skip the meditation
@@ -362,6 +362,25 @@ export default function UpgradeRecordScreen() {
     setCountdownIndex(0);
     setState("idle");
   };
+
+  // Task #432: Skip the recording step entirely. Available only while
+  // the user hasn't started a take yet (state === "idle") so an
+  // accidental tap can't throw away a recording in progress or one
+  // they just finished. Dismisses the upgrade modal stack and lands
+  // back on the screen the user came from — Profile for the
+  // voice-only entry (Premium re-record), Library for the free
+  // upgrade flow. The user's saved default voice (Male/Female/own
+  // voice) is left untouched and no audio generation is triggered:
+  // we only clear the transient UpgradeContext so a future entry
+  // into the flow starts clean.
+  const handleSkip = useCallback(() => {
+    try {
+      void Haptics.selectionAsync();
+    } catch {}
+    resetUpgradeContext();
+    router.dismissAll();
+    router.navigate(isVoiceOnly ? "/(tabs)/profile" : "/(tabs)");
+  }, [router, isVoiceOnly, resetUpgradeContext]);
 
   // Task #369: surface the existing "please grant mic access" alert
   // with a clear "Open Settings" affordance and reset the recording
@@ -606,21 +625,54 @@ export default function UpgradeRecordScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.scroll}>
-        <Pressable
-          onPress={() => router.back()}
-          hitSlop={12}
-          style={styles.backRow}
-        >
-          <Feather name="chevron-left" size={22} color={colors.creamMuted} />
-          <Text
-            style={[
-              styles.backText,
-              { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
-            ]}
+        <View style={styles.headerRow}>
+          <Pressable
+            onPress={() => router.back()}
+            hitSlop={12}
+            style={styles.backRow}
           >
-            Back
-          </Text>
-        </Pressable>
+            <Feather name="chevron-left" size={22} color={colors.creamMuted} />
+            <Text
+              style={[
+                styles.backText,
+                { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
+              ]}
+            >
+              Back
+            </Text>
+          </Pressable>
+          {/*
+            Task #432: Skip is only offered while the user has not yet
+            started a take. Once they're in the breathing countdown,
+            actively recording, or have a captured take in `recorded`,
+            the affordance is hidden so a stray tap can't throw away
+            the recording they just made.
+          */}
+          {state === "idle" ? (
+            <Pressable
+              onPress={handleSkip}
+              hitSlop={12}
+              style={({ pressed }) => [
+                styles.skipButton,
+                {
+                  borderColor: "rgba(212,175,55,0.32)",
+                  opacity: pressed ? 0.7 : 1,
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Skip recording"
+            >
+              <Text
+                style={[
+                  styles.skipText,
+                  { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
+                ]}
+              >
+                Skip
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
 
         {/*
           Consolidated header — eyebrow, title, and a single supporting
@@ -1036,13 +1088,25 @@ function formatSeconds(s: number): string {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: "transparent" },
   scroll: { padding: 24, paddingBottom: 60 },
+  headerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 16,
+  },
   backRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    marginBottom: 16,
   },
   backText: { fontSize: 14 },
+  skipButton: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  skipText: { fontSize: 13, letterSpacing: 0.2 },
   headerBlock: { marginBottom: 22 },
   eyebrow: {
     fontSize: 11,
