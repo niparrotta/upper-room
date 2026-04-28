@@ -518,6 +518,62 @@ describe("atomic per-user generation quota (task-383)", () => {
   });
 });
 
+describe("generate per-user rate limit fits a full-library batch (task-465)", () => {
+  it("does not throttle a single authenticated user firing 60 generate calls in one burst", async () => {
+    // The limiter is what would shed requests on a bulk-render run,
+    // so test it directly at the seam — independent of the route's
+    // quota / lock / catalogue paths.
+    const { consumeToken, _resetAllRateLimiters } = await import(
+      "../middlewares/rateLimiter"
+    );
+    const {
+      RATE_LIMIT_GENERATE_PER_USER,
+      RATE_LIMIT_GENERATE_PER_IP,
+      RATE_LIMIT_GLOBAL_PER_IP,
+    } = await import("../lib/abuseLimits");
+    _resetAllRateLimiters();
+
+    // Sanity: per-IP cap stays the looser of the two so a shared-IP
+    // household isn't starved by one user's bulk run.
+    expect(RATE_LIMIT_GENERATE_PER_IP.max).toBeGreaterThan(
+      RATE_LIMIT_GENERATE_PER_USER.max,
+    );
+
+    const userKey = "user:bulk-render-test";
+    const ipKey = "ip:1.2.3.4";
+    for (let i = 0; i < 60; i++) {
+      const ipResult = consumeToken(RATE_LIMIT_GLOBAL_PER_IP, ipKey);
+      const ipGenResult = consumeToken(RATE_LIMIT_GENERATE_PER_IP, ipKey);
+      const userGenResult = consumeToken(
+        RATE_LIMIT_GENERATE_PER_USER,
+        userKey,
+      );
+      expect(ipResult.ok).toBe(true);
+      expect(ipGenResult.ok).toBe(true);
+      expect(userGenResult.ok).toBe(true);
+    }
+  });
+
+  it("still throttles a clearly-abusive burst above the new ceiling", async () => {
+    const { consumeToken, _resetAllRateLimiters } = await import(
+      "../middlewares/rateLimiter"
+    );
+    const { RATE_LIMIT_GENERATE_PER_USER } = await import(
+      "../lib/abuseLimits"
+    );
+    _resetAllRateLimiters();
+    const userKey = "user:runaway-script";
+    let denied = 0;
+    for (let i = 0; i < RATE_LIMIT_GENERATE_PER_USER.max + 50; i++) {
+      const r = consumeToken(RATE_LIMIT_GENERATE_PER_USER, userKey);
+      if (!r.ok) denied += 1;
+    }
+    // Anything beyond the cap must be denied — the limiter is still
+    // doing its job, just at a higher ceiling.
+    expect(denied).toBe(50);
+  });
+});
+
 describe("signup throttling (task-383)", () => {
   it("returns 429 with Retry-After once the per-IP hourly cap is exceeded", async () => {
     const req = await loadAppAndRequest();

@@ -124,16 +124,33 @@ export const RATE_LIMIT_GLOBAL_PER_IP: RateLimit = {
   max: 240,
 };
 
-/** Generation endpoint — most expensive per-call route. Per-IP. */
+/**
+ * Generation endpoint — most expensive per-call route. Per-IP.
+ *
+ * Sized to fit one full-library batch (60 meditations) from a single
+ * household / shared-IP scenario plus comfortable headroom for client
+ * retries, while still tripping a runaway script within seconds. Kept
+ * a meaningful step above the per-user cap so two real users behind
+ * the same NAT can each kick off a bulk render without one starving
+ * the other.
+ */
 export const RATE_LIMIT_GENERATE_PER_IP: RateLimit = {
   windowMs: MINUTE,
-  max: 30,
+  max: 180,
 };
 
-/** Generation endpoint — per-user belt-and-braces (after auth resolves). */
+/**
+ * Generation endpoint — per-user belt-and-braces (after auth resolves).
+ *
+ * Sized to fit one full-library batch (60 meditations) in a single
+ * minute plus headroom for client-side retries (~2x). A bulk
+ * "generate everything in my voice" run completes on the first try
+ * without tripping the limiter; an abusive script firing in a tight
+ * loop still trips the cap within seconds.
+ */
 export const RATE_LIMIT_GENERATE_PER_USER: RateLimit = {
   windowMs: MINUTE,
-  max: 20,
+  max: 120,
 };
 
 /**
