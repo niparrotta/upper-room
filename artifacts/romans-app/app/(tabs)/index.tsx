@@ -1103,7 +1103,7 @@ export default function LibraryScreen() {
             <Feather name="repeat" size={13} color={colors.gold} />
           </Pressable>
         ) : (
-          <View style={styles.timedPrimaryRow}>
+          <View style={styles.heroPrimaryRow}>
             <Pressable
               onPress={handleTimedAll}
               onLongPress={handleTimedPrimaryLongPress}
@@ -1111,46 +1111,58 @@ export default function LibraryScreen() {
               accessibilityRole="button"
               accessibilityLabel={
                 isTimedAllActive
-                  ? `Pause — ${timedDurationMin} minute session`
-                  : `Play ${timedDurationMin} minutes`
+                  ? `Stop — ${timedDurationMin} minute session in progress`
+                  : "Hear today's truth"
               }
               accessibilityHint={
                 isTimedAllActive
-                  ? "Tap to stop the timed session. Long-press to change session length."
-                  : `Shuffles meditations and stops after ${timedDurationMin} minutes. Long-press to change session length.`
+                  ? "Tap to stop the session. Long-press to change session length."
+                  : `Shuffles meditations and auto-loops for ${timedDurationMin} minutes. Long-press to change session length.`
               }
               accessibilityState={{ selected: isTimedAllActive }}
               style={({ pressed }) => [
-                styles.startBtnPrimary,
-                styles.timedPrimaryBtn,
+                styles.heroPrimaryBtn,
                 {
-                  backgroundColor: colors.gold,
-                  opacity: pressed ? 0.85 : 1,
+                  shadowColor: colors.gold,
+                  opacity: pressed ? 0.92 : 1,
+                  transform: [{ scale: pressed ? 0.985 : 1 }],
                 },
               ]}
             >
-              <Feather
-                name={isTimedAllActive ? "pause" : "play"}
-                size={15}
-                color={colors.deepNavy}
+              {/* Soft gold gradient gives the button a premium sheen
+                  while staying inside the app's gold-on-navy palette.
+                  Renders absolutely behind the label so the press
+                  state still feels native (opacity dip + slight scale)
+                  without losing the gradient. */}
+              <LinearGradient
+                colors={["#E2C589", "#C9A96E", "#A88846"]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 0, y: 1 }}
+                style={StyleSheet.absoluteFillObject}
+              />
+              {/* Subtle inner highlight band along the top edge — adds
+                  depth without a second gradient. Pure cosmetic, so
+                  hidden from the accessibility tree. */}
+              <View
+                pointerEvents="none"
+                style={styles.heroPrimaryHighlight}
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
               />
               <Text
                 style={[
-                  styles.startBtnPrimaryText,
+                  styles.heroPrimaryBtnText,
                   {
                     color: colors.deepNavy,
-                    fontFamily: "Inter_600SemiBold",
-                    flexShrink: 1,
-                    textAlign: "center",
+                    fontFamily: "Inter_700Bold",
                   },
                 ]}
-                numberOfLines={2}
+                numberOfLines={1}
               >
                 {isTimedAllActive
-                  ? `Pause — ${timedDurationMin} min`
-                  : `Play ${timedDurationMin} minutes`}
+                  ? "Stop listening"
+                  : "Hear today's truth"}
               </Text>
-              <Feather name="clock" size={13} color={colors.deepNavy} />
             </Pressable>
             <Pressable
               onPress={openSessionOptions}
@@ -1159,7 +1171,7 @@ export default function LibraryScreen() {
               accessibilityHint="Change session length or pick Loop continuously / Play once"
               hitSlop={8}
               style={({ pressed }) => [
-                styles.timedOverflowBtn,
+                styles.heroPrimaryOverflow,
                 {
                   backgroundColor: "rgba(212,175,55,0.15)",
                   borderColor: "rgba(212,175,55,0.55)",
@@ -1207,7 +1219,7 @@ export default function LibraryScreen() {
                 ? `${formatRemaining(timedRemainingMs)} left — tap to stop`
                 : isLoopAllActive
                   ? "Looping continuously — tap to stop"
-                  : "Shuffles and stops after the time is up"}
+                  : `auto loops for ${timedDurationMin} minutes`}
             </Text>
           </View>
         ) : null}
@@ -1583,7 +1595,7 @@ export default function LibraryScreen() {
                   },
                 ]}
               >
-                Updates the “Play {timedDurationMin} minutes” button
+                Updates the “Hear today's truth” auto-loop length
               </Text>
             </View>
 
@@ -1873,25 +1885,60 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   startBtnPrimaryText: { fontSize: 14, letterSpacing: 0.2 },
-  // Row container for the timed primary + chevron overflow. Uses
-  // marginTop so the timed button slots into the same vertical
-  // rhythm as the legacy single primary did, and aligns the chevron
-  // pill flush against the right edge of the row.
-  timedPrimaryRow: {
+  // Row container for the "Hear today's truth" hero primary + the
+  // chevron overflow. A bit more breathing room above and a wider
+  // gap than the legacy timed row so the new, larger button has
+  // space to feel premium without crowding the chevron pill.
+  heroPrimaryRow: {
     flexDirection: "row",
     alignItems: "stretch",
-    gap: 8,
-    marginTop: 16,
+    gap: 10,
+    marginTop: 18,
   },
-  // The primary button itself drops `marginTop` because the row
-  // container above already owns the spacing — without this override
-  // the button would inherit the 16px top margin from
-  // `startBtnPrimary` and double-space.
-  timedPrimaryBtn: {
+  // The hero primary itself — taller, softer corners, and a soft
+  // gold drop-shadow that matches the gradient inside it. Padding
+  // is generous on purpose to lift the touch target above the
+  // surrounding cards. `overflow: "hidden"` is required so the
+  // absolutely-filled gradient + highlight band stay clipped to the
+  // rounded silhouette.
+  heroPrimaryBtn: {
     flex: 1,
-    marginTop: 0,
+    minHeight: 60,
+    borderRadius: 18,
+    paddingVertical: 18,
+    paddingHorizontal: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+    // iOS soft gold glow.
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.45,
+    shadowRadius: 14,
+    // Android elevation — paired with the iOS shadow so both
+    // platforms get a comparable lift.
+    elevation: 8,
   },
-  timedOverflowBtn: {
+  heroPrimaryBtnText: {
+    fontSize: 17,
+    lineHeight: 22,
+    letterSpacing: 0.3,
+    textAlign: "center",
+  },
+  // Cosmetic top highlight — a thin, very-low-alpha cream band
+  // along the upper edge that reads as a soft sheen on top of the
+  // gold gradient. Pure decoration, hidden from a11y.
+  heroPrimaryHighlight: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 14,
+    backgroundColor: "rgba(255,255,255,0.18)",
+  },
+  // Chevron pill kept at the legacy footprint (44pt wide, 12pt
+  // radius) so the duration / overflow control itself isn't part of
+  // this redesign — task-450 is scoped to the primary button only.
+  heroPrimaryOverflow: {
     width: 44,
     borderRadius: 12,
     borderWidth: 1,
