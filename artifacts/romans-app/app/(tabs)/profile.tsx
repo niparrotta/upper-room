@@ -795,8 +795,8 @@ export default function ProfileScreen() {
   // `meditationGeneratedAt` fallback inside `hasUsedFreeGeneration`)
   // or has a saved `customVoiceId` (legacy fallback for older
   // payloads issued before those flags existed). Premium users
-  // always see the section so they can re-record / bulk-generate /
-  // refresh / delete.
+  // always see the section so they can bulk-generate / refresh /
+  // delete.
   // Always show the Your Voice section for any signed-in user under the
   // monthly-quota model (Task #441). Free users with a saved voice
   // need to see their monthly counter and the single primary action;
@@ -932,9 +932,11 @@ export default function ProfileScreen() {
   // (which dead-ends on a "You have Premium / Close" screen for paid
   // users) and routes straight into the recording UI in voice-only
   // mode — no meditation picker, no post-record per-meditation
-  // generation. Used by Profile's "Record your voice" and "Re-record"
-  // buttons for Premium users. Free users continue to flow through
-  // `startUpgrade` so the existing free-trial pipeline is untouched.
+  // generation. Used by Profile's "Record my voice" empty-state CTA
+  // for Premium users (the in-card Re-record entry was removed in
+  // task-448 — users start over by deleting and recording again).
+  // Free users continue to flow through `startUpgrade` so the
+  // existing free-trial pipeline is untouched.
   const startVoiceRecord = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     router.push("/upgrade/record?mode=voice-only");
@@ -2046,7 +2048,7 @@ export default function ProfileScreen() {
                 and the only remaining controls are delete / refresh,
                 which most users don't need surfaced front-and-center.
                 Premium users always see the section so they can
-                re-record / bulk-generate / refresh / delete. */}
+                bulk-generate / refresh / delete. */}
             {showYourVoiceSection ? (
             <>
             <SectionHeader
@@ -2061,10 +2063,10 @@ export default function ProfileScreen() {
 
             {/* Task #441: ONE consolidated card. Empty state shows
                 "Record my voice"; voice-on-file shows status + a single
-                tier-appropriate primary action + small Re-record /
-                Delete row. Bulk progress (running / completed) renders
-                inline below the primary CTA via BulkGenerateBlock so
-                the user sees status without leaving Profile, but we no
+                tier-appropriate primary action + small Delete row.
+                Bulk progress (running / completed) renders inline
+                below the primary CTA via BulkGenerateBlock so the
+                user sees status without leaving Profile, but we no
                 longer surface separate banners for stale meditations,
                 post-upgrade nudges, or library-refresh — they're all
                 folded into the single CTA. */}
@@ -2310,40 +2312,14 @@ export default function ProfileScreen() {
                   </Pressable>
                 )}
 
-                {/* Polished footer row: small Re-record + tiny icon-only
-                    Delete. Re-record is now always available (Task #441
-                    relaxes the lifetime lock). Delete is intentionally
-                    minimal — text-link style with the destructive
-                    colour — so it stops competing visually with the
-                    primary CTA. */}
+                {/* Polished footer row: tiny text-link Delete. The
+                    Re-record entry was removed (task-448) — to start
+                    over the user deletes the voice and records a new
+                    one from the empty-state CTA. Delete is
+                    intentionally minimal — text-link style with the
+                    destructive colour — so it stops competing visually
+                    with the primary CTA. */}
                 <View style={styles.voiceFooterActions}>
-                  <Pressable
-                    onPress={isPremium ? startVoiceRecord : startUpgrade}
-                    accessibilityRole="button"
-                    accessibilityLabel="Re-record my voice"
-                    style={({ pressed }) => [
-                      styles.voiceFooterLink,
-                      { opacity: pressed ? 0.6 : 1 },
-                    ]}
-                  >
-                    <Feather
-                      name="refresh-ccw"
-                      size={13}
-                      color={colors.creamMuted}
-                    />
-                    <Text
-                      style={[
-                        styles.voiceFooterLinkText,
-                        {
-                          color: colors.creamMuted,
-                          fontFamily: "Inter_500Medium",
-                        },
-                      ]}
-                    >
-                      Re-record
-                    </Text>
-                  </Pressable>
-                  <View style={styles.voiceFooterDivider} />
                   <Pressable
                     onPress={handleDeleteVoice}
                     disabled={deleting}
@@ -3411,9 +3387,9 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   // Polished footer row used by the consolidated Your Voice card
-  // (Task #441). Re-record + Delete render as small text links with a
-  // hairline divider between them so they stop competing visually
-  // with the primary CTA above.
+  // (Task #441 / Task #448). Just the small Delete text link now —
+  // the Re-record entry was removed in #448 (users start over via
+  // delete + record from the empty state).
   voiceFooterActions: {
     flexDirection: "row",
     alignItems: "center",
@@ -3432,11 +3408,6 @@ const styles = StyleSheet.create({
   voiceFooterLinkText: {
     fontSize: 12.5,
     letterSpacing: 0.1,
-  },
-  voiceFooterDivider: {
-    width: 1,
-    height: 12,
-    backgroundColor: "rgba(255,255,255,0.18)",
   },
   lockedBanner: {
     flexDirection: "row",

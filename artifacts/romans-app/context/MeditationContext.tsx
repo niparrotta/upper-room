@@ -1836,7 +1836,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       if (cancelled) return;
       // Refresh the Profile-visible "X of Y in your voice on this device"
       // count after the cloud pull completes — without this, a returning
-      // user lands on Profile and sees "0 of 25" until they trigger
+      // user lands on Profile and sees "0 of N" until they trigger
       // another action that touches the count. Inlined (instead of
       // calling `recomputeVoiceLibraryAvailability`) so this effect's
       // dep array can stay tied to identity changes only.
@@ -2270,12 +2270,12 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       // full catalogue (older affordance — preserved for clarity).
       if (isOwnerRef.current) return "custom";
       // Cloud inventory of past renders only counts for current premium
-      // users. A user who paid premium, generated all 25 in their voice,
-      // then cancelled and ran out their billing period drops back to
-      // "free" — only their `chosenMeditationId` may still be badged /
-      // played in their voice (one of the 4 free meditations). The other
-      // three free meditations and every premium meditation revert to
-      // the default narrator. Server-side `/api/meditations/audio` and
+      // users. A user who paid premium, generated the full library in
+      // their voice, then cancelled and ran out their billing period
+      // drops back to "free" — only their `chosenMeditationId` may still
+      // be badged / played in their voice (one of the free meditations).
+      // The other free meditations and every premium meditation revert
+      // to the default narrator. Server-side `/api/meditations/audio` and
       // `/api/meditations/audio/:meditationId` enforce the same rule so
       // a stale local cache cannot bypass it.
       if (
@@ -2676,7 +2676,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
             //           this user as premium yet (e.g. RevenueCat
             //           still syncing on a brand-new device). Stop
             //           the batch and surface a Restore Purchases CTA
-            //           instead of grinding through 25 identical
+            //           instead of grinding through N identical
             //           403s.
             // For both cases we count the current item as failed (it
             // genuinely didn't render) but DON'T mass-fail the
@@ -2711,7 +2711,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         // (Restore Purchases / Sign in again). We add them to
         // `failedIds` here — but DON'T inflate `failed`, so the
         // headline still honestly says "0 succeeded, 1 failed" instead
-        // of pretending 25 things were attempted.
+        // of pretending the whole queue was attempted.
         if (
           bulkStopReasonRef.current === "auth" ||
           bulkStopReasonRef.current === "entitlement"
@@ -2757,10 +2757,10 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       // Under the monthly-quota model (Task #441) BOTH free and paid
       // tiers can run a bulk sweep — the server reservation registry
       // coalesces every render in one runId into a single quota slot.
-      // Caller chooses which meditations to include (free clients pass
-      // just the 4 isFree ids; premium passes all 25). If no list is
-      // supplied we default to every meditation, preserving the
-      // pre-task-441 callsite.
+      // Caller chooses which meditations to include (free clients
+      // pass just the isFree ids; premium passes the full active
+      // catalogue). If no list is supplied we default to every
+      // meditation, preserving the pre-task-441 callsite.
       if (!user || !user.customVoiceId) {
         showPlaybackError("Record your voice first.");
         return;

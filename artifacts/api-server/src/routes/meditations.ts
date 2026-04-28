@@ -153,7 +153,7 @@ export const ALL_MEDITATIONS: ServerMeditation[] = SEED_MEDITATIONS;
 //     re-renders all 4 free meditations). Re-recording the voice is
 //     free and never consumes a slot.
 //   • Paid tier: 3 generations per calendar month. Each may be a single
-//     meditation OR a "refresh all 25" bulk run.
+//     meditation OR a full-library bulk run.
 //
 // Bulk runs are coalesced into a single slot via the `runId` mechanism
 // (see `tryReserveMonthlySlot` below): the first `/generate` call for
