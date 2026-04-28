@@ -2644,6 +2644,22 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       bulkCancelRef.current = false;
       bulkStopReasonRef.current = null;
 
+      // Surface the "running" state synchronously so any UI that
+      // mounts between this tick and the queue-resolution awaits
+      // below renders the live progress card on first paint instead
+      // of flashing the idle "Generate all in my voice" button
+      // (Task #498). The initial counts use `idsToGenerate.length`
+      // as an upper bound — the cache-skip pass below replaces them
+      // with the real `queue.length` once it completes.
+      setBulkGenStatus({
+        state: "running",
+        currentIndex: 1,
+        total: Math.max(1, idsToGenerate.length),
+        succeeded: 0,
+        failed: 0,
+        downloaded: 0,
+      });
+
       // Snapshot identity at run start so the loop can detect mid-run
       // changes (sign-out, voice re-record, account switch) and abort
       // cleanly instead of writing audio under the wrong cache key or

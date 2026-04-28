@@ -145,6 +145,69 @@ export function convergeServerTierInBackground(
 }
 
 /**
+ * Awaitable sibling of `convergeServerTierInBackground` (Task #498).
+ *
+ * Used by surfaces that need to gate a follow-up action — most
+ * notably the "Create in My Voice" button on Library and the
+ * "Generate all in my voice" button on Profile — on the server
+ * actually reporting `tier === "premium"` before they fire the bulk
+ * generate loop. Without this gate a freshly-purchased subscription
+ * races the server's 60s `tierCache` and every item in the bulk
+ * loop hits a 403 needlessly, which surfaces as the "Finishing up
+ * your upgrade" entitlement banner being the default outcome of an
+ * otherwise successful upgrade.
+ *
+ * Each attempt calls `refresh({ force: true })` so the per-user
+ * tier cache is busted on every poll. Returns `true` as soon as the
+ * server confirms premium; returns `false` after the timeout so the
+ * caller can fall through to the existing entitlement banner safety
+ * net rather than spinning forever.
+ *
+ * Defaults: ~12s total budget with mild backoff (1s → ~3s) — fits
+ * inside a "felt as one tap" UI window while still giving RC's
+ * webhook → server cache invalidate path a real chance to land.
+ */
+export async function awaitServerTierPremium(
+  refresh: RefreshForTier,
+  opts?: {
+    timeoutMs?: number;
+    initialDelayMs?: number;
+    maxDelayMs?: number;
+  },
+): Promise<boolean> {
+  const timeoutMs = opts?.timeoutMs ?? 12000;
+  const initialDelayMs = opts?.initialDelayMs ?? 1000;
+  const maxDelayMs = opts?.maxDelayMs ?? 3000;
+  const start = Date.now();
+  // First attempt is unconditional — it busts the per-user tier
+  // cache and almost always resolves the common case where the
+  // RevenueCat webhook already landed before this call started.
+  try {
+    const me = await refresh({ force: true });
+    if (me?.tier === "premium") return true;
+  } catch {
+    // Network / refresh errors are non-fatal here — the next
+    // attempt will retry, and a final timeout falls back to the
+    // entitlement banner safety net on Profile.
+  }
+  let delay = initialDelayMs;
+  while (Date.now() - start < timeoutMs) {
+    const remaining = timeoutMs - (Date.now() - start);
+    const wait = Math.min(delay, remaining);
+    if (wait <= 0) break;
+    await new Promise<void>((resolve) => setTimeout(resolve, wait));
+    try {
+      const me = await refresh({ force: true });
+      if (me?.tier === "premium") return true;
+    } catch {
+      // Same as above — keep polling within the budget.
+    }
+    delay = Math.min(maxDelayMs, Math.round(delay * 1.5));
+  }
+  return false;
+}
+
+/**
  * `__DEV__` is true in Expo Go / development builds, where the App Store
  * and Play Store SDKs cannot fulfill purchases. `executionEnvironment ===
  * "storeClient"` covers Expo Go specifically. Web is also routed to the

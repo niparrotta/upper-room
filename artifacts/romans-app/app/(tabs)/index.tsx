@@ -4,6 +4,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import React from "react";
 import {
+  ActivityIndicator,
   Image,
   LayoutAnimation,
   Modal,
@@ -39,6 +40,7 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { usePlaylists } from "@/context/PlaylistsContext";
 import { useColors } from "@/hooks/useColors";
+import { awaitServerTierPremium, useSubscription } from "@/lib/revenuecat";
 import { isPremiumUser } from "@/services/access";
 import { hasUsedFreeGeneration } from "@/services/api";
 import { AnalyticsEvents, track } from "@/services/analytics";
@@ -95,7 +97,16 @@ export default function LibraryScreen() {
     timedRemainingMs,
     stopPlayback,
     customAudioSyncing,
+    bulkGenStatus,
+    startBulkGenerate,
   } = useMeditation();
+  // RC handle for the post-upgrade pre-flight on "Create in My
+  // Voice" (task-498). The premium-branch handler refreshes the SDK
+  // customerInfo, then awaits a server-side tier convergence (via
+  // `awaitServerTierPremium` below) before navigating to Profile,
+  // so the bulk loop's first /generate call doesn't race the
+  // per-user tier cache and 403 needlessly.
+  const { refreshCustomerInfo } = useSubscription();
   // The "Show all (N)" label has to reflect the live catalogue size
   // after the server sync / cache hydration mutates the in-place
   // `MEDITATIONS` array (see MeditationContext task-347 sync). Reading
@@ -114,7 +125,7 @@ export default function LibraryScreen() {
     if (customAudioSyncing) setSyncBannerDismissed(false);
   }, [customAudioSyncing]);
   const { playlists } = usePlaylists();
-  const { user } = useAuth();
+  const { user, refresh: refreshAuth } = useAuth();
 
   // The Library now shows the full catalogue to every user — including
   // free / signed-out — so a premium meditation appears as a locked row
@@ -371,6 +382,14 @@ export default function LibraryScreen() {
     router.push("/paywall");
   };
 
+  // Loading state for the premium branch of "Create in My Voice"
+  // (task-498). When set, the button shows a spinner + disabled
+  // state so the press is unmistakably acknowledged while the
+  // pre-flight refresh + server-tier convergence runs. Cleared in
+  // `finally` so a thrown error or abandoned navigation can never
+  // wedge the button.
+  const [creatingInVoice, setCreatingInVoice] = React.useState(false);
+
   // Shared voice-generation entry point used by both the signed-out
   // hero CTA (task-215) and the signed-in free-user hero (task-216).
   // Routes into "/upgrade" → pick meditation → record → generate.
@@ -387,13 +406,58 @@ export default function LibraryScreen() {
   // route them to the Profile bulk-generate flow with a deep-link
   // param so the "Generate all in my voice" run kicks off
   // automatically (task-483).
-  const handleCreateInMyVoice = () => {
+  //
+  // Post-upgrade orchestration (task-498): for the premium branch we
+  // (a) flip a local "creatingInVoice" loading state immediately so
+  // the press is visibly acknowledged, (b) await the RC + server
+  // tier convergence here — instead of letting Profile race the bulk
+  // loop against a stale tier cache and 403 — and (c) pre-fire the
+  // bulk run BEFORE navigating so Profile mounts already in the
+  // "running" state on first paint. If convergence times out we
+  // still navigate; Profile's existing entitlement banner is the
+  // safety net rather than the default outcome.
+  const handleCreateInMyVoice = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    if (isPremiumUser(user)) {
-      router.push("/(tabs)/profile?action=bulk-generate");
+    if (!isPremiumUser(user)) {
+      router.push("/upgrade");
       return;
     }
-    router.push("/upgrade");
+    if (creatingInVoice) return;
+    setCreatingInVoice(true);
+    try {
+      // Pull the latest customerInfo from the RC SDK so the
+      // optimistic-premium override on AuthContext is in sync with
+      // the storefront before we ask the server to confirm the tier.
+      try {
+        await refreshCustomerInfo();
+      } catch {
+        // RC SDK failures are non-fatal — the server still gates the
+        // /generate calls and the convergence wait below catches
+        // up on its own.
+      }
+      // Block the navigation on the server actually reporting
+      // tier=premium (busts the per-user 60s tierCache on every
+      // poll). Returns false on timeout, in which case we fall
+      // through to navigation and let the Profile entitlement
+      // banner act as the safety net.
+      await awaitServerTierPremium(refreshAuth);
+      // Kick off the bulk run BEFORE navigation so Profile mounts
+      // already showing "Generating in your voice…" on first paint.
+      // Guarded on `customVoiceId` because runBulkGenerate would
+      // otherwise show a "Record your voice first" toast — leave
+      // that user on the idle Profile (the Your Voice section will
+      // prompt them to record). Skipped if a run is already in
+      // flight (e.g. user hammered the button).
+      if (
+        user?.customVoiceId &&
+        bulkGenStatus.state !== "running"
+      ) {
+        startBulkGenerate(MEDITATIONS.map((m) => m.id));
+      }
+      router.push("/(tabs)/profile?action=bulk-generate");
+    } finally {
+      setCreatingInVoice(false);
+    }
   };
 
   // Standalone sign-in entry — same target the Profile tab uses for
@@ -1030,25 +1094,31 @@ export default function LibraryScreen() {
           <>
             <Pressable
               onPress={handleCreateInMyVoice}
+              disabled={creatingInVoice}
               accessibilityRole="button"
               accessibilityLabel="Create in My Voice"
               accessibilityHint="Generate a meditation in your own voice. Free for your first generation."
+              accessibilityState={{ busy: creatingInVoice, disabled: creatingInVoice }}
               style={({ pressed }) => [
                 styles.startBtnPrimary,
                 {
                   backgroundColor: colors.gold,
-                  opacity: pressed ? 0.85 : 1,
+                  opacity: creatingInVoice ? 0.7 : pressed ? 0.85 : 1,
                 },
               ]}
             >
-              <Feather name="mic" size={15} color={colors.deepNavy} />
+              {creatingInVoice ? (
+                <ActivityIndicator size="small" color={colors.deepNavy} />
+              ) : (
+                <Feather name="mic" size={15} color={colors.deepNavy} />
+              )}
               <Text
                 style={[
                   styles.startBtnPrimaryText,
                   { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
                 ]}
               >
-                Create in My Voice
+                {creatingInVoice ? "Preparing…" : "Create in My Voice"}
               </Text>
             </Pressable>
             <View
@@ -1372,18 +1442,24 @@ export default function LibraryScreen() {
               </Text>
               <Pressable
                 onPress={handleCreateInMyVoice}
+                disabled={creatingInVoice}
                 accessibilityRole="button"
                 accessibilityLabel="Create in My Voice"
                 accessibilityHint="Opens the voice recording flow to generate one meditation in your own voice"
+                accessibilityState={{ busy: creatingInVoice, disabled: creatingInVoice }}
                 style={({ pressed }) => [
                   styles.freeHeroCta,
                   {
                     backgroundColor: colors.gold,
-                    opacity: pressed ? 0.85 : 1,
+                    opacity: creatingInVoice ? 0.7 : pressed ? 0.85 : 1,
                   },
                 ]}
               >
-                <Feather name="mic" size={15} color={colors.deepNavy} />
+                {creatingInVoice ? (
+                  <ActivityIndicator size="small" color={colors.deepNavy} />
+                ) : (
+                  <Feather name="mic" size={15} color={colors.deepNavy} />
+                )}
                 <Text
                   style={[
                     styles.freeHeroCtaText,
@@ -1393,7 +1469,7 @@ export default function LibraryScreen() {
                     },
                   ]}
                 >
-                  Create in My Voice
+                  {creatingInVoice ? "Preparing…" : "Create in My Voice"}
                 </Text>
               </Pressable>
             </View>

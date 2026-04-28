@@ -51,6 +51,7 @@ import {
   openLegalUrl,
 } from "@/lib/legal";
 import {
+  awaitServerTierPremium,
   classifyRevenueCatError,
   convergeServerTierInBackground,
   getRevenueCatDiagnostics,
@@ -762,6 +763,16 @@ export default function ProfileScreen() {
   // hit 403 needlessly. After the refresh we delegate to the context
   // action — the underlying entitlement guard there is the source of
   // truth either way.
+  //
+  // Task #498: for users that already look premium client-side
+  // (deep-link from Library, or freshly-upgraded users tapping the
+  // Profile primary directly) we use the convergence helper so a
+  // freshly-landed RC purchase has a real chance to propagate
+  // through the server's 60s tier cache before the bulk loop fires
+  // its first /generate. For free users with remaining quota we
+  // keep the original single forced refresh — they will never flip
+  // to premium, so polling would just add a ~12s timeout to every
+  // tap of the free-generation button.
   const handleStartBulkGenerate = async (idsToGenerate?: string[]) => {
     try {
       await refreshCustomerInfo();
@@ -769,16 +780,25 @@ export default function ProfileScreen() {
       // RevenueCat sync errors are non-fatal here — the context
       // action and the server still gate properly.
     }
-    try {
-      // `force: true` busts the server's per-user 60s tier cache so a
-      // freshly-purchased subscription is recognised on the very next
-      // /generate call. Without this flag the cached "free" tier from
-      // a pre-purchase /me read could linger for up to a minute and
-      // every item in the bulk loop would hit a 403 needlessly.
-      await refresh({ force: true });
-    } catch {
-      // Same: a stale tier just produces the entitlement
-      // completion banner instead of a silent failure.
+    if (isPremiumUser(user)) {
+      // `awaitServerTierPremium` calls `refresh({ force: true })`
+      // internally on every poll, busting the server's per-user
+      // 60s tier cache so a freshly-purchased subscription is
+      // recognised on the very next /generate call. On timeout we
+      // still proceed — the entitlement banner remains the safety
+      // net for the rare case where convergence never lands.
+      await awaitServerTierPremium(refresh);
+    } else {
+      // Free user (or signed-out): one forced refresh is enough to
+      // bust the per-user 60s tier cache. Polling would never see
+      // tier flip to "premium" and would just add a 12s wait to
+      // the free 1-of-1 generation flow.
+      try {
+        await refresh({ force: true });
+      } catch {
+        // Tier read failures fall through to the entitlement guard
+        // in the context action.
+      }
     }
     startBulkGenerate(idsToGenerate);
   };
