@@ -312,12 +312,30 @@ function AuthAwareSubscriptionProvider({
   useEffect(() => {
     registerPremiumRecovery(async () => {
       if (!isPremiumUser(user)) return false;
-      try {
-        const me = await refresh({ force: true });
-        return me?.tier === "premium";
-      } catch {
-        return false;
+      // RevenueCat sandbox can take 5–30s after a successful test
+      // purchase before `listCustomerActiveEntitlements` reflects the
+      // new entitlement. Try a small handful of refreshes spread over
+      // ~30s before giving up so the user doesn't see a "Premium not
+      // yet recognised" banner that would auto-resolve a few seconds
+      // later. Each attempt force-busts the server's per-user 60s
+      // tier cache, so we're guaranteed a fresh RC round-trip every
+      // time. Stop the moment the server agrees premium.
+      const ATTEMPTS = 6;
+      const DELAY_MS = 5000;
+      for (let i = 0; i < ATTEMPTS; i++) {
+        try {
+          const me = await refresh({ force: true });
+          if (me?.tier === "premium") return true;
+        } catch {
+          // Non-fatal — the next attempt may still succeed.
+        }
+        if (i < ATTEMPTS - 1) {
+          await new Promise<void>((resolve) =>
+            setTimeout(resolve, DELAY_MS),
+          );
+        }
       }
+      return false;
     });
     return () => {
       registerPremiumRecovery(null);
