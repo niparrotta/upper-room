@@ -20,6 +20,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useAuth } from "@/context/AuthContext";
+import { useMeditation } from "@/context/MeditationContext";
 import { useUpgrade } from "@/context/UpgradeContext";
 import { useColors } from "@/hooks/useColors";
 import { isPremiumUser } from "@/services/access";
@@ -128,7 +129,19 @@ export default function UpgradeRecordScreen() {
   const colors = useColors();
   const router = useRouter();
   const { user } = useAuth();
-  const { chosenMeditationId, setRecordingUri, recordingUri, reset: resetUpgradeContext } = useUpgrade();
+  const {
+    chosenMeditationId,
+    setRecordingUri,
+    recordingUri,
+    reset: resetUpgradeContext,
+  } = useUpgrade();
+  // Task #428: pull `pause` from the meditation context so we can
+  // politely interrupt the mini-player before grabbing the audio
+  // session for recording. Without this, starting a recording while a
+  // meditation is playing collides on the iOS audio session and
+  // `Recording.createAsync` throws — surfaced to the user as the
+  // generic "Could not start recording" alert.
+  const { pause: pauseMeditation, isPlaying, isPaused } = useMeditation();
 
   // Voice-only mode (Task #342): Premium users entering from Profile's
   // "Record your voice" / "Re-record" buttons skip the meditation
@@ -162,7 +175,24 @@ export default function UpgradeRecordScreen() {
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const recordingRef = useRef<ExpoAudio.Recording | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  // Task #428: gate `beginRecordingCapture` against re-entry. The
+  // record button can fire it via the countdown effect or via a quick
+  // double-tap; without this, two `createAsync` calls can race and the
+  // second one fails with an audio-session-in-use error that surfaces
+  // as the generic "Could not start recording" alert.
+  const inFlightRef = useRef(false);
+  // Set true if the user taps Cancel during the breathing countdown
+  // *while* a `createAsync` call is already in flight (the brief
+  // window between the last countdown tick and the recorder actually
+  // starting). On resolution we tear the just-created recorder down
+  // instead of leaking it as a phantom in-flight capture.
+  const cancelledRef = useRef(false);
+  // Tracks whether the screen is still mounted so async paths can
+  // bail out cleanly instead of touching React state on an unmounted
+  // component (which would also leak a recorder instance).
+  const isMountedRef = useRef(true);
   const pulseAnim = useRef(new Animated.Value(0)).current;
   // Drives the teleprompter scroll position and per-line emphasis. We
   // animate this single value toward the current `activeSegment` index
@@ -192,6 +222,90 @@ export default function UpgradeRecordScreen() {
   }, [stopTimer]);
 
   useEffect(() => () => stopTimer(), [stopTimer]);
+
+  // Task #428: best-effort teardown of any leftover recorder. Called
+  // before starting a new capture (so a leaked instance from a prior
+  // failed/cancelled attempt can't fight us for the audio session)
+  // and on screen unmount (so back-navigating mid-recording doesn't
+  // strand a recorder + audio session).
+  const teardownNativeRecorder = useCallback(async () => {
+    const rec = recordingRef.current;
+    recordingRef.current = null;
+    if (!rec) return;
+    try {
+      const status = await rec.getStatusAsync().catch(() => null);
+      if (status && (status.canRecord || status.isRecording)) {
+        await rec.stopAndUnloadAsync();
+      }
+    } catch (err) {
+      console.warn(
+        "[upgrade/record] native recorder teardown failed:",
+        (err as Error)?.name,
+        (err as Error)?.message,
+      );
+    }
+  }, []);
+
+  const teardownWebRecorder = useCallback(() => {
+    const mr = mediaRecorderRef.current;
+    const stream = mediaStreamRef.current;
+    mediaRecorderRef.current = null;
+    mediaStreamRef.current = null;
+    try {
+      if (mr && mr.state !== "inactive") {
+        // Drop our handlers first so the leftover `onstop` from a
+        // previous attempt can't accidentally write a half-written
+        // blob into upgrade context as we tear it down.
+        mr.ondataavailable = null;
+        mr.onstop = null;
+        mr.stop();
+      }
+    } catch (err) {
+      console.warn(
+        "[upgrade/record] web recorder teardown failed:",
+        (err as Error)?.name,
+        (err as Error)?.message,
+      );
+    }
+    try {
+      stream?.getTracks().forEach((t) => t.stop());
+    } catch {}
+  }, []);
+
+  // Always restore the playback-friendly audio mode when we're done
+  // with the mic. Wrapped so we can call it from every exit path
+  // (success, failure, cancellation, unmount) without repeating the
+  // catch boilerplate. iOS-only (no-op on Android/web).
+  const restorePlaybackAudioMode = useCallback(async () => {
+    if (Platform.OS !== "ios") return;
+    try {
+      await ExpoAudio.setAudioModeAsync({ allowsRecordingIOS: false });
+    } catch (err) {
+      console.warn(
+        "[upgrade/record] restore audio mode failed:",
+        (err as Error)?.name,
+        (err as Error)?.message,
+      );
+    }
+  }, []);
+
+  // Unmount cleanup. Best-effort — the screen is going away regardless.
+  // Keeps a back-navigated recording from continuing to capture in the
+  // background, and frees the audio session so the mini-player can
+  // resume cleanly the next time the user hits play.
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      cancelledRef.current = true;
+      if (Platform.OS === "web") {
+        teardownWebRecorder();
+      } else {
+        // Fire-and-forget; the component is gone, no state to update.
+        void teardownNativeRecorder().then(restorePlaybackAudioMode);
+      }
+    };
+  }, [teardownNativeRecorder, teardownWebRecorder, restorePlaybackAudioMode]);
 
   useEffect(() => {
     // Voice-only mode (Premium re-record from Profile) does not need a
@@ -350,15 +464,28 @@ export default function UpgradeRecordScreen() {
   }, [state]);
 
   const handleMicPress = async () => {
+    // Task #428: only kick off the countdown when we're genuinely idle
+    // (or re-recording from the post-record review state). A quick
+    // double-tap that fires before React commits the first
+    // `setState("preparing")` would otherwise re-enter this handler
+    // and re-trigger the countdown effect.
+    if (state !== "idle" && state !== "recorded") return;
+    if (inFlightRef.current) return;
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     } catch {}
+    cancelledRef.current = false;
     setSeconds(0);
     setCountdownIndex(0);
     setState("preparing");
   };
 
   const cancelPreparing = () => {
+    // If a `createAsync` is already in flight (the brief window between
+    // the last countdown tick and the recorder actually starting), mark
+    // the attempt cancelled so its resolution path tears the recorder
+    // down instead of stranding it on the audio session.
+    cancelledRef.current = true;
     setCountdownIndex(0);
     setState("idle");
   };
@@ -415,77 +542,150 @@ export default function UpgradeRecordScreen() {
   }, [stopTimer]);
 
   const beginRecordingCapture = async () => {
+    // Task #428: re-entry guard. The countdown effect can fire while a
+    // previous capture is still tearing down (failed attempt, rapid
+    // re-tap), and without this gate two `createAsync` calls would
+    // race for the audio session — the second always loses with the
+    // generic alert.
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     try {
-      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-    } catch {}
-    if (Platform.OS === "web") {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        audioChunksRef.current = [];
-        // Task #74: pin a sensible 128 kbps constant Opus bitrate so cross-
-        // browser uploads land at consistent quality. Default MediaRecorder
-        // bitrates vary wildly (Chrome ~40-64 kbps mono, Firefox ~24 kbps),
-        // and the ElevenLabs clone quality drops noticeably below ~96 kbps.
-        // `audioBitrateMode` is recent (Chromium-only at time of writing) —
-        // browsers that don't recognise the option just ignore it, so this
-        // is a safe additive change.
-        const mr = new MediaRecorder(stream, {
-          mimeType: "audio/webm",
-          audioBitsPerSecond: 128_000,
-          audioBitrateMode: "constant",
-        } as MediaRecorderOptions & { audioBitrateMode?: "constant" | "variable" });
-        mediaRecorderRef.current = mr;
-        mr.ondataavailable = (e) => {
-          if (e.data.size > 0) audioChunksRef.current.push(e.data);
-        };
-        mr.onstop = () => {
-          const blob = new Blob(audioChunksRef.current, { type: "audio/webm" });
-          const url = URL.createObjectURL(blob);
-          setRecordingUri(url, "audio/webm");
-          stream.getTracks().forEach((t) => t.stop());
-        };
-        mr.start(1000);
-        setState("recording");
-        startTimer();
-      } catch {
-        showMicDeniedAlert();
-      }
-      return;
-    }
+        await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+      } catch {}
 
-    try {
-      // Task #369: check the OS state first instead of always calling
-      // `requestPermissionsAsync`. When permission has already been
-      // denied (returned silently as "denied" by iOS without showing
-      // a prompt), surface our in-app alert with an "Open Settings"
-      // button and reset the screen state cleanly so no reload is
-      // needed. The first-launch permissions intro screen normally
-      // moves the prompt out of this flow entirely, but this branch
-      // still has to handle returning users who denied previously.
-      const existing = await ExpoAudio.getPermissionsAsync();
-      let status = existing.status;
-      if (status !== "granted" && existing.canAskAgain) {
-        const requested = await ExpoAudio.requestPermissionsAsync();
-        status = requested.status;
-      }
-      if (status !== "granted") {
-        showMicDeniedAlert();
+      if (Platform.OS === "web") {
+        // Tear down any leftover recorder/stream from a prior attempt
+        // before we ask for the mic again — a stranded `MediaRecorder`
+        // keeps the audio track in use and would block re-acquire.
+        teardownWebRecorder();
+        let stream: MediaStream | null = null;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          if (cancelledRef.current || !isMountedRef.current) {
+            stream.getTracks().forEach((t) => t.stop());
+            return;
+          }
+          mediaStreamRef.current = stream;
+          audioChunksRef.current = [];
+          // Task #74: pin a sensible 128 kbps constant Opus bitrate so
+          // cross-browser uploads land at consistent quality. Default
+          // MediaRecorder bitrates vary wildly (Chrome ~40-64 kbps mono,
+          // Firefox ~24 kbps), and the ElevenLabs clone quality drops
+          // noticeably below ~96 kbps. `audioBitrateMode` is recent
+          // (Chromium-only at time of writing) — browsers that don't
+          // recognise the option just ignore it, so this is a safe
+          // additive change.
+          const mr = new MediaRecorder(stream, {
+            mimeType: "audio/webm",
+            audioBitsPerSecond: 128_000,
+            audioBitrateMode: "constant",
+          } as MediaRecorderOptions & {
+            audioBitrateMode?: "constant" | "variable";
+          });
+          mediaRecorderRef.current = mr;
+          const capturedStream = stream;
+          mr.ondataavailable = (e) => {
+            if (e.data.size > 0) audioChunksRef.current.push(e.data);
+          };
+          mr.onstop = () => {
+            const blob = new Blob(audioChunksRef.current, {
+              type: "audio/webm",
+            });
+            const url = URL.createObjectURL(blob);
+            setRecordingUri(url, "audio/webm");
+            capturedStream.getTracks().forEach((t) => t.stop());
+            if (mediaStreamRef.current === capturedStream) {
+              mediaStreamRef.current = null;
+            }
+          };
+          mr.start(1000);
+          setState("recording");
+          startTimer();
+        } catch (err) {
+          // Make sure we don't strand the just-acquired stream if the
+          // MediaRecorder constructor itself threw after getUserMedia
+          // resolved (e.g. unsupported mimeType on this browser).
+          stream?.getTracks().forEach((t) => t.stop());
+          mediaStreamRef.current = null;
+          handleWebRecorderError(err);
+        }
         return;
       }
-      await ExpoAudio.setAudioModeAsync({
-        allowsRecordingIOS: true,
-        playsInSilentModeIOS: true,
-      });
-      const { recording } = await ExpoAudio.Recording.createAsync(
-        ExpoAudio.RecordingOptionsPresets.HIGH_QUALITY,
-      );
-      recordingRef.current = recording;
-      setState("recording");
-      startTimer();
-    } catch {
-      Alert.alert("Error", "Could not start recording.");
-      setState("idle");
-      setCountdownIndex(0);
+
+      try {
+        // Task #369: check the OS state first instead of always calling
+        // `requestPermissionsAsync`. When permission has already been
+        // denied (returned silently as "denied" by iOS without showing
+        // a prompt), surface our in-app alert with an "Open Settings"
+        // button and reset the screen state cleanly so no reload is
+        // needed. The first-launch permissions intro screen normally
+        // moves the prompt out of this flow entirely, but this branch
+        // still has to handle returning users who denied previously.
+        const existing = await ExpoAudio.getPermissionsAsync();
+        let status = existing.status;
+        if (status !== "granted" && existing.canAskAgain) {
+          const requested = await ExpoAudio.requestPermissionsAsync();
+          status = requested.status;
+        }
+        if (status !== "granted") {
+          showMicDeniedAlert();
+          return;
+        }
+
+        // Task #428: tear down any leftover recorder from a prior
+        // failed/cancelled attempt BEFORE we ask the OS for the audio
+        // session. Without this, `createAsync` below would fight the
+        // stranded recorder for the session and fail.
+        await teardownNativeRecorder();
+
+        // Task #428: politely pause any in-app playback before we
+        // grab the mic. The mini-player owns the audio session via
+        // RNTP; without pausing first, requesting recording on iOS
+        // can race the playback session and surface as the generic
+        // alert. We only pause (not stop) so the user's queue + cursor
+        // survive the recording — they can resume from the mini-player
+        // when they're done.
+        if (isPlaying && !isPaused) {
+          try {
+            pauseMeditation();
+          } catch (err) {
+            console.warn(
+              "[upgrade/record] pause meditation before record failed:",
+              (err as Error)?.message,
+            );
+          }
+        }
+
+        await ExpoAudio.setAudioModeAsync({
+          allowsRecordingIOS: true,
+          playsInSilentModeIOS: true,
+        });
+        const { recording } = await ExpoAudio.Recording.createAsync(
+          ExpoAudio.RecordingOptionsPresets.HIGH_QUALITY,
+        );
+        // If the user cancelled the countdown (or unmounted the screen)
+        // while createAsync was in flight, throw the just-created
+        // recorder away instead of leaving it running silently in the
+        // background.
+        if (cancelledRef.current || !isMountedRef.current) {
+          recordingRef.current = recording;
+          await teardownNativeRecorder();
+          await restorePlaybackAudioMode();
+          return;
+        }
+        recordingRef.current = recording;
+        setState("recording");
+        startTimer();
+      } catch (err) {
+        // Restore playback-mode audio session before surfacing the
+        // alert so the mini-player isn't left starved when the user
+        // dismisses and goes back.
+        await restorePlaybackAudioMode();
+        handleNativeRecorderError(err);
+      }
+    } finally {
+      inFlightRef.current = false;
     }
   };
 
@@ -496,9 +696,32 @@ export default function UpgradeRecordScreen() {
     stopTimer();
 
     if (Platform.OS === "web") {
-      mediaRecorderRef.current?.stop();
+      const mr = mediaRecorderRef.current;
       mediaRecorderRef.current = null;
-      setState("recorded");
+      try {
+        if (mr && mr.state !== "inactive") {
+          mr.stop();
+        }
+        setState("recorded");
+      } catch (err) {
+        console.error(
+          "[upgrade/record] stopRecording failed (web):",
+          (err as Error)?.name,
+          (err as Error)?.message,
+        );
+        // Free the underlying stream so the browser releases the mic
+        // indicator even on the failure path.
+        try {
+          mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+        } catch {}
+        mediaStreamRef.current = null;
+        setState("idle");
+        setCountdownIndex(0);
+        Alert.alert(
+          "Couldn't save recording",
+          "Something went wrong saving your recording. Please try again.",
+        );
+      }
       return;
     }
 
@@ -512,12 +735,135 @@ export default function UpgradeRecordScreen() {
       // Android. Pass that explicitly so the upload labels the multipart
       // file accurately for ElevenLabs (Task #74).
       setRecordingUri(uri ?? null, uri ? defaultMimeForPlatform : null);
-      await ExpoAudio.setAudioModeAsync({ allowsRecordingIOS: false });
+      await restorePlaybackAudioMode();
       setState("recorded");
-    } catch {
-      Alert.alert("Error", "Could not stop recording.");
+    } catch (err) {
+      console.error(
+        "[upgrade/record] stopRecording failed (native):",
+        (err as Error)?.name,
+        (err as Error)?.message,
+      );
+      // Force-clear the ref and try to free the audio session even on
+      // the failure path so the next attempt isn't blocked by a
+      // stranded recorder / lingering recording-mode session.
+      recordingRef.current = null;
+      await restorePlaybackAudioMode();
+      setState("idle");
+      setCountdownIndex(0);
+      Alert.alert(
+        "Couldn't save recording",
+        "Something went wrong saving your recording. Please try again — your last attempt wasn't kept.",
+      );
     }
   };
+
+  // ─── Error classification ────────────────────────────────────────────
+  // Task #428: replace the generic "Could not start recording." alert
+  // with messages that reflect what actually went wrong. The previous
+  // single message left users guessing whether it was a permission
+  // problem, a hardware problem, or another app holding the mic.
+
+  const handleNativeRecorderError = useCallback(
+    (err: unknown) => {
+      const e = err as { name?: string; message?: string; code?: string };
+      console.error(
+        "[upgrade/record] beginRecordingCapture failed (native):",
+        e?.name,
+        e?.code,
+        e?.message,
+      );
+      setState("idle");
+      setCountdownIndex(0);
+      const msg = (e?.message ?? "").toLowerCase();
+      const code = (e?.code ?? "").toLowerCase();
+      const name = (e?.name ?? "").toLowerCase();
+
+      // Audio session conflict — another app, our own player, an
+      // active call, etc. is holding the mic / audio route.
+      if (
+        msg.includes("session") ||
+        msg.includes("in use") ||
+        msg.includes("interrupt") ||
+        msg.includes("already") ||
+        msg.includes("active") ||
+        code.includes("session") ||
+        name.includes("session")
+      ) {
+        Alert.alert(
+          "Microphone is busy",
+          "Something else is using the microphone — please close other audio apps (or end any active call) and try again.",
+        );
+        return;
+      }
+
+      // Hardware / unsupported — no usable mic on this device.
+      if (
+        msg.includes("hardware") ||
+        msg.includes("not supported") ||
+        msg.includes("unsupported") ||
+        msg.includes("no record") ||
+        msg.includes("no microphone") ||
+        msg.includes("no audio")
+      ) {
+        Alert.alert(
+          "Microphone unavailable",
+          "We couldn't find a working microphone on this device. Please try again on a device with a microphone.",
+        );
+        return;
+      }
+
+      Alert.alert(
+        "Couldn't start recording",
+        "Something went wrong starting the recorder. Please try again — if it keeps failing, restart the app.",
+      );
+    },
+    [],
+  );
+
+  const handleWebRecorderError = useCallback(
+    (err: unknown) => {
+      const e = err as { name?: string; message?: string };
+      console.error(
+        "[upgrade/record] beginRecordingCapture failed (web):",
+        e?.name,
+        e?.message,
+      );
+      const name = e?.name ?? "";
+
+      // Permission denied / blocked — surface the existing "open
+      // browser settings" alert. The previous catch treated *every*
+      // failure as a denial, which was wrong for hardware / in-use
+      // failures.
+      if (name === "NotAllowedError" || name === "SecurityError") {
+        showMicDeniedAlert();
+        return;
+      }
+
+      setState("idle");
+      setCountdownIndex(0);
+
+      if (name === "NotFoundError" || name === "OverconstrainedError") {
+        Alert.alert(
+          "Microphone unavailable",
+          "We couldn't find a microphone on this device. Plug one in (or switch to a device with a built-in mic) and try again.",
+        );
+        return;
+      }
+      if (name === "NotReadableError" || name === "AbortError") {
+        Alert.alert(
+          "Microphone is busy",
+          "Something else is using the microphone — please close other browser tabs or apps using the mic and try again.",
+        );
+        return;
+      }
+
+      Alert.alert(
+        "Couldn't start recording",
+        "Something went wrong starting the recorder. Please try again — if it keeps failing, restart your browser.",
+      );
+    },
+    [showMicDeniedAlert],
+  );
 
   const reset = () => {
     setRecordingUri(null);
