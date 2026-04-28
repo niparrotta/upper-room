@@ -3043,10 +3043,13 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
 
   // Start a queue in an explicit loop mode. Underlies both the legacy
   // boolean-flag `startQueue(loop)` API and the new "timed" entry
-  // points (task-389). For "timed" mode the caller is responsible for
-  // arming `timedEndTimeMsRef` BEFORE invoking this — that way the
-  // engine's between-track gates always see a valid window from the
-  // first meditation onward.
+  // points (task-389). For "timed" mode the engine is the
+  // authoritative owner of `timedEndTimeMsRef` — we (re-)arm it here
+  // after the inner `stopPlayback()` has torn down any prior session,
+  // so the between-track gates always see a valid window from the
+  // first meditation onward. `loopAllTimed` / `startTimedFromHere`
+  // also pre-arm for symmetry with the visible countdown, but the
+  // engine's arm below is what the gates actually rely on.
   const startQueueWithMode = useCallback(
     async (
       indices: number[],
@@ -3067,6 +3070,19 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       // wrap-around control to JS exactly like the queue+shuffle case.
       shuffleOnLoopRef.current =
         (mode === "queue" && shuffleOnLoop) || mode === "timed";
+      // Task #389: the `stopPlayback()` call above intentionally
+      // tears down any prior in-flight timed session by zeroing
+      // `timedEndTimeMsRef`. For a fresh "timed" run we therefore
+      // RE-arm the wall-clock window here (engine-side) so the
+      // between-track / wrap-around gates downstream see a valid
+      // end-time from the very first meditation onward. Callers
+      // (`loopAllTimed`, `startTimedFromHere`) also pre-arm for
+      // symmetry, but the engine is the authoritative source.
+      if (mode === "timed") {
+        const ms = timedDurationMinRef.current * 60_000;
+        timedEndTimeMsRef.current = Date.now() + ms;
+        setTimedRemainingMs(ms);
+      }
       setLoopModeState(mode);
       setCurrentQueue(indices);
       if (IS_NATIVE) {
