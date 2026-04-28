@@ -22,16 +22,14 @@ import { Audio as ExpoAudio } from "expo-av";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import {
+  OnboardingCTA,
+  ProgressDots,
+  onboardingLayout,
+} from "@/components/onboarding/OnboardingShared";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { useColors } from "@/hooks/useColors";
 
@@ -72,102 +70,88 @@ export default function OnboardingPracticeScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <ScrollView contentContainerStyle={styles.scroll}>
-        <ProgressDots step={3} colors={colors} />
+    <SafeAreaView style={onboardingLayout.safe}>
+      <ScrollView contentContainerStyle={onboardingLayout.scroll}>
+        <ProgressDots step={3} />
 
-        <View style={styles.body}>
-          {/* Task #389 — surface the new timed-default value prop right
-              up top so first-launch users immediately understand the
-              "10 minutes a day" framing the Library primary now leads
-              with. The existing "Your Daily Practice" title stays as
-              the section header just below. */}
-          <Text
-            style={[
-              styles.headline,
-              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            Just 10 minutes a day
-          </Text>
-          <Text
-            style={[
-              styles.title,
-              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            Your Daily Practice
-          </Text>
-
-          <Text
-            style={[
-              styles.paragraph,
-              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            Listen every day for the best results.
-          </Text>
-
-          <Text
-            style={[
-              styles.paragraphTight,
-              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            You can:
-          </Text>
-          <View style={styles.bullets}>
-            <BulletRow text="Play individual meditations" colors={colors} />
-            <BulletRow text="Loop all meditations" colors={colors} />
-            <BulletRow text="Create and play custom playlists" colors={colors} />
-          </View>
-
-          <Text
-            style={[
-              styles.paragraph,
-              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            Many people like to listen for about 10 minutes at a time,
-            especially in the morning or before bed. Keep them playing in
-            the background while working or falling asleep.
-          </Text>
-
-          <Text
-            style={[
-              styles.paragraphLast,
-              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            The more you hear God&rsquo;s truth spoken in your own voice,
-            the more it becomes your natural way of thinking.
-          </Text>
-        </View>
-
-        <Pressable
-          onPress={onContinue}
-          disabled={busy}
-          style={({ pressed }) => [
-            styles.cta,
-            {
-              backgroundColor: pressed ? "rgba(212,175,55,0.92)" : colors.gold,
-              opacity: busy ? 0.7 : 1,
-            },
-          ]}
-        >
-          {busy ? (
-            <ActivityIndicator color="#0A0E1A" />
-          ) : (
+        <View style={onboardingLayout.contentColumn}>
+          <View style={styles.body}>
+            {/* Task #389 — surface the new timed-default value prop right
+                up top so first-launch users immediately understand the
+                "10 minutes a day" framing the Library primary now leads
+                with. The existing "Your Daily Practice" title stays as
+                the section header just below. */}
             <Text
               style={[
-                styles.ctaLabel,
-                { color: "#0A0E1A", fontFamily: "Inter_600SemiBold" },
+                styles.headline,
+                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
               ]}
             >
-              Start Listening
+              Just 10 minutes a day
             </Text>
-          )}
-        </Pressable>
+            <Text
+              style={[
+                styles.title,
+                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Your Daily Practice
+            </Text>
+
+            <Text
+              style={[
+                styles.intro,
+                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+              ]}
+            >
+              Listen every day for the best results.
+            </Text>
+
+            <Text
+              style={[
+                styles.youCan,
+                { color: colors.cream, fontFamily: "Inter_500Medium" },
+              ]}
+            >
+              You can:
+            </Text>
+            <View style={styles.bullets}>
+              <BulletRow text="Play individual meditations" colors={colors} />
+              <BulletRow text="Loop all meditations" colors={colors} />
+              <BulletRow
+                text="Create and play custom playlists"
+                colors={colors}
+              />
+            </View>
+
+            <Text
+              style={[
+                styles.paragraph,
+                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+              ]}
+            >
+              Many people like to listen for about 10 minutes at a time,
+              especially in the morning or before bed. Keep them playing in
+              the background while working or falling asleep.
+            </Text>
+
+            <Text
+              style={[
+                styles.paragraphLast,
+                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+              ]}
+            >
+              The more you hear God&rsquo;s truth spoken in your own voice,
+              the more it becomes your natural way of thinking.
+            </Text>
+          </View>
+
+          <OnboardingCTA
+            label="Start Listening"
+            busy={busy}
+            onPress={onContinue}
+          />
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -181,11 +165,13 @@ interface BulletRowProps {
 function BulletRow({ text, colors }: BulletRowProps) {
   return (
     <View style={styles.bulletRow}>
-      <View style={[styles.bulletDot, { backgroundColor: colors.gold }]} />
+      <View style={styles.bulletDotWrap}>
+        <View style={[styles.bulletDot, { backgroundColor: colors.gold }]} />
+      </View>
       <Text
         style={[
           styles.bulletText,
-          { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+          { color: colors.cream, fontFamily: "Inter_400Regular" },
         ]}
       >
         {text}
@@ -194,94 +180,69 @@ function BulletRow({ text, colors }: BulletRowProps) {
   );
 }
 
-interface ProgressDotsProps {
-  step: 1 | 2 | 3;
-  colors: ReturnType<typeof useColors>;
-}
-
-function ProgressDots({ step, colors }: ProgressDotsProps) {
-  return (
-    <View style={styles.dots}>
-      {[1, 2, 3].map((n) => (
-        <View
-          key={n}
-          style={[
-            styles.dot,
-            n === step
-              ? { width: 22, backgroundColor: colors.gold }
-              : { width: 6, backgroundColor: "rgba(245,241,232,0.18)" },
-          ]}
-        />
-      ))}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "transparent" },
-  scroll: {
-    flexGrow: 1,
-    paddingHorizontal: 28,
-    paddingTop: 16,
-    paddingBottom: 40,
-  },
-  dots: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginBottom: 24,
-  },
-  dot: {
-    height: 6,
-    borderRadius: 3,
-  },
-  body: { flex: 1, paddingVertical: 8 },
+  body: { flex: 1, paddingVertical: 12 },
   // Headline above the section title — small uppercase eyebrow that
   // reads as a value-prop banner ("Just 10 minutes a day") without
   // competing with the page title for hierarchy.
   headline: {
-    fontSize: 13,
+    fontSize: 12,
     lineHeight: 18,
-    letterSpacing: 1.4,
+    letterSpacing: 1.6,
     textTransform: "uppercase",
-    marginBottom: 8,
+    marginBottom: 10,
   },
   title: {
     fontSize: 30,
-    lineHeight: 36,
+    lineHeight: 38,
     letterSpacing: -0.3,
-    marginBottom: 20,
+    marginBottom: 18,
+  },
+  intro: {
+    fontSize: 16,
+    lineHeight: 26,
+    marginBottom: 22,
+  },
+  youCan: {
+    fontSize: 13,
+    lineHeight: 18,
+    letterSpacing: 1.2,
+    textTransform: "uppercase",
+    marginBottom: 12,
+    opacity: 0.85,
+  },
+  bullets: {
+    gap: 12,
+    marginBottom: 24,
+    paddingLeft: 2,
+  },
+  bulletRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+  },
+  bulletDotWrap: {
+    width: 18,
+    alignItems: "center",
+    justifyContent: "flex-start",
+    paddingTop: 9,
+  },
+  bulletDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  bulletText: {
+    flex: 1,
+    fontSize: 15,
+    lineHeight: 24,
   },
   paragraph: {
     fontSize: 15,
-    lineHeight: 24,
+    lineHeight: 26,
     marginBottom: 18,
-  },
-  paragraphTight: {
-    fontSize: 15,
-    lineHeight: 24,
-    marginBottom: 8,
   },
   paragraphLast: {
     fontSize: 15,
-    lineHeight: 24,
+    lineHeight: 26,
   },
-  bullets: { gap: 8, marginBottom: 18 },
-  bulletRow: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
-  bulletDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 3,
-    marginTop: 9,
-  },
-  bulletText: { flex: 1, fontSize: 15, lineHeight: 22 },
-  cta: {
-    height: 56,
-    borderRadius: 28,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 16,
-    marginTop: 24,
-  },
-  ctaLabel: { fontSize: 16, letterSpacing: 0.2, textAlign: "center" },
 });

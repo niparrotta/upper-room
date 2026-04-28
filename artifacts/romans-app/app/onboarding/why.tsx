@@ -9,16 +9,14 @@
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import {
+  OnboardingCTA,
+  ProgressDots,
+  onboardingLayout,
+} from "@/components/onboarding/OnboardingShared";
 import { useColors } from "@/hooks/useColors";
 
 export default function OnboardingWhyScreen() {
@@ -40,122 +38,72 @@ export default function OnboardingWhyScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <ScrollView contentContainerStyle={styles.scroll}>
-        <ProgressDots step={2} colors={colors} />
+    <SafeAreaView style={onboardingLayout.safe}>
+      <ScrollView contentContainerStyle={onboardingLayout.scroll}>
+        <ProgressDots step={2} />
 
-        <View style={styles.body}>
-          <Text
-            style={[
-              styles.title,
-              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            Why This Works
-          </Text>
-
-          <Text
-            style={[
-              styles.paragraph,
-              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            These meditations are powerful affirmations rooted in Scripture.
-            When you hear them in your own voice repeatedly, they sink deep
-            into your subconscious mind, reshape your thought patterns, and
-            replace fear and worry with peace and faith. Consistent daily
-            listening creates real transformation.
-          </Text>
-        </View>
-
-        <Pressable
-          onPress={onContinue}
-          disabled={busy}
-          style={({ pressed }) => [
-            styles.cta,
-            {
-              backgroundColor: pressed ? "rgba(212,175,55,0.92)" : colors.gold,
-              opacity: busy ? 0.7 : 1,
-            },
-          ]}
-        >
-          {busy ? (
-            <ActivityIndicator color="#0A0E1A" />
-          ) : (
+        <View style={onboardingLayout.contentColumn}>
+          <View style={styles.body}>
+            <View style={styles.eyebrowRule} />
             <Text
               style={[
-                styles.ctaLabel,
-                { color: "#0A0E1A", fontFamily: "Inter_600SemiBold" },
+                styles.title,
+                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
               ]}
             >
-              I&rsquo;m Ready to Renew My Mind
+              Why This Works
             </Text>
-          )}
-        </Pressable>
+
+            <Text
+              style={[
+                styles.paragraph,
+                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+              ]}
+            >
+              These meditations are powerful affirmations rooted in Scripture.
+              When you hear them in your own voice repeatedly, they sink deep
+              into your subconscious mind, reshape your thought patterns, and
+              replace fear and worry with peace and faith. Consistent daily
+              listening creates real transformation.
+            </Text>
+          </View>
+
+          <OnboardingCTA
+            label={"I\u2019m Ready to Renew My Mind"}
+            busy={busy}
+            onPress={onContinue}
+          />
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-interface ProgressDotsProps {
-  step: 1 | 2 | 3;
-  colors: ReturnType<typeof useColors>;
-}
-
-function ProgressDots({ step, colors }: ProgressDotsProps) {
-  return (
-    <View style={styles.dots}>
-      {[1, 2, 3].map((n) => (
-        <View
-          key={n}
-          style={[
-            styles.dot,
-            n === step
-              ? { width: 22, backgroundColor: colors.gold }
-              : { width: 6, backgroundColor: "rgba(245,241,232,0.18)" },
-          ]}
-        />
-      ))}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "transparent" },
-  scroll: {
-    flexGrow: 1,
-    paddingHorizontal: 28,
-    paddingTop: 16,
-    paddingBottom: 40,
+  body: {
+    flex: 1,
+    justifyContent: "center",
+    paddingVertical: 16,
   },
-  dots: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginBottom: 28,
+  eyebrowRule: {
+    width: 36,
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: "rgba(212,175,55,0.55)",
+    marginBottom: 20,
+    alignSelf: "center",
   },
-  dot: {
-    height: 6,
-    borderRadius: 3,
-  },
-  body: { flex: 1, justifyContent: "center", paddingVertical: 16 },
   title: {
     fontSize: 30,
-    lineHeight: 36,
+    lineHeight: 38,
     letterSpacing: -0.3,
     marginBottom: 24,
+    textAlign: "center",
   },
   paragraph: {
     fontSize: 16,
-    lineHeight: 26,
+    lineHeight: 28,
+    textAlign: "center",
+    paddingHorizontal: 4,
   },
-  cta: {
-    height: 56,
-    borderRadius: 28,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 16,
-    marginTop: 24,
-  },
-  ctaLabel: { fontSize: 16, letterSpacing: 0.2, textAlign: "center" },
 });

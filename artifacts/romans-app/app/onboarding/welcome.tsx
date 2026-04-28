@@ -25,16 +25,14 @@ import * as Haptics from "expo-haptics";
 import * as Notifications from "expo-notifications";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import {
+  OnboardingCTA,
+  ProgressDots,
+  onboardingLayout,
+} from "@/components/onboarding/OnboardingShared";
 import { useColors } from "@/hooks/useColors";
 
 export default function OnboardingWelcomeScreen() {
@@ -66,176 +64,125 @@ export default function OnboardingWelcomeScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <ScrollView contentContainerStyle={styles.scroll}>
-        <ProgressDots step={1} colors={colors} />
+    <SafeAreaView style={onboardingLayout.safe}>
+      <ScrollView contentContainerStyle={onboardingLayout.scroll}>
+        <ProgressDots step={1} />
 
-        <View style={styles.body}>
-          <Text
-            style={[
-              styles.eyebrow,
-              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            ROMANS 12:2
-          </Text>
-
-          <Text
-            style={[
-              styles.title,
-              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            Welcome to Romans 12:2
-          </Text>
-
-          <View style={styles.verseBlock}>
+        <View style={onboardingLayout.contentColumn}>
+          <View style={styles.body}>
             <Text
               style={[
-                styles.verse,
-                { color: colors.cream, fontFamily: "Inter_400Regular" },
+                styles.eyebrow,
+                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
               ]}
             >
-              &ldquo;Be transformed by the renewing of your mind.&rdquo;
+              ROMANS 12:2
             </Text>
+
             <Text
               style={[
-                styles.verseAttribution,
-                { color: colors.gold, fontFamily: "Inter_500Medium" },
+                styles.title,
+                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
               ]}
             >
-              Romans 12:2
+              Welcome to Romans 12:2
+            </Text>
+
+            <View style={styles.verseCard}>
+              <Text
+                style={[
+                  styles.verse,
+                  { color: colors.cream, fontFamily: "Inter_400Regular" },
+                ]}
+              >
+                &ldquo;Be transformed by the renewing of your mind.&rdquo;
+              </Text>
+              <View style={styles.verseRule} />
+              <Text
+                style={[
+                  styles.verseAttribution,
+                  { color: colors.gold, fontFamily: "Inter_500Medium" },
+                ]}
+              >
+                Romans 12:2
+              </Text>
+            </View>
+
+            <Text
+              style={[
+                styles.lead,
+                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+              ]}
+            >
+              You&rsquo;re not just listening to meditations. You&rsquo;re
+              rewiring your thoughts with God&rsquo;s truth.
             </Text>
           </View>
 
-          <Text
-            style={[
-              styles.lead,
-              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            You&rsquo;re not just listening to meditations. You&rsquo;re
-            rewiring your thoughts with God&rsquo;s truth.
-          </Text>
+          <OnboardingCTA
+            label={"Let\u2019s Begin"}
+            busy={busy}
+            onPress={onContinue}
+          />
         </View>
-
-        <Pressable
-          onPress={onContinue}
-          disabled={busy}
-          style={({ pressed }) => [
-            styles.cta,
-            {
-              backgroundColor: pressed ? "rgba(212,175,55,0.92)" : colors.gold,
-              opacity: busy ? 0.7 : 1,
-            },
-          ]}
-        >
-          {busy ? (
-            <ActivityIndicator color="#0A0E1A" />
-          ) : (
-            <Text
-              style={[
-                styles.ctaLabel,
-                { color: "#0A0E1A", fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              Let&rsquo;s Begin
-            </Text>
-          )}
-        </Pressable>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-interface ProgressDotsProps {
-  step: 1 | 2 | 3;
-  colors: ReturnType<typeof useColors>;
-}
-
-function ProgressDots({ step, colors }: ProgressDotsProps) {
-  return (
-    <View style={styles.dots}>
-      {[1, 2, 3].map((n) => (
-        <View
-          key={n}
-          style={[
-            styles.dot,
-            n === step
-              ? { width: 22, backgroundColor: colors.gold }
-              : { width: 6, backgroundColor: "rgba(245,241,232,0.18)" },
-          ]}
-        />
-      ))}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "transparent" },
-  scroll: {
-    flexGrow: 1,
-    paddingHorizontal: 28,
-    paddingTop: 16,
-    paddingBottom: 40,
+  body: {
+    flex: 1,
+    justifyContent: "center",
+    paddingVertical: 24,
   },
-  dots: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginBottom: 28,
-  },
-  dot: {
-    height: 6,
-    borderRadius: 3,
-  },
-  body: { flex: 1, justifyContent: "center", paddingVertical: 24 },
   eyebrow: {
     fontSize: 11,
-    letterSpacing: 2,
+    letterSpacing: 2.4,
     textTransform: "uppercase",
-    marginBottom: 16,
+    marginBottom: 18,
     textAlign: "center",
   },
   title: {
     fontSize: 32,
-    lineHeight: 38,
+    lineHeight: 40,
     letterSpacing: -0.4,
     textAlign: "center",
-    marginBottom: 28,
+    marginBottom: 32,
   },
-  verseBlock: {
-    paddingVertical: 18,
-    paddingHorizontal: 16,
-    marginBottom: 28,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: "rgba(212,175,55,0.30)",
+  verseCard: {
+    paddingVertical: 24,
+    paddingHorizontal: 22,
+    marginBottom: 32,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "rgba(212,175,55,0.22)",
+    backgroundColor: "rgba(212,175,55,0.06)",
+    alignItems: "center",
   },
   verse: {
-    fontSize: 17,
-    lineHeight: 26,
+    fontSize: 18,
+    lineHeight: 28,
     fontStyle: "italic",
     textAlign: "center",
-    marginBottom: 8,
+  },
+  verseRule: {
+    width: 28,
+    height: 1,
+    backgroundColor: "rgba(212,175,55,0.45)",
+    marginTop: 14,
+    marginBottom: 12,
   },
   verseAttribution: {
     fontSize: 12,
-    letterSpacing: 1.4,
+    letterSpacing: 1.6,
     textTransform: "uppercase",
     textAlign: "center",
   },
   lead: {
     fontSize: 16,
-    lineHeight: 24,
+    lineHeight: 26,
     textAlign: "center",
+    paddingHorizontal: 4,
   },
-  cta: {
-    height: 56,
-    borderRadius: 28,
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 24,
-  },
-  ctaLabel: { fontSize: 16, letterSpacing: 0.2 },
 });
