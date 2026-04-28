@@ -35,7 +35,8 @@ export default function UpgradeGenerateScreen() {
     originatingContext,
     reset,
   } = useUpgrade();
-  const { generateCustomAudioForChosen, playAll } = useMeditation();
+  const { generateCustomAudioForChosen, playAll, playMeditationFromLibrary } =
+    useMeditation();
   const { setVoicePreference } = useOnboarding();
 
   const meditation = MEDITATIONS.find((m) => m.id === chosenMeditationId);
@@ -178,6 +179,34 @@ export default function UpgradeGenerateScreen() {
   };
 
   const handleDone = () => {
+    // Task #497 — for a signed-in free user who just generated their
+    // own voice, the success-screen subtitle promises that the chosen
+    // meditation will play first. The generic Library entry point
+    // (playAll) intentionally picks a random starting track per
+    // task-468, so we instead reuse the existing single-row "tapped
+    // meditation first" helper (playMeditationFromLibrary) and pin
+    // the chosen meditation to slot 0. The shared helper itself is
+    // not modified — we just call it from this one handler.
+    //
+    // Gating: signed-in (token present) + free tier + we have both a
+    // customVoiceId and a known chosen meditation that resolves to a
+    // valid catalogue index. Anything else (paid users, returning-
+    // user fast path with a missing chosen meditation, etc.) falls
+    // back to the prior playAll() behavior so no other entry point
+    // changes shape.
+    //
+    // We snapshot both the gate result and the index BEFORE reset()
+    // clears the upgrade context — the deferred callback below runs
+    // after reset and would otherwise see chosenMeditationId=null.
+    const chosenIndex = chosenMeditationId
+      ? MEDITATIONS.findIndex((m) => m.id === chosenMeditationId)
+      : -1;
+    const useChosenStart =
+      Boolean(token) &&
+      user?.tier === "free" &&
+      Boolean(user?.customVoiceId) &&
+      chosenIndex >= 0;
+
     // Smooth hand-off back to the Library tab:
     //   1. Dismiss the upgrade modal stack FIRST. While the modal is
     //      still mounted, router.navigate targets the modal's own
@@ -187,18 +216,24 @@ export default function UpgradeGenerateScreen() {
     //      inside the tabs group, not just the group as a whole) so
     //      the user always lands on Library — regardless of which tab
     //      was active when the upgrade flow was opened.
-    //   3. Clear upgrade context state. playAll() reads the chosen
-    //      meditation id and custom voice id from MeditationContext
-    //      refs (set during the generation step), not from upgrade
-    //      context, so reset() is safe to run before playback starts.
-    //   4. Defer playAll() until after the modal dismissal animation
-    //      and any pending interactions settle, so audio doesn't begin
-    //      while the modal is still visibly animating away.
+    //   3. Clear upgrade context state. The playback helpers read the
+    //      chosen meditation id and custom voice id from
+    //      MeditationContext refs (set during the generation step),
+    //      not from upgrade context, so reset() is safe to run before
+    //      playback starts.
+    //   4. Defer the playback start until after the modal dismissal
+    //      animation and any pending interactions settle, so audio
+    //      doesn't begin while the modal is still visibly animating
+    //      away.
     router.dismissAll();
     router.navigate("/");
     reset();
     InteractionManager.runAfterInteractions(() => {
-      playAll();
+      if (useChosenStart) {
+        playMeditationFromLibrary(chosenIndex);
+      } else {
+        playAll();
+      }
     });
   };
 
