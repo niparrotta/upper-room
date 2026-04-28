@@ -100,12 +100,21 @@ vi.mock("@replit/revenuecat-sdk", () => ({
   })),
 }));
 
+// Mutable tier state — most existing tests assume premium, but the
+// "user just upgraded" regression cases (task-403) need to flip the
+// server-side `isPremiumUser` answer mid-test to simulate the
+// per-user tier cache being busted by `/api/auth/me?refresh=1` after
+// a successful purchase / restore. Stored as an object property so
+// the mock factory below closes over a stable reference and reads
+// the *current* value at call time.
+const tierState = { isPremium: true };
+
 // access.isMeditationLockedForUser → never lock for our test user; we
 // only exercise audio reads/rehydrate, not generation gating.
 vi.mock("../lib/access", () => ({
   isMeditationLockedForUser: vi.fn(async () => false),
-  isPremiumUser: vi.fn(async () => true),
-  getUserTier: vi.fn(async () => "premium"),
+  isPremiumUser: vi.fn(async () => tierState.isPremium),
+  getUserTier: vi.fn(async () => (tierState.isPremium ? "premium" : "free")),
   isUnlimitedEmail: vi.fn(() => false),
   isTestAccountEmail: vi.fn(() => false),
   TEST_ACCOUNT_EMAIL: "tester@romans122.app",
@@ -124,6 +133,7 @@ vi.mock("drizzle-orm", () => {
     },
     eq: (col: string, val: unknown) => ({ [col]: val }),
     desc: (col: string) => ({ desc: col }),
+    asc: (col: string) => ({ asc: col }),
   };
 });
 
@@ -291,6 +301,10 @@ beforeEach(async () => {
   updateCalls.length = 0;
   TEST_USER.chosenMeditationId = null;
   TEST_USER.meditationGeneratedAt = null;
+  // Default to premium so all the existing rehydrate / cache-layering
+  // tests behave as before. The "user just upgraded" cases below opt
+  // into starting from `false` and flipping to `true` mid-test.
+  tierState.isPremium = true;
   mockSave.mockReset().mockResolvedValue(undefined);
   mockExists.mockReset().mockResolvedValue([true]);
   mockDownload.mockReset().mockResolvedValue([Buffer.from("cloud-bytes")]);
@@ -799,6 +813,216 @@ describe("default-voice audio cache layering (task-339)", () => {
       expect(mockSave).toHaveBeenCalled();
     } finally {
       fetchSpy.mockRestore();
+    }
+  });
+});
+
+// ─── User-just-upgraded server-gate flips (task-403 audit) ─────────────
+//
+// The mobile paywall, on a successful purchase / restore, calls
+// `useAuth().refresh({ force: true })` in a short retry loop. That
+// hits `GET /api/auth/me?refresh=1`, which calls `_clearTierCache(
+// req.user.id)` BEFORE recomputing the public payload. Once the cache
+// is busted, every subsequent route that funnels through
+// `isPremiumUser()` must observe the new entitlement on the very next
+// request — without waiting out the 60s in-process TTL.
+//
+// These two tests exercise the two cloud-audio endpoints that gate on
+// tier:
+//   1. GET /api/meditations/audio          — listing is filtered
+//      down to `chosenMeditationId` for free users; full inventory
+//      for premium users.
+//   2. GET /api/meditations/audio/:medId   — streams 403
+//      premium_required for a free user requesting any meditation
+//      other than their chosen one; serves bytes for a premium user.
+//
+// Both tests start with a non-premium tier, observe the gated
+// behaviour, flip `tierState.isPremium = true` (the unit-test stand-in
+// for the real `_clearTierCache` + RC entitlement landing), and assert
+// the gate releases on the very next request.
+describe("user-just-upgraded server-gate flips (task-403)", () => {
+  it("GET /api/meditations/audio: listing flips from chosen-only filter to full inventory after upgrade", async () => {
+    const { SEED_MEDITATIONS } = await import("../lib/meditationSeed");
+    const req = await loadAppAndRequest();
+    // Use the static seed list directly — the in-memory db mock in
+    // this file does not back `getActiveMeditations()`, so going
+    // through `GET /api/meditations` would return an empty array.
+    // The audio endpoints under test do NOT depend on that list; they
+    // just look up by id, so any three real seed ids are sufficient.
+    const chosen = SEED_MEDITATIONS[0];
+    const otherA = SEED_MEDITATIONS[1];
+    const otherB = SEED_MEDITATIONS[2];
+    expect(otherB?.id).toBeTruthy();
+
+    TEST_USER.chosenMeditationId = chosen.id;
+
+    // Seed three rows: the chosen + two stranded premium-era rows.
+    const now = new Date();
+    audioRows.push(
+      {
+        id: "row-chosen",
+        userId: TEST_USER.id,
+        voiceId: TEST_USER.customVoiceId,
+        meditationId: chosen.id,
+        textHash: "h-chosen",
+        renderVersion: 3,
+        storageKey: "/objects/user-audio/chosen.mp3",
+        mimeType: "audio/mpeg",
+        sizeBytes: 12,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: "row-other-a",
+        userId: TEST_USER.id,
+        voiceId: TEST_USER.customVoiceId,
+        meditationId: otherA.id,
+        textHash: "h-other-a",
+        renderVersion: 3,
+        storageKey: "/objects/user-audio/other-a.mp3",
+        mimeType: "audio/mpeg",
+        sizeBytes: 12,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: "row-other-b",
+        userId: TEST_USER.id,
+        voiceId: TEST_USER.customVoiceId,
+        meditationId: otherB.id,
+        textHash: "h-other-b",
+        renderVersion: 3,
+        storageKey: "/objects/user-audio/other-b.mp3",
+        mimeType: "audio/mpeg",
+        sizeBytes: 12,
+        createdAt: now,
+        updatedAt: now,
+      },
+    );
+
+    // Pre-upgrade: server tier resolves as `free`, so the listing
+    // filter only surfaces the chosen meditation.
+    tierState.isPremium = false;
+
+    const before = await req
+      .get("/api/meditations/audio")
+      .set("Authorization", `Bearer ${TEST_TOKEN}`);
+    expect(before.status).toBe(200);
+    expect(before.body.assets).toHaveLength(1);
+    expect(before.body.assets[0].meditationId).toBe(chosen.id);
+
+    // Upgrade: real wiring is `_clearTierCache(userId)` followed by an
+    // RC re-fetch that now reports the premium entitlement. Here we
+    // model the post-cache-clear answer directly — no TTL wait, just
+    // the next request.
+    tierState.isPremium = true;
+
+    const after = await req
+      .get("/api/meditations/audio")
+      .set("Authorization", `Bearer ${TEST_TOKEN}`);
+    expect(after.status).toBe(200);
+    expect(after.body.assets).toHaveLength(3);
+    const ids = after.body.assets.map(
+      (a: { meditationId: string }) => a.meditationId,
+    );
+    expect(ids).toContain(chosen.id);
+    expect(ids).toContain(otherA.id);
+    expect(ids).toContain(otherB.id);
+  });
+
+  it("GET /api/meditations/audio/:meditationId: stranded premium-era render flips from 403 premium_required to 200 streaming after upgrade", async () => {
+    // The streaming route requires `findActiveMeditationById` to
+    // resolve a real meditation row. The file-scope db mock above does
+    // not back the `meditations` table, and mocking `lib/meditationStore`
+    // at file scope perturbs unrelated pre-existing tests. So this
+    // single test sets up a SCOPED meditationStore mock + a fresh app
+    // instance via `vi.doMock` + `vi.resetModules`, then unmounts both
+    // in a `try/finally` so no other test in the file sees the change.
+    const { SEED_MEDITATIONS } = await import("../lib/meditationSeed");
+    const chosen = SEED_MEDITATIONS[0];
+    const stranded = SEED_MEDITATIONS[1];
+    expect(stranded?.id).toBeTruthy();
+
+    vi.resetModules();
+    vi.doMock("../lib/meditationStore", async () => {
+      const seedModule = await import("../lib/meditationSeed");
+      const all = seedModule.SEED_MEDITATIONS.map((s) => ({
+        ...s,
+        sortOrder: 0,
+        imageStorageKey: null,
+        createdAt: new Date(0),
+        updatedAt: new Date(0),
+      }));
+      return {
+        getAllMeditations: vi.fn(async () => all),
+        getActiveMeditations: vi.fn(async () =>
+          all.filter((m) => m.isActive),
+        ),
+        findMeditationById: vi.fn(
+          async (id: string) => all.find((m) => m.id === id) ?? null,
+        ),
+        findActiveMeditationById: vi.fn(
+          async (id: string) =>
+            all.find((m) => m.id === id && m.isActive) ?? null,
+        ),
+        getActiveMeditationIdSet: vi.fn(
+          async () => new Set(all.map((m) => m.id)),
+        ),
+        invalidateMeditationCache: vi.fn(),
+        seedMeditationsIfEmpty: vi.fn(async () => ({ seeded: 0 })),
+      };
+    });
+
+    try {
+      // Fresh app load picks up the scoped doMock. Importing the
+      // SUT directly (not via `loadAppAndRequest`) guarantees we get
+      // a brand-new module graph rather than the cached one.
+      const { default: scopedApp } = await import("../app");
+      const supertestModule = await import("supertest");
+      const req = supertestModule.default(scopedApp);
+
+      TEST_USER.chosenMeditationId = chosen.id;
+
+      const strandedTextHash = hashText(stranded.text);
+      const now = new Date();
+      audioRows.push({
+        id: "row-stranded",
+        userId: TEST_USER.id,
+        voiceId: TEST_USER.customVoiceId,
+        meditationId: stranded.id,
+        textHash: strandedTextHash,
+        renderVersion: 3,
+        storageKey: "/objects/user-audio/stranded.mp3",
+        mimeType: "audio/mpeg",
+        sizeBytes: 12,
+        createdAt: now,
+        updatedAt: now,
+      });
+      mockDownload.mockResolvedValue([Buffer.from("stranded-bytes")]);
+
+      // Pre-upgrade: free user requesting a non-chosen meditation hits
+      // the explicit `premium_required` 403.
+      tierState.isPremium = false;
+      const before = await req
+        .get(`/api/meditations/audio/${stranded.id}`)
+        .set("Authorization", `Bearer ${TEST_TOKEN}`);
+      expect(before.status).toBe(403);
+      expect(before.body.error).toBe("premium_required");
+
+      // Upgrade: same request now succeeds with the stored bytes —
+      // no TTL wait, just the next request after the cache bust.
+      tierState.isPremium = true;
+      const after = await req
+        .get(`/api/meditations/audio/${stranded.id}`)
+        .set("Authorization", `Bearer ${TEST_TOKEN}`);
+      expect(after.status).toBe(200);
+      expect(after.headers["content-type"]).toMatch(/audio\/mpeg/);
+      expect(after.body.toString()).toBe("stranded-bytes");
+    } finally {
+      // Restore the file-scope module graph so subsequent tests do not
+      // see this scoped meditationStore mock.
+      vi.doUnmock("../lib/meditationStore");
+      vi.resetModules();
     }
   });
 });

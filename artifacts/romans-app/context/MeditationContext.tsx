@@ -1739,10 +1739,20 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     const customVoiceId = user?.customVoiceId ?? null;
     const chosenId = user?.chosenMeditationId ?? null;
     if (!userId || !token) return;
-    if (rehydratedUsersRef.current.has(userId)) return;
+    // Dedupe key includes `tier` so that a free→premium upgrade mid-
+    // session re-runs the rehydrate (task-403 audit). The server's
+    // /audio listing is tier-filtered: a free user sees only their
+    // chosenMeditationId; a premium user sees their full inventory.
+    // Without re-running on tier flip, a user who was previously
+    // premium, lapsed, and just resubscribed would stay missing all
+    // their stranded renders until next sign-in / next AppState
+    // foreground. Keying the dedupe on (userId, tier) means each
+    // (user, tier) combination gets exactly one rehydrate.
+    const dedupeKey = `${userId}:${user?.tier ?? ""}`;
+    if (rehydratedUsersRef.current.has(dedupeKey)) return;
     // Mark BEFORE awaiting so a fast re-render (e.g. /me refresh that
     // returns a new user object reference) cannot double-fire it.
-    rehydratedUsersRef.current.add(userId);
+    rehydratedUsersRef.current.add(dedupeKey);
 
     let cancelled = false;
     (async () => {
@@ -1865,7 +1875,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     return () => {
       cancelled = true;
     };
-  }, [user?.id, user?.customVoiceId, user?.chosenMeditationId, token, rehydrateRetryTick]);
+  }, [user?.id, user?.tier, user?.customVoiceId, user?.chosenMeditationId, token, rehydrateRetryTick]);
 
   // Forget the dedupe entry on sign-out so the next sign-in re-runs the
   // rehydrate. We key on (user.id || token) becoming null — both go null
@@ -1937,10 +1947,15 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         }
         // Only re-arm the rehydrate if last run was incomplete — i.e.
         // we still have a customVoiceId but local cache is empty for
-        // the chosen meditation. Cheap heuristic: just clear the
-        // dedupe entry; the effect's own logic decides whether work
-        // is actually needed.
-        rehydratedUsersRef.current.delete(id);
+        // the chosen meditation. Cheap heuristic: just clear every
+        // dedupe entry for this user (one per tier value we have
+        // observed); the effect's own logic decides whether work is
+        // actually needed.
+        for (const key of Array.from(rehydratedUsersRef.current)) {
+          if (key === id || key.startsWith(`${id}:`)) {
+            rehydratedUsersRef.current.delete(key);
+          }
+        }
         // Bump a monotonic counter so the rehydrate effect re-runs
         // deterministically — React always re-runs an effect when one
         // of its dependencies changes, and an integer tick is

@@ -214,4 +214,41 @@ describe("isMeditationLockedForUser", () => {
 
     expect(locked).toBe(false);
   });
+
+  // Regression for task-403: a "user just upgraded" round-trip on the
+  // server must flip a previously-locked premium meditation to unlocked
+  // the moment the per-user tier cache is busted (which is what
+  // `/api/auth/me?refresh=1` and `/api/auth/refresh-tier` do under the
+  // hood after a successful purchase / restore on mobile). Without that
+  // behaviour the user would keep getting `premium_required` on
+  // /generate and 403s on /audio/:meditationId until the 60s TTL
+  // elapsed naturally — exactly the gap the audit was meant to close.
+  it("flips a premium meditation from locked to unlocked after _clearTierCache when the entitlement is now active (just-upgraded user)", async () => {
+    mockedList
+      .mockResolvedValueOnce(noEntitlements())
+      .mockResolvedValueOnce(premiumActive());
+
+    const user = { id: "just-upgraded-user", email: "upgraded@example.com" };
+    const premiumMeditation = { isFree: false, isPremium: true };
+
+    const beforeUpgrade = await isMeditationLockedForUser(
+      premiumMeditation,
+      user,
+    );
+    expect(beforeUpgrade).toBe(true);
+    expect(mockedList).toHaveBeenCalledTimes(1);
+
+    // Simulate the server-side cache invalidation that fires when the
+    // mobile client calls `/api/auth/me?refresh=1` after a successful
+    // RC purchase / restore.
+    _clearTierCache(user.id);
+
+    const afterUpgrade = await isMeditationLockedForUser(
+      premiumMeditation,
+      user,
+    );
+    expect(afterUpgrade).toBe(false);
+    // Two RC round-trips total: one before cache-clear, one after.
+    expect(mockedList).toHaveBeenCalledTimes(2);
+  });
 });
