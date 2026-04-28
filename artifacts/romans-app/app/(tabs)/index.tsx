@@ -1074,11 +1074,12 @@ export default function LibraryScreen() {
             session shape they have access to (see task-215). */}
         {isSignedOut ? (
           // Signed-out hero primary. Mirrors the signed-in
-          // "Hear today's truth" hero (task-450) so first-time
-          // visitors see the same premium gold-gradient treatment
-          // instead of the older outlined pill. The looping behavior
-          // still lives in the label copy here because signed-out
-          // users don't get the separate caption row below.
+          // "Hear today's truth" hero so first-time visitors get the
+          // same refreshed premium treatment (task-484) — soft gold
+          // gradient, hairline edges, calmer inverted active state.
+          // The looping behavior still lives in the label copy here
+          // because signed-out users don't get the separate caption
+          // row below.
           <View style={styles.heroPrimaryRow}>
             <Pressable
               onPress={handleLoopAll}
@@ -1096,30 +1097,53 @@ export default function LibraryScreen() {
               accessibilityState={{ selected: isLoopAllActive }}
               style={({ pressed }) => [
                 styles.heroPrimaryBtn,
+                isLoopAllActive
+                  ? styles.heroPrimaryBtnActive
+                  : styles.heroPrimaryBtnIdle,
                 {
-                  shadowColor: colors.gold,
-                  opacity: pressed ? 0.92 : 1,
+                  opacity: pressed ? 0.94 : 1,
                   transform: [{ scale: pressed ? 0.985 : 1 }],
                 },
               ]}
             >
-              <LinearGradient
-                colors={["#E2C589", "#C9A96E", "#A88846"]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 0, y: 1 }}
-                style={StyleSheet.absoluteFillObject}
-              />
-              <View
-                pointerEvents="none"
-                style={styles.heroPrimaryHighlight}
-                accessibilityElementsHidden
-                importantForAccessibility="no-hide-descendants"
-              />
+              {isLoopAllActive ? (
+                // Active state: calm inverted navy with a gold
+                // hairline + gold text. No top sheen — the calmer
+                // surface is what signals "currently playing".
+                <LinearGradient
+                  colors={["#1E2A40", "#131929"]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 0, y: 1 }}
+                  style={StyleSheet.absoluteFillObject}
+                />
+              ) : (
+                <>
+                  {/* Refined two-stop gold gradient — softer luminance
+                      drop than the prior three-stop so it reads as a
+                      modern premium fill instead of a glossy sheen. */}
+                  <LinearGradient
+                    colors={["#D9BB7E", "#B08344"]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 0, y: 1 }}
+                    style={StyleSheet.absoluteFillObject}
+                  />
+                  {/* Crisp 1px top-edge highlight (was a wide white
+                      band) — reads as a brushed-metal edge, not a
+                      2011 glassy sheen. Pure cosmetic, hidden from
+                      a11y. */}
+                  <View
+                    pointerEvents="none"
+                    style={styles.heroPrimaryEdgeHighlight}
+                    accessibilityElementsHidden
+                    importantForAccessibility="no-hide-descendants"
+                  />
+                </>
+              )}
               <Text
                 style={[
                   styles.heroPrimaryBtnText,
                   {
-                    color: colors.deepNavy,
+                    color: isLoopAllActive ? colors.gold : colors.deepNavy,
                     fontFamily: "Inter_700Bold",
                   },
                 ]}
@@ -1151,38 +1175,56 @@ export default function LibraryScreen() {
               accessibilityState={{ selected: isTimedAllActive }}
               style={({ pressed }) => [
                 styles.heroPrimaryBtn,
+                isTimedAllActive
+                  ? styles.heroPrimaryBtnActive
+                  : styles.heroPrimaryBtnIdle,
                 {
-                  shadowColor: colors.gold,
-                  opacity: pressed ? 0.92 : 1,
+                  opacity: pressed ? 0.94 : 1,
                   transform: [{ scale: pressed ? 0.985 : 1 }],
                 },
               ]}
             >
-              {/* Soft gold gradient gives the button a premium sheen
-                  while staying inside the app's gold-on-navy palette.
-                  Renders absolutely behind the label so the press
-                  state still feels native (opacity dip + slight scale)
-                  without losing the gradient. */}
-              <LinearGradient
-                colors={["#E2C589", "#C9A96E", "#A88846"]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 0, y: 1 }}
-                style={StyleSheet.absoluteFillObject}
-              />
-              {/* Subtle inner highlight band along the top edge — adds
-                  depth without a second gradient. Pure cosmetic, so
-                  hidden from the accessibility tree. */}
-              <View
-                pointerEvents="none"
-                style={styles.heroPrimaryHighlight}
-                accessibilityElementsHidden
-                importantForAccessibility="no-hide-descendants"
-              />
+              {isTimedAllActive ? (
+                // Active "Stop listening": inverted navy with a gold
+                // hairline border + gold text. Calmer surface, calmer
+                // shadow — clearly distinct from the idle gold fill
+                // without competing with it visually.
+                <LinearGradient
+                  colors={["#1E2A40", "#131929"]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 0, y: 1 }}
+                  style={StyleSheet.absoluteFillObject}
+                />
+              ) : (
+                <>
+                  {/* Two-stop gold gradient — refined and quieter than
+                      the prior three-stop ramp so the button reads as
+                      a modern premium CTA instead of a glossy 2011
+                      pill. Stays inside the app's gold-on-navy
+                      palette. */}
+                  <LinearGradient
+                    colors={["#D9BB7E", "#B08344"]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 0, y: 1 }}
+                    style={StyleSheet.absoluteFillObject}
+                  />
+                  {/* Crisp 1px top-edge highlight replaces the legacy
+                      wide white sheen band. Reads as a brushed-metal
+                      edge, adds depth without the dated gloss. Pure
+                      cosmetic, hidden from a11y. */}
+                  <View
+                    pointerEvents="none"
+                    style={styles.heroPrimaryEdgeHighlight}
+                    accessibilityElementsHidden
+                    importantForAccessibility="no-hide-descendants"
+                  />
+                </>
+              )}
               <Text
                 style={[
                   styles.heroPrimaryBtnText,
                   {
-                    color: colors.deepNavy,
+                    color: isTimedAllActive ? colors.gold : colors.deepNavy,
                     fontFamily: "Inter_700Bold",
                   },
                 ]}
@@ -1202,8 +1244,6 @@ export default function LibraryScreen() {
               style={({ pressed }) => [
                 styles.heroPrimaryOverflow,
                 {
-                  backgroundColor: "rgba(212,175,55,0.15)",
-                  borderColor: "rgba(212,175,55,0.55)",
                   opacity: pressed ? 0.7 : 1,
                 },
               ]}
@@ -1924,53 +1964,76 @@ const styles = StyleSheet.create({
     gap: 10,
     marginTop: 18,
   },
-  // The hero primary itself — taller, softer corners, and a soft
-  // gold drop-shadow that matches the gradient inside it. Padding
-  // is generous on purpose to lift the touch target above the
-  // surrounding cards. `overflow: "hidden"` is required so the
-  // absolutely-filled gradient + highlight band stay clipped to the
-  // rounded silhouette.
+  // The hero primary itself — taller, softer corners, and a diffuse
+  // drop-shadow that lifts the CTA above the surrounding cards.
+  // Padding is generous on purpose so the touch target reads as the
+  // most important action on the page. `overflow: "hidden"` is
+  // required so the absolutely-filled gradient + edge highlight
+  // stay clipped to the rounded silhouette. Shadow color and
+  // opacity are tuned per state below.
   heroPrimaryBtn: {
     flex: 1,
     minHeight: 60,
-    borderRadius: 18,
+    borderRadius: 20,
     paddingVertical: 18,
-    paddingHorizontal: 20,
+    paddingHorizontal: 22,
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
-    // iOS soft gold glow.
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.45,
-    shadowRadius: 14,
-    // Android elevation — paired with the iOS shadow so both
-    // platforms get a comparable lift.
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  // Idle-state lift: warm gold glow paired with a thin white-alpha
+  // hairline border so the gradient edge reads as crisp metal
+  // rather than a flat fill. Shadow is more diffuse than the
+  // legacy 14pt radius for a modern premium feel.
+  heroPrimaryBtnIdle: {
+    borderColor: "rgba(255,255,255,0.22)",
+    shadowColor: "#C9A96E",
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.4,
+    shadowRadius: 20,
     elevation: 8,
+  },
+  // Active-state lift: calmer navy shadow + a low-alpha gold
+  // hairline so the inverted "Stop listening" surface stays
+  // clearly distinct without competing with the idle gold glow.
+  heroPrimaryBtnActive: {
+    borderColor: "rgba(201,169,110,0.45)",
+    shadowColor: "#0A0E1A",
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.35,
+    shadowRadius: 14,
+    elevation: 4,
   },
   heroPrimaryBtnText: {
     fontSize: 17,
     lineHeight: 22,
-    letterSpacing: 0.3,
+    letterSpacing: 0.4,
     textAlign: "center",
   },
-  // Cosmetic top highlight — a thin, very-low-alpha cream band
-  // along the upper edge that reads as a soft sheen on top of the
-  // gold gradient. Pure decoration, hidden from a11y.
-  heroPrimaryHighlight: {
+  // Crisp top-edge highlight — a 1px hairline of warm cream sitting
+  // along the very top of the button, which reads as a brushed
+  // metal edge rather than the legacy wide glossy band. Pure
+  // decoration, hidden from a11y.
+  heroPrimaryEdgeHighlight: {
     position: "absolute",
     top: 0,
     left: 0,
     right: 0,
-    height: 14,
-    backgroundColor: "rgba(255,255,255,0.18)",
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: "rgba(255,255,255,0.55)",
   },
-  // Chevron pill kept at the legacy footprint (44pt wide, 12pt
-  // radius) so the duration / overflow control itself isn't part of
-  // this redesign — task-450 is scoped to the primary button only.
+  // Chevron overflow — paired secondary control. Matches the
+  // primary's corner radius and hairline finish so the two read as
+  // one cohesive cluster, while the muted gold-tinted fill keeps it
+  // visually subordinate to the gold primary. Stretches vertically
+  // to match the primary's height.
   heroPrimaryOverflow: {
-    width: 44,
-    borderRadius: 12,
-    borderWidth: 1,
+    width: 48,
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "rgba(201,169,110,0.45)",
+    backgroundColor: "rgba(201,169,110,0.10)",
     alignItems: "center",
     justifyContent: "center",
   },
