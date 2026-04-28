@@ -1,17 +1,21 @@
 /**
  * Onboarding Screen 3 — Your Daily Practice.
  *
- * Final screen of the 3-screen first-launch flow. On "Continue to
- * Voice Setup":
+ * Final screen of the 3-screen first-launch flow. On "Start Listening":
  *   1. fires the OS microphone prompt (only when undecided) so the
  *      first prompt happens *before* the recording screen, not during
  *      it (the recording state machine breaks otherwise — see the
- *      comment that lived on the legacy permissions screen);
+ *      comment that lived on the legacy permissions screen). We still
+ *      pre-prompt here even though the user is no longer routed
+ *      straight into voice setup, so that *if* they later opt into it
+ *      from Profile or the Library upsell the recorder still works
+ *      without an inline prompt mid-flow;
  *   2. persists `firstLaunchPermissionsCompleted` so this onboarding
  *      flow never appears again on this install;
- *   3. routes to `/upgrade`, the established voice-setup entry that
- *      handles auth and forwards to the recording / generation
- *      screens.
+ *   3. routes to `/` (Library tab) so brand-new users land directly
+ *      in the main app and can explore before opting into voice setup.
+ *      Voice setup is still reachable on demand from Profile and the
+ *      Library upsell card.
  */
 
 import { Audio as ExpoAudio } from "expo-av";
@@ -58,7 +62,10 @@ export default function OnboardingPracticeScreen() {
       // `app/_layout.tsx` will otherwise force us back into onboarding
       // because `firstLaunchPermissionsCompleted` is still false.
       await markFirstLaunchPermissionsCompleted();
-      router.replace("/upgrade");
+      // Land brand-new users directly in the Library tab. Voice setup
+      // is still fully reachable from Profile and the Library upsell
+      // card — we just no longer force it as part of first launch.
+      router.replace("/");
     } finally {
       setBusy(false);
     }
@@ -157,7 +164,7 @@ export default function OnboardingPracticeScreen() {
                 { color: "#0A0E1A", fontFamily: "Inter_600SemiBold" },
               ]}
             >
-              Continue to Voice Setup
+              Start Listening
             </Text>
           )}
         </Pressable>

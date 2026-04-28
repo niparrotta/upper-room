@@ -192,12 +192,16 @@ function GatedNav() {
     // the user into the 3-screen first-launch flow:
     //   /onboarding/welcome → /onboarding/why → /onboarding/practice
     // The final screen marks `firstLaunchPermissionsCompleted` true
-    // and forwards the user into `/upgrade` (the voice-setup entry).
-    // The OS notification + microphone prompts are pre-prompted from
-    // inside that flow so the recording screen never has to ask mid
-    // session (which breaks the recorder state machine). Web is
-    // intentionally skipped — browsers don't support pre-prompting
-    // and the existing in-page getUserMedia flow handles inline.
+    // and forwards the user into `/` (the Library tab) so they can
+    // explore the app first. Voice setup is no longer part of first
+    // launch — it stays reachable on demand from Profile and the
+    // Library upsell card. The OS notification + microphone prompts
+    // are still pre-prompted from inside the practice screen so that
+    // *if* the user later opts into voice setup, the recording screen
+    // never has to ask mid-session (which breaks the recorder state
+    // machine). Web is intentionally skipped — browsers don't support
+    // pre-prompting and the existing in-page getUserMedia flow handles
+    // inline.
     //
     // Voice-picker onboarding is temporarily disabled — every user
     // (fresh install or returning) lands directly in the Library
@@ -214,11 +218,11 @@ function GatedNav() {
     }
     // No `bounce-out` branch on purpose. The 3-screen flow ends with
     // `practice.tsx` marking the flag true and then explicitly
-    // navigating to `/upgrade`. A bounce-out branch here would race
-    // with that navigation: state can flip to true a render before
-    // `segments` reflects the new route, which used to send the user
-    // to `/(tabs)` and clobber the explicit `/upgrade` navigation.
-    // Each onboarding screen owns its own forward navigation.
+    // navigating to `/` (the Library tab). A bounce-out branch here
+    // would race with that navigation: state can flip to true a render
+    // before `segments` reflects the new route, which would clobber
+    // the explicit forward navigation. Each onboarding screen owns
+    // its own forward navigation.
   }, [
     onboardingReady,
     authReady,
