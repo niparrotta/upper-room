@@ -19,7 +19,10 @@
  * grep for `isPremiumUser` to find them all.
  */
 
-import { listCustomerActiveEntitlements } from "@replit/revenuecat-sdk";
+import {
+  listCustomerActiveEntitlements,
+  listEntitlements,
+} from "@replit/revenuecat-sdk";
 import { getUncachableRevenueCatClient } from "./revenuecatClient";
 
 const UNLIMITED_EMAILS: ReadonlySet<string> = new Set([
@@ -39,10 +42,20 @@ export const OWNER_EMAIL = "niparrotta@gmail.com";
 
 export const TEST_ACCOUNT_EMAIL = "tester@romans122.app";
 
-/** RevenueCat entitlement id that grants Premium access. Must match
- *  `REVENUECAT_ENTITLEMENT_IDENTIFIER` in the mobile client and the
- *  identifier created by `scripts/seedRevenueCat`. */
-const PREMIUM_ENTITLEMENT_ID = "premium";
+/** RevenueCat entitlement *lookup key* that grants Premium access.
+ *  Must match `REVENUECAT_ENTITLEMENT_IDENTIFIER` in the mobile client
+ *  and the identifier created by `scripts/seedRevenueCat`.
+ *
+ *  IMPORTANT: this is the human-readable lookup key (e.g. "premium"),
+ *  not the project-internal entitlement id (e.g. "entlc71e6ba9fb").
+ *  RC's v2 `customers/{id}/active_entitlements` endpoint returns the
+ *  internal id only, so we resolve `LOOKUP_KEY → internal id` once
+ *  per process via `listEntitlements` and compare against that. The
+ *  prior implementation compared the lookup key directly against the
+ *  internal id, which always returned false for real paying users —
+ *  the owner allowlist was the only thing keeping testing alive.
+ */
+const PREMIUM_ENTITLEMENT_LOOKUP_KEY = "premium";
 
 const REVENUECAT_PROJECT_ID = process.env.REVENUECAT_PROJECT_ID ?? "";
 
@@ -98,6 +111,63 @@ export function _clearTierCache(userId?: string): void {
  * outage cannot accidentally lock paying users out of premium content
  * for longer than the cache window — the next call retries.
  */
+/**
+ * Resolve `PREMIUM_ENTITLEMENT_LOOKUP_KEY` ("premium") to the project's
+ * internal entitlement id (e.g. "entlc71e6ba9fb"). RC's
+ * `customers/{id}/active_entitlements` endpoint returns the internal
+ * id, so we need this map to compare apples-to-apples. Cached for the
+ * lifetime of the process; if resolution ever fails (network blip,
+ * project misconfigured) we cache `null` for `RESOLVE_RETRY_MS` so
+ * we're not hammering RC on every request, but the next call after
+ * the cooldown retries.
+ */
+const RESOLVE_RETRY_MS = 30 * 1000;
+let cachedPremiumInternalId: string | null = null;
+let cachedPremiumResolveAt = 0;
+
+export function _resetPremiumEntitlementIdCache(): void {
+  cachedPremiumInternalId = null;
+  cachedPremiumResolveAt = 0;
+}
+
+async function resolvePremiumInternalId(): Promise<string | null> {
+  const now = Date.now();
+  if (cachedPremiumInternalId !== null) return cachedPremiumInternalId;
+  if (cachedPremiumResolveAt > 0 && now - cachedPremiumResolveAt < RESOLVE_RETRY_MS) {
+    return null;
+  }
+  cachedPremiumResolveAt = now;
+  try {
+    const client = await getUncachableRevenueCatClient();
+    const result = await listEntitlements({
+      client,
+      path: { project_id: REVENUECAT_PROJECT_ID },
+    });
+    if (result.error) {
+      console.warn("[access] listEntitlements failed:", result.error);
+      return null;
+    }
+    const items = (result.data?.items ?? []) as Array<{
+      id?: string;
+      lookup_key?: string;
+    }>;
+    const match = items.find(
+      (e) => e.lookup_key === PREMIUM_ENTITLEMENT_LOOKUP_KEY,
+    );
+    if (!match?.id) {
+      console.warn(
+        `[access] no entitlement with lookup_key="${PREMIUM_ENTITLEMENT_LOOKUP_KEY}" found in project ${REVENUECAT_PROJECT_ID}`,
+      );
+      return null;
+    }
+    cachedPremiumInternalId = match.id;
+    return match.id;
+  } catch (err) {
+    console.warn("[access] listEntitlements threw:", err);
+    return null;
+  }
+}
+
 async function fetchPremiumFromRevenueCat(userId: string): Promise<boolean> {
   if (!REVENUECAT_PROJECT_ID) {
     console.warn(
@@ -106,7 +176,16 @@ async function fetchPremiumFromRevenueCat(userId: string): Promise<boolean> {
     return false;
   }
   try {
-    const client = await getUncachableRevenueCatClient();
+    const [client, premiumInternalId] = await Promise.all([
+      getUncachableRevenueCatClient(),
+      resolvePremiumInternalId(),
+    ]);
+    if (!premiumInternalId) {
+      // Couldn't resolve the entitlement id (logged inside the
+      // resolver). Treat as not-premium so we fail closed; the next
+      // call after the resolve-retry cooldown will try again.
+      return false;
+    }
     const result = await listCustomerActiveEntitlements({
       client,
       path: {
@@ -127,7 +206,10 @@ async function fetchPremiumFromRevenueCat(userId: string): Promise<boolean> {
       return false;
     }
     const items = result.data?.items ?? [];
-    return items.some((item) => item.entitlement_id === PREMIUM_ENTITLEMENT_ID);
+    // RC v2 returns the *internal* entitlement id on this endpoint
+    // (e.g. "entlc71e6ba9fb"), NOT the lookup key. We match against
+    // the resolved internal id from `resolvePremiumInternalId` above.
+    return items.some((item) => item.entitlement_id === premiumInternalId);
   } catch (err) {
     console.warn("[access] RevenueCat entitlement lookup threw:", err);
     return false;
