@@ -23,6 +23,7 @@
     "expo-server-sdk": "^6.1.0",
     "express": "^5",
     "google-auth-library": "^10.6.2",
+    "music-metadata": "^11.12.3",
     "pino": "^9",
     "pino-http": "^10",
     "zod": "catalog:"

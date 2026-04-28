@@ -22,7 +22,8 @@
  * because per-tuple cloud lookups skip already-current renders).
  */
 
-import { Router } from "express";
+import express, { Router } from "express";
+import { JSON_BODY_LIMIT_IMAGE_UPLOAD } from "../lib/abuseLimits";
 import { db, meditationsTable, usersTable, type User } from "@workspace/db";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -682,7 +683,14 @@ router.get("/regenerate-all/status", requireAuth, (req, res) => {
  * URL signing is unavailable — we mirror the server-side `file.save`
  * pattern used by the default-audio store instead.)
  */
-router.post("/image-upload", requireAuth, async (req, res) => {
+router.post(
+  "/image-upload",
+  // Route-local body parser with a higher limit to accept inline base64
+  // image uploads (~10MB photos common from modern phones). All other
+  // routes inherit the global 256 KB default from app.ts.
+  express.json({ limit: JSON_BODY_LIMIT_IMAGE_UPLOAD }),
+  requireAuth,
+  async (req, res) => {
   if (!ensureOwner(req.user)) {
     res.status(403).json({ error: "forbidden", message: "Owner only" });
     return;
@@ -740,7 +748,8 @@ router.post("/image-upload", requireAuth, async (req, res) => {
       message: "Could not save image",
     });
   }
-});
+  },
+);
 
 /**
  * POST /api/admin/users/reset-generations

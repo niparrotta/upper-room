@@ -15,6 +15,12 @@ import {
   verifyPassword,
 } from "../lib/auth";
 import { requireAuth } from "../middlewares/requireAuth";
+import { ipRateLimiter } from "../middlewares/rateLimiter";
+import {
+  RATE_LIMIT_SIGNIN_PER_IP,
+  RATE_LIMIT_SIGNUP_PER_IP_DAY,
+  RATE_LIMIT_SIGNUP_PER_IP_HOUR,
+} from "../lib/abuseLimits";
 import {
   _clearTierCache,
   getUserTier,
@@ -99,7 +105,15 @@ async function publicUser(user: User) {
   };
 }
 
-router.post("/signup", async (req, res) => {
+// Signup is rate-limited per IP at two layered windows: per-hour to
+// shape burstiness and per-day to cap total free-account creation
+// from one source. A free account unlocks ElevenLabs renders, so this
+// is the strictest abuse gate in the API.
+router.post(
+  "/signup",
+  ipRateLimiter(RATE_LIMIT_SIGNUP_PER_IP_HOUR, "signup-hourly"),
+  ipRateLimiter(RATE_LIMIT_SIGNUP_PER_IP_DAY, "signup-daily"),
+  async (req, res) => {
   const parsed = signUpSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -138,7 +152,8 @@ router.post("/signup", async (req, res) => {
     req.log.error({ err }, "signup error");
     res.status(500).json({ error: "internal_error", message: "Could not sign you up" });
   }
-});
+  },
+);
 
 /**
  * Reset the configured test account back to a brand-new-user state. Wipes
@@ -231,7 +246,14 @@ async function resetTestAccount(
   return reset;
 }
 
-router.post("/signin", async (req, res) => {
+// Signin is rate-limited per IP at a 15-minute window — tight enough
+// to defeat credential-stuffing scripts but loose enough that a real
+// user retrying their password doesn't get locked out. Each /me, /signup,
+// etc. has its own bucket so this counter is signin-specific.
+router.post(
+  "/signin",
+  ipRateLimiter(RATE_LIMIT_SIGNIN_PER_IP, "signin"),
+  async (req, res) => {
   const parsed = credentialsSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -307,7 +329,8 @@ router.post("/signin", async (req, res) => {
     req.log.error({ err }, "signin error");
     res.status(500).json({ error: "internal_error", message: "Could not sign you in" });
   }
-});
+  },
+);
 
 router.get("/me", requireAuth, async (req, res) => {
   if (!req.user) {

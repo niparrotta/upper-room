@@ -286,7 +286,7 @@ beforeAll(() => {
   fs.mkdirSync(TMP_AUDIO_DIR, { recursive: true });
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   audioRows.length = 0;
   updateCalls.length = 0;
   TEST_USER.chosenMeditationId = null;
@@ -295,6 +295,11 @@ beforeEach(() => {
   mockExists.mockReset().mockResolvedValue([true]);
   mockDownload.mockReset().mockResolvedValue([Buffer.from("cloud-bytes")]);
   mockDelete.mockReset().mockResolvedValue(undefined);
+  // Reset rate limiter buckets so the global per-IP cap from one test
+  // doesn't bleed into the next (every supertest call comes from
+  // 127.0.0.1, so they all share one bucket).
+  const { _resetAllRateLimiters } = await import("../middlewares/rateLimiter");
+  _resetAllRateLimiters();
   // Wipe any disk cache files from previous tests.
   for (const f of fs.readdirSync(TMP_AUDIO_DIR)) {
     fs.rmSync(path.join(TMP_AUDIO_DIR, f), { recursive: true, force: true });

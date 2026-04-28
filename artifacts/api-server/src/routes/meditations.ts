@@ -1,14 +1,34 @@
-import { Router } from "express";
+import express, { Router } from "express";
 import * as fs from "fs";
 import * as path from "path";
 import { db, usersTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { requireAuth } from "../middlewares/requireAuth";
 import {
   isMeditationLockedForUser,
   isPremiumUser,
   isUnlimitedEmail,
 } from "../lib/access";
+import {
+  ipRateLimiter,
+  userRateLimiter,
+  consumeToken,
+} from "../middlewares/rateLimiter";
+import {
+  JSON_BODY_LIMIT_AUDIO_UPLOAD,
+  MAX_CLONE_AUDIO_BYTES,
+  MAX_CLONE_AUDIO_DURATION_SEC,
+  MAX_CLONE_BASE64_LENGTH,
+  MAX_TTS_CHARS,
+  RATE_LIMIT_CLONE_VOICE_PER_IP,
+  RATE_LIMIT_CLONE_VOICE_PER_USER_DAY,
+  RATE_LIMIT_CLONE_VOICE_PER_USER_HOUR,
+  RATE_LIMIT_DEFAULT_AUDIO_PER_IP,
+  RATE_LIMIT_DEFAULT_AUDIO_PER_USER,
+  RATE_LIMIT_GENERATE_PER_IP,
+  RATE_LIMIT_GENERATE_PER_USER,
+} from "../lib/abuseLimits";
+import { parseBuffer as parseAudioMetadataBuffer } from "music-metadata";
 import {
   SERVER_AUDIO_CACHE_DIR,
   deleteUserAudioCache,
@@ -186,6 +206,24 @@ export async function ttsWithBitrateFallback(
   voice_settings: VoiceSettings,
   log: { warn: (...args: unknown[]) => void },
 ): Promise<{ ok: true; bytes: Buffer } | { ok: false; status: number; errText: string }> {
+  // Shared choke point for the TTS character cap (task-383). Every
+  // ElevenLabs TTS request goes through this function — the route
+  // handlers (/generate, /:id/audio/:voiceType) ALSO check the cap
+  // for a clean 400 response, but enforcing it here too means admin
+  // and pregen scripts (which call this directly) cannot accidentally
+  // bypass the cap and run up a bill on a single oversize text.
+  if (text.length > MAX_TTS_CHARS) {
+    log.warn(
+      { textLength: text.length, cap: MAX_TTS_CHARS, voiceId },
+      "[tts] text exceeds MAX_TTS_CHARS — refusing request",
+    );
+    return {
+      ok: false,
+      status: 413,
+      errText: `Text exceeds the ${MAX_TTS_CHARS}-character TTS cap`,
+    };
+  }
+
   for (const output_format of [TTS_OUTPUT_FORMAT_PREFERRED, TTS_OUTPUT_FORMAT_FALLBACK]) {
     const response = await fetch(
       `${ELEVENLABS_BASE}/v1/text-to-speech/${voiceId}`,
@@ -294,7 +332,17 @@ router.get("/image/:storageKey", async (req, res) => {
 });
 
 // POST /api/meditations/generate — generate TTS audio for a meditation (requires auth + user voice)
-router.post("/generate", requireAuth, async (req, res) => {
+//
+// Rate-limited per IP first (cheap, runs before auth) and then per
+// authenticated user (runs after `requireAuth`). The per-IP gate
+// catches a script firing requests in a tight loop; the per-user
+// gate catches a misbehaving signed-in client behind a NAT'd IP.
+router.post(
+  "/generate",
+  ipRateLimiter(RATE_LIMIT_GENERATE_PER_IP, "generate"),
+  requireAuth,
+  userRateLimiter(RATE_LIMIT_GENERATE_PER_USER, "generate"),
+  async (req, res) => {
   const user = req.user!;
   const { meditationId } = req.body ?? {};
 
@@ -334,6 +382,32 @@ router.post("/generate", requireAuth, async (req, res) => {
       "[generate] unknown meditation id",
     );
     res.status(400).json({ error: "Meditation not found" });
+    return;
+  }
+
+  // Hard cap on TTS character count. ElevenLabs bills per character so
+  // a misconfigured / malicious meditation row that ballooned to tens
+  // of thousands of characters could turn one quota credit into a
+  // disproportionate spend. Meditations are admin-controlled and the
+  // largest seed is well under 4k chars, so 8k leaves comfortable
+  // editorial headroom while keeping the worst-case bill bounded.
+  // We check BEFORE the cache lookups too — a cached oversize render
+  // (which couldn't have been produced under the new cap) should never
+  // be served either; treat the row as invalid.
+  if (meditation.text.length > MAX_TTS_CHARS) {
+    req.log.error(
+      {
+        userId: user.id,
+        meditationId: meditation.id,
+        textLen: meditation.text.length,
+        cap: MAX_TTS_CHARS,
+      },
+      "[generate] meditation text exceeds MAX_TTS_CHARS — refusing",
+    );
+    res.status(400).json({
+      error: "meditation_too_long",
+      message: "This meditation is too long to generate. Contact support.",
+    });
     return;
   }
 
@@ -498,40 +572,16 @@ router.post("/generate", requireAuth, async (req, res) => {
   // cache layers above (which serve already-paid-for audio) but BEFORE
   // any check that could trigger a billable ElevenLabs render. Cache
   // hits never count against either cap; only fresh renders do.
+  //
+  // The quota check + counter increment happens atomically further
+  // down via `db.transaction(...) ... FOR UPDATE`. The pre-flight
+  // checks here are still useful (cheap, give precise error codes)
+  // but they are NOT load-bearing — the same checks re-run inside the
+  // transaction under a row lock so two concurrent /generate calls
+  // can never both squeak past the cap.
   const isUnlimited = isUnlimitedEmail(user.email);
   const isPremium = await isPremiumUser(user);
   const monthKey = currentMonthKey();
-  const paidCountThisMonth =
-    user.paidGenerationsMonthKey === monthKey
-      ? user.paidGenerationsCount ?? 0
-      : 0;
-
-  // Paid monthly cap. Premium users can regenerate any meditation any
-  // number of times until they hit PAID_GENERATIONS_PER_MONTH_CAP for
-  // the current calendar month, then they're blocked until the month
-  // rolls over. Unlimited emails skip this entirely.
-  if (
-    !isUnlimited &&
-    isPremium &&
-    paidCountThisMonth >= PAID_GENERATIONS_PER_MONTH_CAP
-  ) {
-    req.log.info(
-      {
-        userId: user.id,
-        email: user.email,
-        monthKey,
-        paidCountThisMonth,
-        cap: PAID_GENERATIONS_PER_MONTH_CAP,
-      },
-      "[generate] paid monthly quota reached",
-    );
-    res.status(403).json({
-      error: "monthly_quota_exceeded",
-      message:
-        "You've used all your generations this month. Your quota resets next month.",
-    });
-    return;
-  }
 
   const isLocked = hasUsedFreeGeneration(user);
   if (isLocked && user.chosenMeditationId !== meditation.id) {
@@ -541,13 +591,15 @@ router.post("/generate", requireAuth, async (req, res) => {
     });
     return;
   }
-  // Even when chosen-meditation matches, gate the broad re-render
-  // exception on actually needing recovery — either a renderVersion
-  // bump (cloud has older row) or the legacy-empty-cloud case. If the
-  // current-version row already exists, the client should be
-  // downloading via /api/meditations/audio/:meditationId, not
-  // re-rendering. Refuse here so we never silently re-bill ElevenLabs
-  // for audio the cloud already holds.
+
+  // Self-heal precondition lookup. Determined OUTSIDE the reservation
+  // tx because the cloud-row state isn't contended on (per-user audio
+  // rows aren't written by other concurrent generate calls). The
+  // outcome is a single boolean we hand to the reservation: "this
+  // locked free user is allowed to re-render without burning a credit
+  // because we are recovering from either a renderVersion bump or a
+  // legacy missing cloud row."
+  let isSelfHealAllowed = false;
   if (isLocked && user.chosenMeditationId === meditation.id) {
     let currentVersionRow: Awaited<
       ReturnType<typeof findUserAudioAsset>
@@ -584,6 +636,7 @@ router.post("/generate", requireAuth, async (req, res) => {
       });
       return;
     }
+    isSelfHealAllowed = true;
     if (anyVersionRow) {
       req.log.info(
         {
@@ -623,6 +676,140 @@ router.post("/generate", requireAuth, async (req, res) => {
     return;
   }
 
+  // ─── Atomic quota reservation ──────────────────────────────────────
+  //
+  // Wrap the per-user quota check + counter increment in a single
+  // serializable transaction with a `SELECT ... FOR UPDATE` on the
+  // user row. This is the load-bearing concurrency check: two
+  // `/generate` calls firing in parallel can no longer both observe
+  // a stale "you have credits" snapshot before either commits.
+  //
+  // On any downstream failure (ElevenLabs render or cloud persist) we
+  // issue a refund tx that decrements the counter by one with a
+  // `GREATEST(... - 1, 0)` floor — concurrency-safe even if other
+  // concurrent successes also incremented the same column in between.
+  //
+  // The self-heal exception path (locked free user recovering from a
+  // renderVersion bump / legacy-empty cloud) skips the increment, so
+  // it is also exempt from the refund.
+  type ReservationMode = "unlimited" | "premium" | "free" | "self_heal";
+  type Reservation =
+    | { kind: "ok"; mode: ReservationMode }
+    | { kind: "denied"; reason: "monthly_quota_exceeded" | "already_generated" };
+
+  const reservation: Reservation = await db.transaction(async (tx) => {
+    const lockedRows = await tx
+      .select()
+      .from(usersTable)
+      .where(eq(usersTable.id, user.id))
+      .for("update");
+    const locked = lockedRows[0];
+    if (!locked) {
+      // Should never happen — `requireAuth` already loaded this user.
+      return { kind: "denied", reason: "already_generated" };
+    }
+    const lockedPaidCount =
+      locked.paidGenerationsMonthKey === monthKey
+        ? locked.paidGenerationsCount ?? 0
+        : 0;
+    const lockedFreeCount = locked.freeGenerationsUsed ?? 0;
+    const lockedIsLocked = lockedFreeCount >= FREE_GENERATIONS_LIFETIME_CAP;
+    const now = new Date();
+
+    if (isUnlimited) {
+      return { kind: "ok", mode: "unlimited" };
+    }
+    if (isPremium) {
+      if (lockedPaidCount >= PAID_GENERATIONS_PER_MONTH_CAP) {
+        return { kind: "denied", reason: "monthly_quota_exceeded" };
+      }
+      await tx
+        .update(usersTable)
+        .set({
+          paidGenerationsCount: lockedPaidCount + 1,
+          paidGenerationsMonthKey: monthKey,
+          updatedAt: now,
+        })
+        .where(eq(usersTable.id, user.id));
+      return { kind: "ok", mode: "premium" };
+    }
+    // Free user
+    if (lockedIsLocked) {
+      if (isSelfHealAllowed) {
+        return { kind: "ok", mode: "self_heal" };
+      }
+      return { kind: "denied", reason: "already_generated" };
+    }
+    await tx
+      .update(usersTable)
+      .set({
+        freeGenerationsUsed: lockedFreeCount + 1,
+        meditationGeneratedAt: now,
+        updatedAt: now,
+      })
+      .where(eq(usersTable.id, user.id));
+    return { kind: "ok", mode: "free" };
+  });
+
+  if (reservation.kind === "denied") {
+    if (reservation.reason === "monthly_quota_exceeded") {
+      req.log.info(
+        { userId: user.id, email: user.email, monthKey },
+        "[generate] paid monthly quota reached (atomic check)",
+      );
+      res.status(403).json({
+        error: "monthly_quota_exceeded",
+        message:
+          "You've used all your generations this month. Your quota resets next month.",
+      });
+      return;
+    }
+    res.status(403).json({
+      error: "already_generated",
+      message: ALREADY_GENERATED_MESSAGE,
+    });
+    return;
+  }
+
+  // Refund helper — reverses the counter change made above. Used on
+  // any downstream failure (ElevenLabs error, persist failure, unexpected
+  // throw). Concurrency-safe via GREATEST: a parallel successful
+  // generate that incremented in between still leaves the visible
+  // counter at the correct net value.
+  const reservationMode = reservation.mode;
+  const refundReservation = async () => {
+    if (reservationMode === "unlimited" || reservationMode === "self_heal") {
+      return;
+    }
+    try {
+      if (reservationMode === "premium") {
+        await db
+          .update(usersTable)
+          .set({
+            paidGenerationsCount: sql`GREATEST(${usersTable.paidGenerationsCount} - 1, 0)`,
+            updatedAt: new Date(),
+          })
+          .where(eq(usersTable.id, user.id));
+      } else if (reservationMode === "free") {
+        await db
+          .update(usersTable)
+          .set({
+            freeGenerationsUsed: sql`GREATEST(${usersTable.freeGenerationsUsed} - 1, 0)`,
+            updatedAt: new Date(),
+          })
+          .where(eq(usersTable.id, user.id));
+      }
+    } catch (refundErr) {
+      // Surface but don't throw — the user-visible 5xx already covers
+      // the failure; a refund failure is a stuck-credit issue we'll
+      // resolve via support / the admin reset endpoint.
+      req.log.error(
+        { refundErr, userId: user.id, mode: reservationMode },
+        "[generate] refund of reserved credit failed",
+      );
+    }
+  };
+
   try {
     // Custom-voice settings:
     //   - `stability: 0.75` + `similarity_boost: 0.9` + `speed: 0.9` come
@@ -655,6 +842,10 @@ router.post("/generate", requireAuth, async (req, res) => {
         { status: result.status, errText: result.errText },
         "ElevenLabs TTS error",
       );
+      // Refund the credit reserved above — ElevenLabs failed before
+      // we could deliver any audio, so the user shouldn't be billed
+      // against their free / monthly cap for a render they didn't get.
+      await refundReservation();
       res
         .status(502)
         .json({ error: "Voice generation failed", details: result.errText });
@@ -665,10 +856,10 @@ router.post("/generate", requireAuth, async (req, res) => {
 
     // Cloud persistence is non-optional now: only after the bytes are
     // safely in object storage AND the asset row is upserted do we
-    // mark this generation as billed against the user. If persist
-    // fails after retries, we surface a 502 and leave the lock alone
-    // so the user can simply tap again — they do not lose their one
-    // free credit to a transient cloud blip.
+    // confirm this generation. If persist fails after retries we
+    // surface a 502 and refund the reserved credit so the user can
+    // simply tap again — they do not lose their free / monthly slot
+    // to a transient cloud blip.
     const persistedRow = await persistUserAudioAssetWithRetry({
       userId: user.id,
       voiceId: user.customVoiceId,
@@ -685,8 +876,9 @@ router.post("/generate", requireAuth, async (req, res) => {
           email: user.email,
           meditationId: meditation.id,
         },
-        "[generate] persist failed after retries — refusing to advance lock",
+        "[generate] persist failed after retries — refunding credit",
       );
+      await refundReservation();
       res.status(502).json({
         error: "persist_failed",
         message:
@@ -695,44 +887,31 @@ router.post("/generate", requireAuth, async (req, res) => {
       return;
     }
 
-    // Persist chosen meditation (if not yet set) AND advance the
-    // appropriate quota counter. Runs ONLY after durable cloud
-    // persistence succeeded so a transient persist failure never
-    // burns a credit.
-    //
-    // Quota rules:
-    //   - Unlimited emails: no counters touched.
-    //   - Premium users: increment `paidGenerationsCount` and stamp
-    //     `paidGenerationsMonthKey` to the current month. If the
-    //     stored key is from a previous month, this resets the
-    //     counter (we already bucketed the load via `paidCountThisMonth`
-    //     above, which treated a stale key as 0).
-    //   - Free users: increment `freeGenerationsUsed` only when the
-    //     user is not yet locked. The "isLocked" exception path is
-    //     reserved for self-heal re-renders (renderVersion bump or
-    //     legacy seed) which must NOT consume another free credit.
-    const now = new Date();
-    const updates: Partial<typeof usersTable.$inferInsert> = {
-      updatedAt: now,
-    };
-    if (isUnlimited) {
-      // owner / unlimited bypass — no counters
-    } else if (isPremium) {
-      updates.paidGenerationsCount = paidCountThisMonth + 1;
-      updates.paidGenerationsMonthKey = monthKey;
-    } else if (!isLocked) {
-      const newFreeCount = (user.freeGenerationsUsed ?? 0) + 1;
-      updates.freeGenerationsUsed = newFreeCount;
-      // Keep `meditationGeneratedAt` as a "last generated" stamp for
-      // backward-compat with older clients / debugging — but the lock
-      // itself is now driven by `freeGenerationsUsed`.
-      updates.meditationGeneratedAt = now;
+    // Counter increments already happened atomically in the
+    // reservation transaction above. Here we only confirm the chosen
+    // meditation if the user hasn't picked one yet — purely a
+    // bookkeeping update, no quota implications.
+    if (!user.chosenMeditationId) {
+      try {
+        await db
+          .update(usersTable)
+          .set({
+            chosenMeditationId: meditation.id,
+            updatedAt: new Date(),
+          })
+          .where(eq(usersTable.id, user.id));
+      } catch (chosenErr) {
+        // Non-fatal: the audio is already persisted; the user just
+        // won't have a chosenMeditationId set. They can re-trigger
+        // selection via a subsequent generate of the same meditation
+        // (which will fall under the self-heal exception, no credit
+        // burn).
+        req.log.warn(
+          { chosenErr, userId: user.id },
+          "[generate] chosenMeditationId update failed (non-fatal)",
+        );
+      }
     }
-    if (!user.chosenMeditationId) updates.chosenMeditationId = meditation.id;
-    await db
-      .update(usersTable)
-      .set(updates)
-      .where(eq(usersTable.id, user.id));
 
     // Local disk cache — fast subsequent reads on this server. Best-
     // effort: the durable copy already lives in object storage above.
@@ -750,7 +929,7 @@ router.post("/generate", requireAuth, async (req, res) => {
         voiceId: user.customVoiceId,
         renderVersion: AUDIO_RENDER_VERSION,
         bytes: audioBytes.length,
-        lockAdvanced: !isLocked,
+        reservationMode,
       },
       "[generate] success",
     );
@@ -763,13 +942,31 @@ router.post("/generate", requireAuth, async (req, res) => {
       { err, userId: user.id, email: user.email },
       "[generate] unexpected error",
     );
+    // Unknown failure after the reservation was made — refund so the
+    // user isn't penalised for an internal error.
+    await refundReservation();
     res.status(500).json({ error: "Internal server error" });
   }
-});
+  },
+);
 
 // GET /api/meditations/:id/audio/:voiceType — serve server-cached default audio
-router.get("/:id/audio/:voiceType", async (req, res) => {
-  const { id, voiceType } = req.params;
+//
+// Auth + rate-limited. The hot path is a cache hit (default audio is
+// pre-rendered by `pregen-default-audio` for every meditation), but
+// the cold-miss fallback can call ElevenLabs — so an unauthenticated
+// scraper hitting every (id, voiceType) combination after we add a
+// new meditation could produce real bills. Requiring auth + rate
+// limiting ensures only signed-in users (subject to per-IP and
+// per-user caps) can trigger the cold miss.
+router.get(
+  "/:id/audio/:voiceType",
+  ipRateLimiter(RATE_LIMIT_DEFAULT_AUDIO_PER_IP, "default-audio"),
+  requireAuth,
+  userRateLimiter(RATE_LIMIT_DEFAULT_AUDIO_PER_USER, "default-audio"),
+  async (req, res) => {
+  const id = req.params.id as string;
+  const voiceType = req.params.voiceType as string;
 
   if (!["female", "male"].includes(voiceType)) {
     res.status(400).json({ error: "Invalid voiceType. Must be 'female' or 'male'." });
@@ -779,6 +976,28 @@ router.get("/:id/audio/:voiceType", async (req, res) => {
   const meditation = await findActiveMeditationById(id);
   if (!meditation) {
     res.status(404).json({ error: "Meditation not found" });
+    return;
+  }
+
+  // Same hard cap on TTS character count as the custom-voice path —
+  // an oversize meditation row should never be allowed to drive a
+  // billable cold-miss render. (Cache hits short-circuit below
+  // anyway, but failing fast is clearer than discovering it deep
+  // inside the cold path.)
+  if (meditation.text.length > MAX_TTS_CHARS) {
+    req.log.error(
+      {
+        meditationId: id,
+        voiceType,
+        textLen: meditation.text.length,
+        cap: MAX_TTS_CHARS,
+      },
+      "[default-audio] meditation text exceeds MAX_TTS_CHARS — refusing",
+    );
+    res.status(400).json({
+      error: "meditation_too_long",
+      message: "This meditation is too long to generate. Contact support.",
+    });
     return;
   }
 
@@ -908,7 +1127,8 @@ router.get("/:id/audio/:voiceType", async (req, res) => {
     req.log.error({ err }, "Default audio generation error");
     res.status(500).json({ error: "Internal server error" });
   }
-});
+  },
+);
 
 // GET /api/meditations/audio — list every cloud-stored audio render
 // belonging to the signed-in user. Used by the mobile rehydrate flow on
@@ -1114,7 +1334,62 @@ const ALLOWED_CLONE_MIME_TYPES: Record<string, { ext: string; ct: string }> = {
 };
 const DEFAULT_CLONE_MIME = ALLOWED_CLONE_MIME_TYPES["audio/webm"];
 
-router.post("/clone-voice", requireAuth, async (req, res) => {
+/**
+ * Cheap magic-byte sniff for the audio container formats we accept on
+ * clone-voice. Not a strict format validator — its job is to reject
+ * the obvious "I just uploaded a 7MB JPEG / random base64 string"
+ * abuse case before we ship it to ElevenLabs and pay for the failed
+ * voice-add. A sample that passes this check might still be invalid
+ * audio (e.g. silent / clipped), but ElevenLabs will reject those
+ * itself; we only care about catching payloads that aren't audio at
+ * all.
+ *
+ * Returns true if `buf` starts with one of the known signatures we
+ * see from web (WebM/Opus), iOS (AAC-in-MP4), Android (varied), and
+ * server-side WAV/MP3 testing inputs.
+ */
+function looksLikeAudio(buf: Buffer): boolean {
+  if (buf.length < 12) return false;
+  // EBML / WebM / Matroska — primary web client format.
+  if (
+    buf[0] === 0x1a &&
+    buf[1] === 0x45 &&
+    buf[2] === 0xdf &&
+    buf[3] === 0xa3
+  ) return true;
+  // RIFF .... WAVE
+  if (
+    buf.toString("ascii", 0, 4) === "RIFF" &&
+    buf.toString("ascii", 8, 12) === "WAVE"
+  ) return true;
+  // ISO base media file format (MP4 / M4A / AAC-in-MP4 — iOS recordings).
+  // "ftyp" box signature at offset 4.
+  if (buf.toString("ascii", 4, 8) === "ftyp") return true;
+  // OGG (Vorbis / Opus container).
+  if (buf.toString("ascii", 0, 4) === "OggS") return true;
+  // FLAC.
+  if (buf.toString("ascii", 0, 4) === "fLaC") return true;
+  // ID3-tagged MP3.
+  if (buf.toString("ascii", 0, 3) === "ID3") return true;
+  // Bare MPEG audio frame: 0xFF Ex (sync word; second byte starts with 0xE).
+  if (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0) return true;
+  return false;
+}
+
+router.post(
+  "/clone-voice",
+  // Route-local body parser with a higher limit to admit voice samples
+  // (~30s of speech, base64-encoded, can comfortably exceed the
+  // 256 KB global default). Mounted BEFORE auth so a 415-too-large
+  // payload short-circuits without auth overhead.
+  express.json({ limit: JSON_BODY_LIMIT_AUDIO_UPLOAD }),
+  ipRateLimiter(RATE_LIMIT_CLONE_VOICE_PER_IP, "clone-voice"),
+  requireAuth,
+  // Per-user hour + day caps. Layered: hourly catches a tight loop;
+  // daily catches a slow drip. Both are cheap (in-process Map lookups).
+  userRateLimiter(RATE_LIMIT_CLONE_VOICE_PER_USER_HOUR, "clone-voice-hourly"),
+  userRateLimiter(RATE_LIMIT_CLONE_VOICE_PER_USER_DAY, "clone-voice-daily"),
+  async (req, res) => {
   const user = req.user!;
   const { name, description, audioBase64, meditationId, audioMimeType } =
     req.body ?? {};
@@ -1136,12 +1411,33 @@ router.post("/clone-voice", requireAuth, async (req, res) => {
     "[clone-voice] start",
   );
 
-  if (!audioBase64) {
+  if (!audioBase64 || typeof audioBase64 !== "string") {
     req.log.warn(
       { userId: user.id, email: user.email },
       "[clone-voice] missing audioBase64",
     );
     res.status(400).json({ error: "audioBase64 is required" });
+    return;
+  }
+
+  // Cheap pre-check on the base64 string length BEFORE we allocate a
+  // potentially huge decoded buffer. The body parser already enforces
+  // an upper bound on the JSON envelope; this is the per-field cap on
+  // the audio specifically, applied before any decode work.
+  if (audioBase64.length > MAX_CLONE_BASE64_LENGTH) {
+    req.log.warn(
+      {
+        userId: user.id,
+        email: user.email,
+        base64Length: audioBase64.length,
+        cap: MAX_CLONE_BASE64_LENGTH,
+      },
+      "[clone-voice] audioBase64 exceeds size cap",
+    );
+    res.status(413).json({
+      error: "audio_too_large",
+      message: "Voice sample is too large. Try a shorter recording.",
+    });
     return;
   }
 
@@ -1202,6 +1498,104 @@ router.post("/clone-voice", requireAuth, async (req, res) => {
   try {
     const boundary = "----FormBoundary" + Date.now().toString(36);
     const audioBuffer = Buffer.from(audioBase64, "base64");
+
+    // Decoded-size cap. The base64 pre-check above is a fast string
+    // bound; this is the authoritative byte-count check on the actual
+    // audio buffer. Empty / near-empty buffers are also rejected as a
+    // separate, clearer error (a base64 string of garbage characters
+    // can decode to a tiny buffer that wouldn't trip the size cap).
+    if (audioBuffer.length === 0) {
+      req.log.warn(
+        { userId: user.id, email: user.email },
+        "[clone-voice] decoded audio buffer is empty",
+      );
+      res.status(400).json({
+        error: "audio_empty",
+        message: "We couldn't read your recording. Please try again.",
+      });
+      return;
+    }
+    if (audioBuffer.length > MAX_CLONE_AUDIO_BYTES) {
+      req.log.warn(
+        {
+          userId: user.id,
+          email: user.email,
+          decodedBytes: audioBuffer.length,
+          cap: MAX_CLONE_AUDIO_BYTES,
+        },
+        "[clone-voice] decoded audio exceeds byte cap",
+      );
+      res.status(413).json({
+        error: "audio_too_large",
+        message: "Voice sample is too large. Try a shorter recording.",
+      });
+      return;
+    }
+    // Magic-byte sniff to catch the obvious abuse vector of uploading
+    // a non-audio payload (random bytes, image, archive) and burning
+    // a paid voice-clone slot at ElevenLabs. Real voice samples from
+    // every supported client format pass this check.
+    if (!looksLikeAudio(audioBuffer)) {
+      req.log.warn(
+        {
+          userId: user.id,
+          email: user.email,
+          decodedBytes: audioBuffer.length,
+          firstBytesHex: audioBuffer.subarray(0, 12).toString("hex"),
+          declaredMime: audioMimeType ?? null,
+        },
+        "[clone-voice] uploaded payload does not look like audio",
+      );
+      res.status(415).json({
+        error: "invalid_audio",
+        message:
+          "We couldn't recognize that recording as audio. Please try again.",
+      });
+      return;
+    }
+
+    // Server-side duration cap (task-383). The byte-size cap above keeps
+    // us from being asked to base64-decode a 50MB blob, but at typical
+    // Opus/WebM bitrates 8MB is ~40 minutes of audio — far longer than
+    // the ~30s ElevenLabs needs and a clear abuse signal. We probe the
+    // actual decoded duration with `music-metadata` and reject anything
+    // beyond MAX_CLONE_AUDIO_DURATION_SEC. Probing is best-effort: if
+    // the decoder can't read the file we fall back to allowing it (the
+    // magic-byte check above already proved it's audio-like) so we
+    // don't break exotic-but-legitimate codecs the prober doesn't know.
+    try {
+      const meta = await parseAudioMetadataBuffer(audioBuffer);
+      const durationSec = meta.format?.duration;
+      if (typeof durationSec === "number" && Number.isFinite(durationSec)) {
+        if (durationSec > MAX_CLONE_AUDIO_DURATION_SEC) {
+          req.log.warn(
+            {
+              userId: user.id,
+              email: user.email,
+              durationSec,
+              cap: MAX_CLONE_AUDIO_DURATION_SEC,
+            },
+            "[clone-voice] audio duration exceeds cap — refusing",
+          );
+          res.status(413).json({
+            error: "audio_too_long",
+            message:
+              "Recording is too long. Please share a shorter sample (about 30 seconds is ideal).",
+          });
+          return;
+        }
+      }
+    } catch (probeErr) {
+      // Probe failure is non-fatal: log and continue. We still have the
+      // byte-size cap and magic-byte check upstream.
+      req.log.warn(
+        {
+          userId: user.id,
+          err: probeErr instanceof Error ? probeErr.message : String(probeErr),
+        },
+        "[clone-voice] duration probe failed — continuing with size-cap only",
+      );
+    }
 
     const parts: Buffer[] = [];
     const nl = "\r\n";
@@ -1367,7 +1761,8 @@ router.post("/clone-voice", requireAuth, async (req, res) => {
     );
     res.status(500).json({ error: "Internal server error" });
   }
-});
+  },
+);
 
 // DELETE /api/meditations/voice — delete the authenticated user's cloned voice
 router.delete("/voice", requireAuth, async (req, res) => {
