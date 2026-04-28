@@ -2,9 +2,10 @@ import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Image,
+  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -15,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
   CATEGORY_LABEL,
+  TIMED_DURATION_OPTIONS_MIN,
   useMeditation,
 } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
@@ -48,7 +50,15 @@ export default function PlayerScreen() {
     previousTrack,
     playbackPositionMs,
     playbackDurationMs,
+    timedDurationMin,
+    setTimedDurationMin,
+    timedRemainingMs,
   } = useMeditation();
+
+  // Long-press on the loop pill opens the duration picker for "timed"
+  // mode. Kept local to the player route so the rest of the app's loop
+  // controls stay simple.
+  const [showDurationPicker, setShowDurationPicker] = useState(false);
 
   const progress = useMemo(() => {
     if (!playbackDurationMs || playbackDurationMs <= 0) return 0;
@@ -184,14 +194,35 @@ export default function PlayerScreen() {
     toggleLoopMode();
   };
 
+  const handleLoopLongPress = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    setShowDurationPicker(true);
+  };
+
   const loopActive = loopMode !== "off";
   const loopOne = loopMode === "one";
+  const loopTimed = loopMode === "timed";
   const showingPaused = isPlaying && isPaused;
 
-  const hasPrev = queuePos > 0 || loopMode === "queue";
+  // Label / sub-label for the loop pill across all four modes. The
+  // sub-label slot is only used in timed mode to surface the live
+  // remaining countdown.
+  const loopLabel =
+    loopMode === "off"
+      ? "Loop off"
+      : loopMode === "one"
+        ? "Loop one"
+        : loopMode === "queue"
+          ? "Loop queue"
+          : `${timedDurationMin} min`;
+  const loopSubLabel = loopTimed ? `${formatTime(timedRemainingMs)} left` : null;
+
+  // "queue" and "timed" both wrap the queue, so prev/next at the
+  // edges are still actionable (the engine handles the wrap).
+  const wrapsQueue = loopMode === "queue" || loopMode === "timed";
+  const hasPrev = queuePos > 0 || wrapsQueue;
   const hasNext =
-    (queuePos >= 0 && queuePos < currentQueue.length - 1) ||
-    loopMode === "queue";
+    (queuePos >= 0 && queuePos < currentQueue.length - 1) || wrapsQueue;
 
   return (
     <View style={[styles.container, { backgroundColor: colors.deepNavy }]}>
@@ -397,9 +428,11 @@ export default function PlayerScreen() {
           <View style={styles.secondaryControls}>
             <Pressable
               onPress={handleLoop}
+              onLongPress={handleLoopLongPress}
+              delayLongPress={350}
               hitSlop={10}
               accessibilityRole="button"
-              accessibilityLabel={`Loop ${loopMode}`}
+              accessibilityLabel={`Loop ${loopMode}. Long press to set duration.`}
               style={({ pressed }) => [
                 styles.loopBtn,
                 {
@@ -414,7 +447,7 @@ export default function PlayerScreen() {
               ]}
             >
               <Feather
-                name="repeat"
+                name={loopTimed ? "clock" : "repeat"}
                 size={16}
                 color={loopActive ? colors.gold : colors.creamMuted}
               />
@@ -427,11 +460,7 @@ export default function PlayerScreen() {
                   },
                 ]}
               >
-                {loopMode === "off"
-                  ? "Loop off"
-                  : loopMode === "one"
-                    ? "Loop one"
-                    : "Loop queue"}
+                {loopLabel}
               </Text>
               {loopOne && (
                 <View style={[styles.loopBadge, { backgroundColor: colors.gold }]}>
@@ -448,11 +477,131 @@ export default function PlayerScreen() {
                   </Text>
                 </View>
               )}
+              {loopSubLabel && (
+                <Text
+                  style={[
+                    styles.loopText,
+                    {
+                      color: colors.gold,
+                      fontFamily: "Inter_400Regular",
+                      opacity: 0.85,
+                    },
+                  ]}
+                >
+                  · {loopSubLabel}
+                </Text>
+              )}
             </Pressable>
           </View>
         </View>
       </View>
+
+      <DurationPickerModal
+        visible={showDurationPicker}
+        currentMin={timedDurationMin}
+        onSelect={(n) => {
+          Haptics.selectionAsync().catch(() => {});
+          setTimedDurationMin(n);
+          setShowDurationPicker(false);
+        }}
+        onClose={() => setShowDurationPicker(false)}
+      />
     </View>
+  );
+}
+
+interface DurationPickerModalProps {
+  visible: boolean;
+  currentMin: number;
+  onSelect: (n: number) => void;
+  onClose: () => void;
+}
+
+/**
+ * Bottom-sheet style picker for the timed-mode window length.
+ * Reachable via long-press on the loop pill. Picking a value persists
+ * it AND, if the user is mid-session, resets the countdown to the new
+ * full window so the change is immediately visible.
+ */
+function DurationPickerModal({
+  visible,
+  currentMin,
+  onSelect,
+  onClose,
+}: DurationPickerModalProps) {
+  const colors = useColors();
+  return (
+    <Modal
+      visible={visible}
+      animationType="fade"
+      transparent
+      onRequestClose={onClose}
+    >
+      <Pressable style={styles.modalBackdrop} onPress={onClose}>
+        <Pressable
+          style={[
+            styles.modalSheet,
+            {
+              backgroundColor: colors.deepNavy,
+              borderColor: colors.border,
+            },
+          ]}
+          onPress={(e) => e.stopPropagation()}
+        >
+          <Text
+            style={[
+              styles.modalTitle,
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            Just how many minutes?
+          </Text>
+          <Text
+            style={[
+              styles.modalHint,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            Meditations will shuffle and stop after the time is up.
+          </Text>
+          <View style={styles.modalOptions}>
+            {TIMED_DURATION_OPTIONS_MIN.map((n) => {
+              const selected = n === currentMin;
+              return (
+                <Pressable
+                  key={n}
+                  onPress={() => onSelect(n)}
+                  style={({ pressed }) => [
+                    styles.modalOption,
+                    {
+                      backgroundColor: selected
+                        ? "rgba(212,175,55,0.18)"
+                        : "rgba(255,255,255,0.04)",
+                      borderColor: selected
+                        ? "rgba(212,175,55,0.55)"
+                        : colors.border,
+                      opacity: pressed ? 0.8 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.modalOptionText,
+                      {
+                        color: selected ? colors.gold : colors.cream,
+                        fontFamily: "Inter_600SemiBold",
+                      },
+                    ]}
+                  >
+                    {n} min
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </Pressable>
+      </Pressable>
+    </Modal>
   );
 }
 
@@ -652,6 +801,51 @@ const styles = StyleSheet.create({
   },
   emptyBtnText: {
     fontSize: 14,
+    letterSpacing: 0.2,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    justifyContent: "flex-end",
+  },
+  modalSheet: {
+    paddingHorizontal: 24,
+    paddingTop: 24,
+    paddingBottom: 36,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    gap: 8,
+  },
+  modalTitle: {
+    fontSize: 18,
+    lineHeight: 24,
+    letterSpacing: -0.2,
+  },
+  modalHint: {
+    fontSize: 13,
+    lineHeight: 18,
+    marginBottom: 8,
+  },
+  modalOptions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+    marginTop: 8,
+  },
+  modalOption: {
+    flexBasis: "47%",
+    flexGrow: 1,
+    paddingVertical: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  modalOptionText: {
+    fontSize: 15,
     letterSpacing: 0.2,
   },
 });

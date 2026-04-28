@@ -70,6 +70,19 @@ export default function OnboardingPracticeScreen() {
         <ProgressDots step={3} colors={colors} />
 
         <View style={styles.body}>
+          {/* Task #389 — surface the new timed-default value prop right
+              up top so first-launch users immediately understand the
+              "10 minutes a day" framing the Library primary now leads
+              with. The existing "Your Daily Practice" title stays as
+              the section header just below. */}
+          <Text
+            style={[
+              styles.headline,
+              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            Just 10 minutes a day
+          </Text>
           <Text
             style={[
               styles.title,
@@ -216,6 +229,16 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   body: { flex: 1, paddingVertical: 8 },
+  // Headline above the section title — small uppercase eyebrow that
+  // reads as a value-prop banner ("Just 10 minutes a day") without
+  // competing with the page title for hierarchy.
+  headline: {
+    fontSize: 13,
+    lineHeight: 18,
+    letterSpacing: 1.4,
+    textTransform: "uppercase",
+    marginBottom: 8,
+  },
   title: {
     fontSize: 30,
     lineHeight: 36,

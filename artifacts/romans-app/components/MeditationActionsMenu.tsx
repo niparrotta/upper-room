@@ -44,7 +44,12 @@ export function MeditationActionsMenu({
 }: Props) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { addToQueue, loopMeditation } = useMeditation();
+  const {
+    addToQueue,
+    loopMeditation,
+    startTimedFromHere,
+    timedDurationMin,
+  } = useMeditation();
 
   const meditation =
     meditationIndex !== null && meditationIndex >= 0
@@ -62,6 +67,16 @@ export function MeditationActionsMenu({
     if (meditationIndex === null) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     loopMeditation(meditationIndex);
+    onClose();
+  };
+
+  // Task #389 — start a timed shuffle pinned with this meditation
+  // first, then auto-stop at the next track boundary after the
+  // user's window elapses.
+  const handleTimedFromHere = () => {
+    if (meditationIndex === null) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    startTimedFromHere(meditationIndex);
     onClose();
   };
 
@@ -116,6 +131,12 @@ export function MeditationActionsMenu({
             icon="plus-circle"
             label="Add to Queue"
             onPress={handleAddToQueue}
+            colors={colors}
+          />
+          <ActionRow
+            icon="clock"
+            label={`Play ${timedDurationMin} minutes from here`}
+            onPress={handleTimedFromHere}
             colors={colors}
           />
           <ActionRow

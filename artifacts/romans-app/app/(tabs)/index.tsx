@@ -6,6 +6,7 @@ import React from "react";
 import {
   Image,
   LayoutAnimation,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -85,6 +86,10 @@ export default function LibraryScreen() {
     isPreparing,
     preparingTitle,
     loopAll,
+    loopAllTimed,
+    playAll,
+    timedDurationMin,
+    timedRemainingMs,
     stopPlayback,
     customAudioSyncing,
   } = useMeditation();
@@ -220,16 +225,45 @@ export default function LibraryScreen() {
 
   // Active when the live queue is the full playable catalogue AND the
   // queue-loop mode is engaged — i.e. this is the looping full-catalogue
-  // session started by the Loop All Meditations button. Mood/playlist
-  // loops set loopMode === "queue" too, but their queues won't match the
-  // full playable list so they don't trigger this state.
+  // session started by the "Loop continuously" overflow option. Mood
+  // and playlist loops also set loopMode === "queue" but their queues
+  // won't match the full playable list so they won't trigger this.
   const isLoopAllActive =
     isPlaying &&
     queuesMatch(currentQueue, playableAllIndices) &&
     loopMode === "queue";
 
-  const handleLoopAll = () => {
+  // Active when the user is mid-session on the timed "Just X minutes"
+  // shuffle started from the Library primary. The queue is the full
+  // playable catalogue (in shuffled order) and loopMode is "timed".
+  // Timed sessions started from a card via "Play X minutes from here"
+  // share the same playable queue (same set, different order) and so
+  // also flip this active — which is the right behavior since the
+  // primary's pause control should stop any in-flight timed session.
+  const isTimedAllActive =
+    isPlaying &&
+    currentQueue.length === playableAllIndices.length &&
+    loopMode === "timed";
+
+  // "Just X minutes" — primary library entry point (task #389). Calls
+  // `loopAllTimed`, which shuffles the playable catalogue and
+  // auto-stops at the first track boundary after the user's window
+  // (default 10 min) elapses. Tapping again while a timed session is
+  // active stops playback so the button doubles as a pause control.
+  const handleTimedAll = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (isTimedAllActive) {
+      stopPlayback();
+      return;
+    }
+    loopAllTimed();
+  };
+
+  // "Loop continuously" — overflow option that preserves the legacy
+  // Loop-All-Meditations behavior for users who want an open-ended
+  // session without a timer.
+  const handleLoopAll = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     if (isLoopAllActive) {
       stopPlayback();
       return;
@@ -238,9 +272,35 @@ export default function LibraryScreen() {
     // (locked premium tracks for non-premium users — see
     // `filterPlayableIndices` in MeditationContext) and preserves the
     // chosen-meditation-first ordering for users with a custom voice,
-    // so this stays a single call. Looping is enabled so playback
-    // wraps from the last meditation back to the first indefinitely.
+    // so this stays a single call.
     loopAll();
+  };
+
+  // "Play once" — overflow option that walks the playable catalogue
+  // a single time and stops naturally at the end (no looping, no
+  // timer). Reuses the existing `playAll` helper.
+  const handlePlayOnce = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    playAll();
+  };
+
+  // Overflow chevron sits next to the primary "Play X minutes" button
+  // and opens a small modal with the two alternative session shapes.
+  const [showSessionOptions, setShowSessionOptions] = React.useState(false);
+  const openSessionOptions = () => {
+    Haptics.selectionAsync();
+    setShowSessionOptions(true);
+  };
+  const closeSessionOptions = () => setShowSessionOptions(false);
+
+  // Live MM:SS countdown shown under the primary button while a timed
+  // session is in flight. Mirrors the player's loop pill so the
+  // remaining-time signal is consistent across surfaces.
+  const formatRemaining = (ms: number) => {
+    const total = Math.max(0, Math.ceil(ms / 1000));
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return `${m}:${s.toString().padStart(2, "0")}`;
   };
 
   const handleCreatePlaylist = () => {
@@ -959,92 +1019,138 @@ export default function LibraryScreen() {
           </>
         ) : null}
 
-        {/* Loop All Meditations — primary entry point for signed-in
-            users; demoted to a secondary action for signed-out
-            visitors (see task-215) where the voice CTA above takes
-            the primary slot. Starts the full playable catalogue with
-            queue-loop enabled so playback wraps indefinitely until
-            the user taps again to stop. The trailing repeat icon and
-            the caption underneath signal the looping behavior so new
-            users aren't surprised when playback wraps past the last
-            meditation (see task-197). */}
-        <Pressable
-          onPress={handleLoopAll}
-          accessibilityRole="button"
-          accessibilityLabel={
-            isSignedOut
-              ? isLoopAllActive
+        {/* Library primary CTA. Task #389 swaps this from "Loop All
+            Meditations" to "Just X minutes" — a shuffled, timed
+            session over the full playable catalogue that auto-stops
+            after the user's window (default 10 min). The chevron
+            sitting flush to the right opens a small overflow menu
+            with the alternative session shapes ("Loop continuously"
+            and "Play once") so users who want the legacy behaviors
+            still have a single-tap path to them. Signed-out visitors
+            keep the original outlined "Loops continuously" treatment
+            since the voice CTA above already owns the primary slot —
+            adding the timer overflow here would only crowd the
+            secondary action (see task-215). */}
+        {isSignedOut ? (
+          <Pressable
+            onPress={handleLoopAll}
+            accessibilityRole="button"
+            accessibilityLabel={
+              isLoopAllActive
                 ? "Pause — looping continuously"
                 : "Play — loops continuously"
-              : "Loop All Meditations"
-          }
-          accessibilityHint={
-            isLoopAllActive
-              ? "Looping all meditations. Tap to stop."
-              : "Plays every meditation and loops continuously until you stop."
-          }
-          accessibilityState={{ selected: isLoopAllActive }}
-          style={({ pressed }) => [
-            // Signed-in users keep the existing solid-gold primary
-            // styling. Signed-out users get an outlined / lower-emphasis
-            // treatment so the voice CTA above reads as the primary
-            // action and this reads clearly as a secondary "if you'd
-            // rather just listen" option. Behavior is identical in
-            // both cases — same handler, same loop semantics.
-            isSignedOut ? styles.startBtnSecondary : styles.startBtnPrimary,
-            isSignedOut
-              ? {
-                  backgroundColor: "transparent",
-                  borderColor: "rgba(212,175,55,0.55)",
-                  opacity: pressed ? 0.7 : 1,
-                }
-              : {
+            }
+            accessibilityHint={
+              isLoopAllActive
+                ? "Looping all meditations. Tap to stop."
+                : "Plays every meditation and loops continuously until you stop."
+            }
+            accessibilityState={{ selected: isLoopAllActive }}
+            style={({ pressed }) => [
+              styles.startBtnSecondary,
+              {
+                backgroundColor: "transparent",
+                borderColor: "rgba(212,175,55,0.55)",
+                opacity: pressed ? 0.7 : 1,
+              },
+            ]}
+          >
+            <Feather
+              name={isLoopAllActive ? "pause" : "play"}
+              size={15}
+              color={colors.gold}
+            />
+            <Text
+              style={[
+                styles.startBtnPrimaryText,
+                {
+                  color: colors.gold,
+                  fontFamily: "Inter_600SemiBold",
+                  flexShrink: 1,
+                  textAlign: "center",
+                },
+              ]}
+              numberOfLines={2}
+            >
+              {isLoopAllActive
+                ? "Pause — looping continuously"
+                : "Play — loops continuously"}
+            </Text>
+            <Feather name="repeat" size={13} color={colors.gold} />
+          </Pressable>
+        ) : (
+          <View style={styles.timedPrimaryRow}>
+            <Pressable
+              onPress={handleTimedAll}
+              accessibilityRole="button"
+              accessibilityLabel={
+                isTimedAllActive
+                  ? `Pause — ${timedDurationMin} minute session`
+                  : `Play ${timedDurationMin} minutes`
+              }
+              accessibilityHint={
+                isTimedAllActive
+                  ? "Tap to stop the timed session."
+                  : `Shuffles meditations and stops after ${timedDurationMin} minutes.`
+              }
+              accessibilityState={{ selected: isTimedAllActive }}
+              style={({ pressed }) => [
+                styles.startBtnPrimary,
+                styles.timedPrimaryBtn,
+                {
                   backgroundColor: colors.gold,
                   opacity: pressed ? 0.85 : 1,
                 },
-          ]}
-        >
-          <Feather
-            name={isLoopAllActive ? "pause" : "play"}
-            size={15}
-            color={isSignedOut ? colors.gold : colors.deepNavy}
-          />
-          <Text
-            // flexShrink lets the longer signed-out label
-            // ("Play — loops continuously") give way on narrow screens
-            // and wrap to a second line rather than push the trailing
-            // repeat glyph off the row (see task-325).
-            style={[
-              styles.startBtnPrimaryText,
-              {
-                color: isSignedOut ? colors.gold : colors.deepNavy,
-                fontFamily: "Inter_600SemiBold",
-                flexShrink: 1,
-                textAlign: "center",
-              },
-            ]}
-            numberOfLines={2}
-          >
-            {isSignedOut
-              ? isLoopAllActive
-                ? "Pause — looping continuously"
-                : "Play — loops continuously"
-              : "Loop All Meditations"}
-          </Text>
-          {/* Trailing repeat glyph reinforces the looping behavior at a
-              glance — the word "Loop" alone reads as a one-shot action
-              to many users. */}
-          <Feather
-            name="repeat"
-            size={13}
-            color={isSignedOut ? colors.gold : colors.deepNavy}
-          />
-        </Pressable>
-        {/* Caption row reinforces the looping behavior under the button.
-            For signed-out users this message is now baked into the
-            button label itself (see task-325), so we only render the
-            standalone caption for signed-in users to avoid duplicating
-            the same copy twice on the guest view. */}
+              ]}
+            >
+              <Feather
+                name={isTimedAllActive ? "pause" : "play"}
+                size={15}
+                color={colors.deepNavy}
+              />
+              <Text
+                style={[
+                  styles.startBtnPrimaryText,
+                  {
+                    color: colors.deepNavy,
+                    fontFamily: "Inter_600SemiBold",
+                    flexShrink: 1,
+                    textAlign: "center",
+                  },
+                ]}
+                numberOfLines={2}
+              >
+                {isTimedAllActive
+                  ? `Pause — ${timedDurationMin} min`
+                  : `Play ${timedDurationMin} minutes`}
+              </Text>
+              <Feather name="clock" size={13} color={colors.deepNavy} />
+            </Pressable>
+            <Pressable
+              onPress={openSessionOptions}
+              accessibilityRole="button"
+              accessibilityLabel="More session options"
+              accessibilityHint="Choose Loop continuously or Play once"
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.timedOverflowBtn,
+                {
+                  backgroundColor: "rgba(212,175,55,0.15)",
+                  borderColor: "rgba(212,175,55,0.55)",
+                  opacity: pressed ? 0.7 : 1,
+                },
+              ]}
+            >
+              <Feather name="chevron-down" size={18} color={colors.gold} />
+            </Pressable>
+          </View>
+        )}
+        {/* Caption row. Three states:
+              • signed-in + timed session running → live "X:XX left" countdown
+              • signed-in + loop-all running → "Looping continuously — tap to stop"
+              • signed-in + idle → short helper for the timed primary
+            Signed-out users keep the message baked into their button label
+            so we don't render a redundant caption for them. */}
         {!isSignedOut ? (
           <View
             style={styles.loopAllCaption}
@@ -1052,7 +1158,13 @@ export default function LibraryScreen() {
             importantForAccessibility="no-hide-descendants"
           >
             <Feather
-              name={isLoopAllActive ? "refresh-cw" : "repeat"}
+              name={
+                isTimedAllActive
+                  ? "clock"
+                  : isLoopAllActive
+                    ? "refresh-cw"
+                    : "clock"
+              }
               size={11}
               color={colors.creamMuted}
             />
@@ -1065,9 +1177,11 @@ export default function LibraryScreen() {
                 },
               ]}
             >
-              {isLoopAllActive
-                ? "Looping continuously — tap to stop"
-                : "Loops continuously until you stop"}
+              {isTimedAllActive
+                ? `${formatRemaining(timedRemainingMs)} left — tap to stop`
+                : isLoopAllActive
+                  ? "Looping continuously — tap to stop"
+                  : "Shuffles and stops after the time is up"}
             </Text>
           </View>
         ) : null}
@@ -1338,6 +1452,120 @@ export default function LibraryScreen() {
         source="library"
         onClose={() => setUpgradePromptFor(null)}
       />
+
+      {/* Overflow modal for the Library primary — surfaces the legacy
+          "Loop continuously" and "Play once" session shapes alongside
+          the new timed default (task #389). Bottom-sheet style so it
+          feels like a contextual menu rather than a full-screen route. */}
+      <Modal
+        visible={showSessionOptions}
+        animationType="fade"
+        transparent
+        onRequestClose={closeSessionOptions}
+      >
+        <Pressable
+          style={styles.sessionModalBackdrop}
+          onPress={closeSessionOptions}
+        >
+          <Pressable
+            style={[
+              styles.sessionModalSheet,
+              {
+                backgroundColor: colors.deepNavy,
+                borderColor: colors.border,
+              },
+            ]}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <Text
+              style={[
+                styles.sessionModalTitle,
+                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Listen another way
+            </Text>
+            <Pressable
+              onPress={() => {
+                closeSessionOptions();
+                handleLoopAll();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Loop continuously"
+              accessibilityHint="Plays every meditation and loops until you stop."
+              style={({ pressed }) => [
+                styles.sessionModalOption,
+                {
+                  borderColor: colors.border,
+                  opacity: pressed ? 0.7 : 1,
+                },
+              ]}
+            >
+              <Feather name="repeat" size={18} color={colors.gold} />
+              <View style={styles.sessionModalOptionText}>
+                <Text
+                  style={[
+                    styles.sessionModalOptionTitle,
+                    { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                  ]}
+                >
+                  Loop continuously
+                </Text>
+                <Text
+                  style={[
+                    styles.sessionModalOptionHint,
+                    {
+                      color: colors.creamMuted,
+                      fontFamily: "Inter_400Regular",
+                    },
+                  ]}
+                >
+                  Wraps from the last meditation back to the first
+                </Text>
+              </View>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                closeSessionOptions();
+                handlePlayOnce();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Play once"
+              accessibilityHint="Plays every meditation a single time and stops."
+              style={({ pressed }) => [
+                styles.sessionModalOption,
+                {
+                  borderColor: colors.border,
+                  opacity: pressed ? 0.7 : 1,
+                },
+              ]}
+            >
+              <Feather name="play" size={18} color={colors.gold} />
+              <View style={styles.sessionModalOptionText}>
+                <Text
+                  style={[
+                    styles.sessionModalOptionTitle,
+                    { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                  ]}
+                >
+                  Play once
+                </Text>
+                <Text
+                  style={[
+                    styles.sessionModalOptionHint,
+                    {
+                      color: colors.creamMuted,
+                      fontFamily: "Inter_400Regular",
+                    },
+                  ]}
+                >
+                  Walks the catalogue a single time and stops
+                </Text>
+              </View>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -1531,6 +1759,74 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   startBtnPrimaryText: { fontSize: 14, letterSpacing: 0.2 },
+  // Row container for the timed primary + chevron overflow. Uses
+  // marginTop so the timed button slots into the same vertical
+  // rhythm as the legacy single primary did, and aligns the chevron
+  // pill flush against the right edge of the row.
+  timedPrimaryRow: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: 8,
+    marginTop: 16,
+  },
+  // The primary button itself drops `marginTop` because the row
+  // container above already owns the spacing — without this override
+  // the button would inherit the 16px top margin from
+  // `startBtnPrimary` and double-space.
+  timedPrimaryBtn: {
+    flex: 1,
+    marginTop: 0,
+  },
+  timedOverflowBtn: {
+    width: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sessionModalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    justifyContent: "flex-end",
+  },
+  sessionModalSheet: {
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    paddingBottom: 36,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    gap: 10,
+  },
+  sessionModalTitle: {
+    fontSize: 16,
+    lineHeight: 22,
+    letterSpacing: -0.1,
+    marginBottom: 4,
+  },
+  sessionModalOption: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  sessionModalOptionText: {
+    flex: 1,
+    gap: 2,
+  },
+  sessionModalOptionTitle: {
+    fontSize: 15,
+    letterSpacing: 0.1,
+  },
+  sessionModalOptionHint: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
   // Caption sitting just under the Loop All Meditations button. Pairs a
   // small repeat/refresh glyph with a short line of helper copy so users
   // know the queue keeps looping past the last meditation until they
