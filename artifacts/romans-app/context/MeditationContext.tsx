@@ -1793,10 +1793,13 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   //
   // Custom-voice cache lifecycle:
   //   • If the signed-in user has a customVoiceId, drop any other custom
-  //     voices we still have on disk (different account / re-recorded voice)
-  //     and warm the in-memory cache for the chosen meditation. If the file
-  //     is missing locally (fresh install / cleared cache), regenerate it
-  //     in the background so the user voice is restored on sign-in.
+  //     voices we still have on disk (different account / re-recorded
+  //     voice) and download anything the server already has stored under
+  //     this voice. Task #486: if the chosen meditation is missing both
+  //     locally AND from the server's listing we do NOT auto-regenerate
+  //     here — ElevenLabs generation only ever happens in response to a
+  //     direct user tap. The playback resolver falls back to the bundled
+  //     narrator and a server-side restore fires on the next play tap.
   //   • If we have no customVoiceId (signed out, or never recorded), keep
   //     existing custom files on disk so signing back in to the same
   //     account immediately restores the user voice.
@@ -1811,7 +1814,6 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   useEffect(() => {
     const userId = user?.id ?? null;
     const customVoiceId = user?.customVoiceId ?? null;
-    const chosenId = user?.chosenMeditationId ?? null;
     if (!userId || !token) return;
     // Dedupe key includes `tier` so that a free→premium upgrade mid-
     // session re-runs the rehydrate (task-403 audit). The server's
@@ -1918,32 +1920,12 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       } catch (err) {
         console.warn("[Audio] post-rehydrate count failed:", err);
       }
-      if (cancelled || !chosenId) return;
-
-      // 2) Last-resort: if the chosen meditation still isn't on disk
-      //    after the server pull (e.g. the user recorded their voice
-      //    but never generated this one, or the cloud row was lost
-      //    pre-task-236 and we are about to self-heal), regenerate it.
-      //    This is the only path here that may incur an ElevenLabs
-      //    charge; the server's lock exception covers a re-render of
-      //    the user's already-chosen meditation without burning their
-      //    free credit again.
-      const meditation = MEDITATIONS.find((m) => m.id === chosenId);
-      if (!meditation) return;
-      const existing = await getCustomVoiceUri(
-        meditation.id,
-        customVoiceId,
-        meditation.textVersion,
-      ).catch(() => null);
-      if (existing || cancelled) return;
-      generateAndSaveCustomAudio(
-        meditation.id,
-        customVoiceId,
-        meditation.textVersion,
-        token,
-      ).catch((err) => {
-        console.warn("[Audio] background re-hydrate failed:", err);
-      });
+      // Task #486: we deliberately do NOT regenerate the chosen
+      // meditation here when it's missing both locally AND from the
+      // server's listing. ElevenLabs generation may only happen as the
+      // direct response to a user tap. If the chosen meditation isn't
+      // on disk yet, the playback resolver silently falls back to the
+      // bundled narrator until the user taps Play / Generate themselves.
     })();
 
     return () => {
@@ -2442,6 +2424,12 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   // restore before falling back to the bundled narrator. Concurrent
   // calls for the same meditation share the same in-flight promise via
   // the dedupe map — a tap-storm cannot stack duplicate fetches.
+  // Contract (task-486): this helper MUST only DOWNLOAD bytes the
+  // server already has (`downloadAndSaveCustomAudio` →
+  // GET /api/meditations/audio/:id). It MUST NEVER call
+  // `generateAndSaveCustomAudio` or any other path that hits
+  // ElevenLabs. ElevenLabs generation is restricted to direct user
+  // taps; see `assertUserInitiated` in audioGenerationService.ts.
   const triggerBackgroundCustomRestore = useCallback(
     (meditation: Meditation): Promise<boolean> => {
       const customVoiceId = customVoiceIdRef.current;
@@ -2792,12 +2780,16 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
               downloaded += 1;
               succeeded += 1;
             } else {
+              // Task #486: bulk generate is reached only via an
+              // explicit "Generate all" tap in Profile / Upgrade —
+              // tag the call as user-initiated so the generation
+              // chokepoint allows it through.
               await generateAndSaveCustomAudio(
                 meditation.id,
                 startVoiceId,
                 meditation.textVersion,
                 startToken,
-                runId,
+                { trigger: "user-tap", runId },
               );
               succeeded += 1;
             }
@@ -3156,11 +3148,17 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       const customVoiceId = customVoiceIdOverride ?? customVoiceIdRef.current;
       if (!meditation || !customVoiceId) return null;
       try {
+        // Task #486: invoked exclusively from the explicit
+        // per-meditation "Generate" callback (Profile / Upgrade
+        // single-tap and the post-record-voice initial generate) —
+        // tag the call as user-initiated so the generation chokepoint
+        // allows it through.
         const uri = await generateAndSaveCustomAudio(
           meditation.id,
           customVoiceId,
           meditation.textVersion,
           token,
+          { trigger: "user-tap" },
         );
         // Pre-populate the refs too so the very next playback tick already
         // resolves to the custom voice without waiting for the auth-driven

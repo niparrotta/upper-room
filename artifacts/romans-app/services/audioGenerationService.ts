@@ -185,22 +185,65 @@ export async function getCustomVoiceUri(
 }
 
 // ─── Custom voice generator (explicit, requires auth) ─────────────────────
+//
+// Task #486: ElevenLabs generation MUST only happen as the direct
+// response to a user tap (record-voice + initial generate, the explicit
+// per-meditation generate button, or the bulk "generate all" flow in
+// Profile/Upgrade). To make this impossible to regress accidentally
+// from a `useEffect`, AppState listener, sign-in handler, or other
+// automatic trigger we require every caller to pass an explicit
+// `{ trigger: "user-tap" }` opts object. A missing or wrong trigger
+// throws in dev (so the bug is screaming-loud in code review and
+// during QA) and is a no-op returning `null` in prod (so a regression
+// shipped to production cannot quietly burn ElevenLabs credit).
+
+export interface GenerateAudioRequest {
+  /**
+   * Acknowledgement that this call is the direct consequence of a
+   * user tap. The literal string is intentional — a renamed enum
+   * member would silently still typecheck, but a literal makes the
+   * call site read like a contract at every grep hit.
+   */
+  trigger: "user-tap";
+  /**
+   * Optional bulk-run id (Task #441). When the same `runId` accompanies
+   * every call inside one "regenerate all" sweep, the server coalesces
+   * those N renders into a single monthly-quota slot. Singletons (e.g.
+   * the explicit single-meditation generate callback) leave this
+   * `undefined` so each call costs its own slot.
+   */
+  runId?: string | null;
+}
+
+/**
+ * Runtime chokepoint enforcing the user-initiated contract. Lives
+ * inside `generateAndSaveCustomAudio` itself so wrappers cannot bypass
+ * it by importing the underlying `apiGenerateAudio` directly — every
+ * client-side path to ElevenLabs flows through this function.
+ */
+function assertUserInitiated(request: GenerateAudioRequest | undefined): boolean {
+  if (request && request.trigger === "user-tap") return true;
+  const msg =
+    "[AudioGen] BLOCKED: generateAndSaveCustomAudio called without " +
+    "{ trigger: \"user-tap\" }. ElevenLabs generation is only allowed " +
+    "from a direct user tap (record-voice / explicit generate / bulk " +
+    "generate). See task-486.";
+  if (typeof __DEV__ !== "undefined" && __DEV__) {
+    throw new Error(msg);
+  }
+  console.warn(msg);
+  return false;
+}
 
 export async function generateAndSaveCustomAudio(
   meditationId: string,
   customVoiceId: string,
   textVersion: string,
   token: string,
-  /**
-   * Optional bulk-run id (Task #441). When the same `runId` accompanies
-   * every call inside one "regenerate all" sweep, the server coalesces
-   * those N renders into a single monthly-quota slot. Singletons (e.g.
-   * Profile single-meditation re-render, if ever re-introduced) leave
-   * this `undefined` so each call costs its own slot.
-   */
-  runId?: string | null,
-): Promise<string> {
-  const data = await apiGenerateAudio(token, meditationId, runId);
+  request: GenerateAudioRequest,
+): Promise<string | null> {
+  if (!assertUserInitiated(request)) return null;
+  const data = await apiGenerateAudio(token, meditationId, request.runId ?? null);
   const cacheKey = audioCacheKey(meditationId, "custom", textVersion, customVoiceId);
   return saveGeneratedAudio(cacheKey, data);
 }
