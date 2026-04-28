@@ -175,9 +175,11 @@ function GatedNav() {
   //
   // Also (re)compute the smart-reminder schedule on the same trigger
   // so a fresh sign-in immediately picks up the new user's
-  // hasOwnVoice profile and the existing opt-in flag (if any). The
-  // scheduler is a no-op when reminders haven't been enabled yet, so
-  // there's no risk of nudging a brand new account.
+  // hasOwnVoice profile and the device's stored reminder preference.
+  // Since Task #485 (default-on for new users), the scheduler will
+  // fire for any account whose preference is `unset` or `on` and
+  // whose OS notification permission is granted — explicit opt-outs
+  // (`off`) are still respected and remain a no-op.
   useEffect(() => {
     if (!ENABLE_STARTUP_SERVICES) return;
     if (!authReady) return;

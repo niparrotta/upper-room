@@ -69,7 +69,7 @@ import {
   enableSmartReminders,
   getNotificationPermissionStatus,
   getReminderPromptShown,
-  getRemindersEnabled,
+  getRemindersPreference,
   markReminderPromptShown,
 } from "@/services/notifications";
 import {
@@ -1056,17 +1056,21 @@ export default function ProfileScreen() {
     router.push("/paywall");
   };
 
-  // ─── Daily reminders (Task #371) ────────────────────────────────────────
+  // ─── Daily reminders (Task #371, default-on rollout in Task #485) ───────
   //
-  // `remindersOn` mirrors the persisted opt-in toggle, hydrated on
-  // mount. `remindersBusy` blocks concurrent toggles while the OS
-  // permission sheet / scheduler call is in-flight. `promptVisible`
-  // gates the calm in-app permission prompt — surfaced when the user
-  // opens Profile, has a custom voice (i.e. has reached the "Your
-  // Voice" section organically), the OS perm is undetermined, and the
-  // prompt has not been shown before. The first-listen path inside
-  // MeditationContext uses the same AsyncStorage flag so the prompt
-  // never double-fires.
+  // `remindersOn` mirrors the *effective* state of the toggle: it's
+  // ON when the user is in the explicit `on` state OR the implicit
+  // `unset` (default-on) state AND the OS notification permission is
+  // granted. It reads OFF when the user has explicitly opted out OR
+  // the OS-level permission isn't granted — so the toggle never lies
+  // about whether reminders will actually fire. `remindersBusy`
+  // blocks concurrent toggles while the OS permission sheet /
+  // scheduler call is in-flight. `promptVisible` gates the calm
+  // in-app permission prompt — now suppressed for the default-on
+  // path, only surfaced for the unusual case where the OS perm is
+  // still undetermined AND the user previously opted out (i.e. the
+  // only situation where there's actually something useful to ask
+  // about).
   const [remindersOn, setRemindersOn] = useState(false);
   const [remindersBusy, setRemindersBusy] = useState(false);
   const [promptVisible, setPromptVisible] = useState(false);
@@ -1076,35 +1080,49 @@ export default function ProfileScreen() {
     if (Platform.OS === "web") return;
     let cancelled = false;
     (async () => {
-      const enabled = await getRemindersEnabled();
-      if (!cancelled) setRemindersOn(enabled);
+      const [pref, status] = await Promise.all([
+        getRemindersPreference(),
+        getNotificationPermissionStatus(),
+      ]);
+      if (cancelled) return;
+      // Show ON when the user is on the default-on path (`unset`) or
+      // explicitly opted in (`on`) AND the OS will actually deliver
+      // the notification. Anything else reads OFF so the UI stays
+      // honest about whether reminders fire.
+      const effectiveOn =
+        (pref === "unset" || pref === "on") && status === "granted";
+      setRemindersOn(effectiveOn);
     })();
     return () => {
       cancelled = true;
     };
   }, []);
 
-  // Surface the calm prompt the first time a signed-in user lands on
-  // Profile while their voice section is visible (i.e. they've
-  // engaged enough that asking about reminders feels relevant rather
-  // than premature). Single-fire — `markReminderPromptShown` runs
-  // from both branches of the prompt below.
+  // Surface the calm prompt only in the narrow case where it's
+  // actually useful: the OS hasn't asked the user yet AND the user
+  // has explicitly opted out at some point (so they're effectively
+  // off, but a single permission grant could flip them back on).
+  // For the default-on majority, we don't ask people to enable
+  // something that's already on — see Task #485.
   useEffect(() => {
     if (Platform.OS === "web") return;
     if (!user) return;
     let cancelled = false;
     (async () => {
-      const [shown, status, enabled] = await Promise.all([
+      const [shown, status, pref] = await Promise.all([
         getReminderPromptShown(),
         getNotificationPermissionStatus(),
-        getRemindersEnabled(),
+        getRemindersPreference(),
       ]);
       if (cancelled) return;
       if (shown) return;
-      if (enabled) return;
       // Only surface when the OS hasn't asked the user yet — prompting
-      // a user who already denied would just waste a slot.
+      // a user who already granted or denied would just waste a slot.
       if (status !== "undetermined") return;
+      // Default-on (`unset`) and explicit-on users don't need the
+      // prompt — they're either already enabled or will be the
+      // moment OS permission is granted.
+      if (pref !== "off") return;
       setPromptVisible(true);
     })();
     return () => {

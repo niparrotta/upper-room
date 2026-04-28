@@ -34,6 +34,10 @@ import {
   onboardingLayout,
 } from "@/components/onboarding/OnboardingShared";
 import { useColors } from "@/hooks/useColors";
+import {
+  getRemindersPreference,
+  scheduleNextSmartReminder,
+} from "@/services/notifications";
 
 export default function OnboardingWelcomeScreen() {
   const colors = useColors();
@@ -49,10 +53,28 @@ export default function OnboardingWelcomeScreen() {
       } catch {}
       // Notifications prompt — only fire when the OS hasn't already
       // decided. Whether granted or denied we proceed to Screen 2.
+      //
+      // Task #485: when the user grants the permission here (and
+      // hasn't explicitly opted out previously) kick off the smart
+      // reminder scheduler immediately so the next reminder is
+      // queued for the new install — without waiting for the next
+      // foreground transition or sign-in. The user is typically not
+      // signed in yet at this point, so `hasOwnVoice: false` is the
+      // correct personalization pool for the first reminder; the
+      // schedule will be re-evaluated on sign-in (`_layout.tsx`)
+      // once the auth context knows the real `customVoiceId`.
       try {
         const existing = await Notifications.getPermissionsAsync();
-        if (existing.status !== "granted" && existing.status !== "denied") {
-          await Notifications.requestPermissionsAsync();
+        let status = existing.status;
+        if (status !== "granted" && status !== "denied") {
+          const result = await Notifications.requestPermissionsAsync();
+          status = result.status;
+        }
+        if (status === "granted") {
+          const pref = await getRemindersPreference();
+          if (pref !== "off") {
+            void scheduleNextSmartReminder({ hasOwnVoice: false });
+          }
         }
       } catch (err) {
         console.warn("[OnboardingWelcome] notifications request failed:", err);

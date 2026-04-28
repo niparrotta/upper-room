@@ -392,18 +392,50 @@ export async function cancelSmartReminders(): Promise<void> {
   }
 }
 
-/** Whether the user has enabled the daily-reminders toggle in Profile.
- *  Default `false` — the scheduler only ever fires for users who have
- *  opted in (either via the in-app prompt or the Profile toggle). */
-export async function getRemindersEnabled(): Promise<boolean> {
+/**
+ * Tri-state for the persisted daily-reminders preference (Task #485):
+ *   • `unset` — the user has never explicitly chosen. Treated as ON
+ *     for scheduling purposes so new installs that grant the OS
+ *     notification permission start receiving reminders right away.
+ *   • `on`    — the user explicitly enabled reminders (Profile toggle
+ *     or the in-app prompt).
+ *   • `off`   — the user explicitly disabled reminders. Always
+ *     respected; the default-on behavior never silently re-enables
+ *     reminders for someone who opted out.
+ *
+ * The legacy storage scheme (`"1"` / `"0"`) maps to `on` / `off`
+ * respectively, so existing users keep the exact choice they made
+ * before this change shipped.
+ */
+export type RemindersPreference = "unset" | "on" | "off";
+
+export async function getRemindersPreference(): Promise<RemindersPreference> {
   try {
     const v = await AsyncStorage.getItem(KEY_REMINDERS_ENABLED);
-    return v === "1";
+    if (v === "1") return "on";
+    if (v === "0") return "off";
+    return "unset";
   } catch {
-    return false;
+    return "unset";
   }
 }
 
+/** Whether the daily-reminders feature should be treated as enabled
+ *  for scheduling purposes. Returns true for both the explicit `on`
+ *  state and the implicit `unset` (default-on for new users) state.
+ *  Returns false only when the user has explicitly opted out.
+ *
+ *  This deliberately does NOT consult the OS permission status — the
+ *  scheduler checks that separately so that flipping the OS setting
+ *  doesn't require us to mutate the persisted preference. */
+export async function getRemindersEnabled(): Promise<boolean> {
+  const pref = await getRemindersPreference();
+  return pref !== "off";
+}
+
+/** Persist an explicit on/off choice. Never writes the `unset` state —
+ *  callers that want to clear the preference (e.g. for tests) should
+ *  remove the underlying key directly. */
 export async function setRemindersEnabled(enabled: boolean): Promise<void> {
   try {
     await AsyncStorage.setItem(KEY_REMINDERS_ENABLED, enabled ? "1" : "0");
@@ -479,7 +511,10 @@ export async function requestNotificationPermission(): Promise<
  * No-op when:
  *   • Platform is web (we don't support web push).
  *   • OS notification permission is not granted.
- *   • The user has the Profile toggle off.
+ *   • The user has explicitly opted out via the Profile toggle
+ *     (preference === "off"). The default `unset` state is treated
+ *     as ON so new installs that grant the OS permission start
+ *     receiving reminders without an extra opt-in tap (Task #485).
  *
  * `hasOwnVoice` lets the caller pick the personalization pool — pass
  * `Boolean(user.customVoiceId)` from the auth context.
