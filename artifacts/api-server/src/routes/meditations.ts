@@ -794,6 +794,14 @@ router.post(
   // calls in the same run skip the increment but still proceed to
   // render. The reservation registry holds entries for an hour.
   //
+  // IMPORTANT: runId-coalescing is intentionally restricted to
+  // premium / unlimited users. Free users have a single monthly slot
+  // and we want that to mean "exactly one meditation rendered in your
+  // voice this month" — so for free users every /generate call must
+  // burn its own slot. The 2nd call in any free-user bulk run will
+  // therefore hit `lockedMonthlyCount >= cap` and return
+  // `monthly_quota_exceeded`, even if the same runId is reused.
+  //
   // On any downstream failure (ElevenLabs render or cloud persist) we
   // issue a refund tx that decrements the counter by one with a
   // `GREATEST(... - 1, 0)` floor — concurrency-safe.
@@ -803,7 +811,9 @@ router.post(
     | { kind: "denied"; reason: "monthly_quota_exceeded" };
 
   const runAlreadyReservesSlot =
-    runId !== null && isRunSlotAlreadyReserved(user.id, runId);
+    runId !== null &&
+    (isPremium || isUnlimited) &&
+    isRunSlotAlreadyReserved(user.id, runId);
 
   const reservation: Reservation = await db.transaction(async (tx) => {
     const lockedRows = await tx

@@ -852,13 +852,28 @@ export default function ProfileScreen() {
     return `${quotaRemaining} of ${quotaCap} ${noun} remaining this month.`;
   })();
 
-  // List of meditation ids the primary action should refresh. Free
-  // users only get the four `isFree` meditations; premium / unlimited
-  // users get every active meditation. Computed once so the button
-  // label can show the count.
+  // List of meditation ids the primary action should refresh.
+  //
+  // Free users get exactly ONE meditation rendered in their voice per
+  // month — matching the server's 1-slot monthly cap (the server no
+  // longer allows runId-coalescing for free users, so any extra items
+  // in this list would just hit `monthly_quota_exceeded` after the
+  // first success). We pick the user's chosen meditation when it is
+  // a free pick, otherwise the catalogue's first free meditation.
+  //
+  // Premium / unlimited users get every active meditation (their 3
+  // monthly slots can each be a full bulk run via runId coalescing).
   const refreshTargetIds = isPremium
     ? MEDITATIONS.map((m) => m.id)
-    : MEDITATIONS.filter((m) => m.isFree).map((m) => m.id);
+    : (() => {
+        const chosen = user?.chosenMeditationId
+          ? MEDITATIONS.find(
+              (m) => m.id === user.chosenMeditationId && m.isFree,
+            )
+          : null;
+        const pick = chosen ?? MEDITATIONS.find((m) => m.isFree) ?? null;
+        return pick ? [pick.id] : [];
+      })();
 
   /**
    * Long-press the Plan card to dump the active RC configuration +
@@ -2325,7 +2340,11 @@ export default function ProfileScreen() {
                       (!quotaUnlimited && quotaRemaining === 0)
                     }
                     accessibilityRole="button"
-                    accessibilityLabel={`Refresh ${refreshTargetIds.length} meditations in my voice`}
+                    accessibilityLabel={
+                      refreshTargetIds.length === 1
+                        ? "Refresh my meditation in my voice"
+                        : `Refresh ${refreshTargetIds.length} meditations in my voice`
+                    }
                     style={({ pressed }) => [
                       styles.btnPrimary,
                       {
@@ -2354,7 +2373,9 @@ export default function ProfileScreen() {
                         },
                       ]}
                     >
-                      {`Refresh all ${refreshTargetIds.length} in my voice`}
+                      {refreshTargetIds.length === 1
+                        ? "Refresh my meditation in my voice"
+                        : `Refresh all ${refreshTargetIds.length} in my voice`}
                     </Text>
                   </Pressable>
                 )}
