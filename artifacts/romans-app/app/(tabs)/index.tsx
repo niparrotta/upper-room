@@ -80,6 +80,7 @@ export default function LibraryScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const {
+    meditations,
     isPlaying,
     loopMode,
     currentQueue,
@@ -95,6 +96,17 @@ export default function LibraryScreen() {
     stopPlayback,
     customAudioSyncing,
   } = useMeditation();
+  // The "Show all (N)" label has to reflect the live catalogue size
+  // after the server sync / cache hydration mutates the in-place
+  // `MEDITATIONS` array (see MeditationContext task-347 sync). Reading
+  // through the context's `meditations` field — which the provider
+  // re-emits on every library tick — guarantees this screen re-renders
+  // when N changes, instead of relying on an indirect re-render of the
+  // module-scoped import. The same render path is used by all three
+  // Library view branches (signed-out, signed-in free, signed-in
+  // premium), so a single source here keeps the count consistent
+  // across tiers (task-456).
+  const meditationCount = meditations.length;
   const [syncBannerDismissed, setSyncBannerDismissed] = React.useState(false);
   // Re-arm the dismissal whenever a fresh sync starts (e.g. user signs
   // out and back in, or AppState foreground re-runs the rehydrate).
@@ -380,12 +392,11 @@ export default function LibraryScreen() {
   // so the visible 5 stay stable for free / premium users alike — the
   // collapse behavior is purely visual and doesn't reshape the list
   // around access tier (see task-188).
-  const canExpandMeditations =
-    MEDITATIONS.length > COLLAPSED_MEDITATION_COUNT;
+  const canExpandMeditations = meditationCount > COLLAPSED_MEDITATION_COUNT;
   const visibleMeditations = React.useMemo(() => {
-    if (!canExpandMeditations || allMeditationsExpanded) return MEDITATIONS;
-    return MEDITATIONS.slice(0, COLLAPSED_MEDITATION_COUNT);
-  }, [allMeditationsExpanded, canExpandMeditations]);
+    if (!canExpandMeditations || allMeditationsExpanded) return meditations;
+    return meditations.slice(0, COLLAPSED_MEDITATION_COUNT);
+  }, [allMeditationsExpanded, canExpandMeditations, meditations]);
 
   const handleToggleMeditationsExpanded = () => {
     Haptics.selectionAsync();
@@ -520,7 +531,7 @@ export default function LibraryScreen() {
           accessibilityLabel={
             allMeditationsExpanded
               ? "Show fewer meditations"
-              : `Show all ${MEDITATIONS.length} meditations`
+              : `Show all ${meditationCount} meditations`
           }
           accessibilityState={{ expanded: allMeditationsExpanded }}
           style={({ pressed }) => [
@@ -536,7 +547,7 @@ export default function LibraryScreen() {
           >
             {allMeditationsExpanded
               ? "Show less"
-              : `Show all (${MEDITATIONS.length})`}
+              : `Show all (${meditationCount})`}
           </Text>
           <Feather
             name={allMeditationsExpanded ? "chevron-up" : "chevron-down"}
