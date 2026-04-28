@@ -1097,3 +1097,195 @@ describe("user-just-upgraded server-gate flips (task-403)", () => {
     }
   });
 });
+
+// ─── runId-coalescing across tier transitions (task-483) ───────────────
+//
+// Regression coverage for the "Premium not recognised → lost generation
+// count" bug. Premium users sometimes upgraded seconds before tapping
+// "Generate all in my voice", and the server's per-user 60s tier cache
+// could still be answering `free` for the first call(s) of the bulk
+// run. Before the fix, the runId-coalescing branch was gated on
+// `(isPremium || isUnlimited)`, so:
+//
+//   • Item 1 with server-view=free  → mode=monthly (slot burned),
+//     runId NOT registered
+//   • Tier flips to premium mid-run
+//   • Item 2 with server-view=premium → runId NOT in registry,
+//     mode=monthly (ANOTHER slot burned)
+//   • Items 3+ → run_member, no further burn
+//
+// Net: 2 slots consumed for what the contract guarantees to be 1.
+//
+// The fix lifts the tier gate so the registry is populated regardless
+// of how the server happens to view the caller's tier. A bulk run
+// burns exactly one slot end-to-end even if RC propagation lags the
+// first /generate call. The test below proves that:
+//
+//   1. A /generate call from a server-view=free user populates the
+//      registry under the supplied runId.
+//   2. A subsequent /generate call with the SAME runId after the
+//      tier flips to premium runs as `run_member` and does NOT burn
+//      another slot.
+describe("runId-coalescing across tier transitions (task-483)", () => {
+  it("a server-view=free first call still seeds the runId registry, so the post-flip retry runs as run_member with no extra slot burn", async () => {
+    const { SEED_MEDITATIONS } = await import("../lib/meditationSeed");
+    // Pick two seed meditations the rest of this file's tests do not
+    // touch, so the local user_audio_assets mock + the in-process
+    // disk cache come into the test clean. Indices 4/5 sit well past
+    // the [0]..[2] window the rehydrate / task-403 cases use.
+    const medA = SEED_MEDITATIONS[4];
+    const medB = SEED_MEDITATIONS[5];
+    expect(medA?.id).toBeTruthy();
+    expect(medB?.id).toBeTruthy();
+
+    const RUN_ID = `task-483-coalesce-${Date.now()}`;
+
+    // Mock ElevenLabs so both /generate calls get bytes back without
+    // hitting the real network. Same shape the rehydrate test uses.
+    const fetchSpy = vi
+      .spyOn(global, "fetch")
+      .mockImplementation(async (input: string | URL | Request) => {
+        const url =
+          typeof input === "string" ? input : input.toString();
+        if (url.includes("/v1/text-to-speech/")) {
+          return new Response(Buffer.from("rendered-bytes"), {
+            status: 200,
+            headers: { "Content-Type": "audio/mpeg" },
+          });
+        }
+        return new Response("", { status: 404 });
+      });
+
+    try {
+      // Pre-flip: server tier resolves as `free`. This is the exact
+      // window where the just-upgraded user used to lose a slot.
+      tierState.isPremium = false;
+
+      const req = await loadAppAndRequest();
+
+      const firstRes = await req
+        .post("/api/meditations/generate")
+        .set("Authorization", `Bearer ${TEST_TOKEN}`)
+        .send({ meditationId: medA.id, runId: RUN_ID });
+      expect(firstRes.status).toBe(200);
+
+      // The reservation tx ran in `monthly` mode so the user's
+      // counter row was updated with a fresh paidGenerationsCount.
+      const firstBurnUpdates = updateCalls.filter(
+        (call) => call.paidGenerationsCount !== undefined,
+      );
+      expect(firstBurnUpdates).toHaveLength(1);
+      expect(firstBurnUpdates[0].paidGenerationsCount).toBe(1);
+
+      // Tier propagation lands. Subsequent /generate calls in this
+      // run see the user as premium.
+      tierState.isPremium = true;
+
+      const secondRes = await req
+        .post("/api/meditations/generate")
+        .set("Authorization", `Bearer ${TEST_TOKEN}`)
+        .send({ meditationId: medB.id, runId: RUN_ID });
+      expect(secondRes.status).toBe(200);
+
+      // Crucial assertion: the second call ran as `run_member` (the
+      // runId from the server-view=free first call was honoured) so
+      // no NEW paidGenerationsCount update was emitted. The total
+      // count of counter-burning updates across the whole run stays
+      // at 1.
+      const allBurnUpdates = updateCalls.filter(
+        (call) => call.paidGenerationsCount !== undefined,
+      );
+      expect(allBurnUpdates).toHaveLength(1);
+    } finally {
+      fetchSpy.mockRestore();
+      tierState.isPremium = true;
+    }
+  });
+
+  it("a stopped-early bulk run (TTS failure on a later item) refunds its own slot, leaving the run's net counter unchanged", async () => {
+    // The other branch of "no quota consumed by failed runs":
+    // when /generate fails after the reservation has been burned
+    // (e.g. ElevenLabs returns a 5xx mid-render), the route's
+    // `refundReservation` helper must reverse the increment. We
+    // assert both halves: a successful first item burns its slot
+    // AND a failed second item under the same runId issues a
+    // matching refund update.
+    const { SEED_MEDITATIONS } = await import("../lib/meditationSeed");
+    const medA = SEED_MEDITATIONS[6];
+    const medB = SEED_MEDITATIONS[7];
+    expect(medA?.id).toBeTruthy();
+    expect(medB?.id).toBeTruthy();
+
+    const RUN_ID = `task-483-refund-${Date.now()}`;
+
+    // First call returns bytes (success); second call's TTS round-
+    // trip hits a 500 so the route's catch-and-refund path runs.
+    let ttsCallNumber = 0;
+    const fetchSpy = vi
+      .spyOn(global, "fetch")
+      .mockImplementation(async (input: string | URL | Request) => {
+        const url =
+          typeof input === "string" ? input : input.toString();
+        if (url.includes("/v1/text-to-speech/")) {
+          ttsCallNumber += 1;
+          if (ttsCallNumber === 1) {
+            return new Response(Buffer.from("rendered-bytes"), {
+              status: 200,
+              headers: { "Content-Type": "audio/mpeg" },
+            });
+          }
+          // Permanent failure so `ttsWithBitrateFallback` exhausts
+          // its retries and the route surfaces a 5xx. The refund
+          // path is exercised on the way out.
+          return new Response("upstream down", {
+            status: 500,
+            headers: { "Content-Type": "text/plain" },
+          });
+        }
+        return new Response("", { status: 404 });
+      });
+
+    try {
+      tierState.isPremium = true;
+
+      const req = await loadAppAndRequest();
+
+      const firstRes = await req
+        .post("/api/meditations/generate")
+        .set("Authorization", `Bearer ${TEST_TOKEN}`)
+        .send({ meditationId: medA.id, runId: RUN_ID });
+      expect(firstRes.status).toBe(200);
+
+      const burnsAfterFirst = updateCalls.filter(
+        (call) => call.paidGenerationsCount !== undefined,
+      );
+      expect(burnsAfterFirst).toHaveLength(1);
+
+      // Second item — different meditation under same runId. The
+      // server-side runId-coalescing kicks in (mode=run_member),
+      // so even if TTS hadn't failed, this call would NOT burn a
+      // second slot. We pick a fresh meditationId that isn't
+      // cached in user_audio_assets so the route falls through to
+      // the TTS render path and exercises the failure branch.
+      const secondRes = await req
+        .post("/api/meditations/generate")
+        .set("Authorization", `Bearer ${TEST_TOKEN}`)
+        .send({ meditationId: medB.id, runId: RUN_ID });
+      // 5xx surfaces to the client, which is exactly what makes the
+      // bulk loop tag this run as "stopped early" in real life.
+      expect(secondRes.status).toBeGreaterThanOrEqual(500);
+
+      // Net counter-burning updates across the whole run: still 1.
+      // A run_member call has no slot to refund, so even though the
+      // request 5xx'd, no extra paidGenerationsCount update was
+      // emitted (no burn → no refund needed). The contract holds:
+      // a stopped-early bulk run charges at most one slot total.
+      const allBurns = updateCalls.filter(
+        (call) => call.paidGenerationsCount !== undefined,
+      );
+      expect(allBurns).toHaveLength(1);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+});

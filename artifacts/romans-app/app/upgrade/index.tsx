@@ -178,6 +178,22 @@ export default function UpgradePickMeditationScreen() {
     });
   };
 
+  // Premium users who land here (e.g. "Generate in my voice" tapped
+  // mid-upgrade race, paywall flow that resolved to entitled, or any
+  // residual deeplink) used to see a dead-end "You have Premium"
+  // card with no path to actually generate anything. Forward them to
+  // the Profile bulk-generate flow with the deep-link param so the
+  // run kicks off automatically (task-483). The static UI below
+  // remains as a one-frame fallback in case the redirect is delayed.
+  const premiumRedirectRef = React.useRef(false);
+  React.useEffect(() => {
+    if (!isPremium) return;
+    if (premiumRedirectRef.current) return;
+    premiumRedirectRef.current = true;
+    router.dismissAll();
+    router.replace("/(tabs)/profile?action=bulk-generate");
+  }, [isPremium, router]);
+
   if (isPremium) {
     // Both Close affordances use the same deterministic dismiss-to-Library
     // pattern that the locked branch's "Play in the library" CTA uses
@@ -188,7 +204,7 @@ export default function UpgradePickMeditationScreen() {
     // depending on entry path.
     const handlePremiumClose = () => {
       router.dismissAll();
-      router.navigate("/");
+      router.navigate("/(tabs)/profile?action=bulk-generate");
     };
     return (
       <SafeAreaView style={styles.safe}>

@@ -11,7 +11,11 @@
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
-import { useFocusEffect, useRouter } from "expo-router";
+import {
+  useFocusEffect,
+  useLocalSearchParams,
+  useRouter,
+} from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -96,9 +100,11 @@ interface BulkGenerateBlockProps {
   onRetry: () => void;
   onDismiss: () => void;
   /**
-   * Invoked from the entitlement-stopped completion shape ("Premium not
-   * yet recognised"). Re-runs RevenueCat restore + reloads server-side
-   * `tier` so a follow-up retry sees the user as Premium.
+   * Invoked from the entitlement-stopped completion shape (the
+   * "Finishing up your upgrade" Retry button — task-483). Re-runs
+   * RevenueCat restore, force-refreshes the server-side `tier` so a
+   * follow-up /generate sees the user as Premium, and replays the
+   * failed items in the same gesture.
    */
   onRestorePurchases: () => void;
   /**
@@ -466,7 +472,14 @@ function BulkGenerateBlock({
     } else if (stoppedAuth) {
       headline = "Signed out — please sign in again to continue";
     } else if (stoppedEntitlement) {
-      headline = "Premium not yet recognised on this device";
+      // Calmer, action-oriented phrasing (task-483). The previous
+      // "Premium not yet recognised on this device" sounded like the
+      // purchase had failed; in reality RC just hasn't propagated to
+      // the server yet and a single Retry tap almost always
+      // resolves it. The new copy + the dedicated Retry button below
+      // do the restore + tier-refresh + replay in one gesture so the
+      // user is never left with a "what now?" screen.
+      headline = "Finishing up your upgrade — just a few seconds";
     } else if (stoppedByUser) {
       headline = `Cancelled — ${status.succeeded} generated, ${status.failed} failed`;
     } else if (allSuccess) {
@@ -480,8 +493,11 @@ function BulkGenerateBlock({
     // synced for free instead of being re-billed.
     let sublineText: string | null = null;
     if (stoppedEntitlement) {
+      // Re-affirm to the user that no generation was charged for the
+      // halted items — pairs with the runId-coalescing guarantee on
+      // the server (task-483).
       sublineText =
-        "Your subscription isn't visible to the server yet. Tap Restore Purchases, then try again.";
+        "Your monthly generations weren't used. Tap Retry to finish — we'll re-confirm your subscription and pick up where we stopped.";
     } else if (stoppedAuth) {
       sublineText = "Your session expired during generation.";
     } else if (status.downloaded > 0 && status.succeeded > 0) {
@@ -518,33 +534,45 @@ function BulkGenerateBlock({
         ) : null}
         <View style={styles.bulkGenActions}>
           {stoppedEntitlement ? (
+            // One-tap Retry (task-483). The handler under the hood
+            // re-runs Restore Purchases, force-refreshes the server
+            // tier so RC's freshly-landed entitlement is visible to
+            // the next /generate call, and replays the failed items
+            // — all without the user having to find the right
+            // sequence of buttons themselves.
             <Pressable
               onPress={onRestorePurchases}
               disabled={isRestoringEntitlement}
               accessibilityRole="button"
-              accessibilityLabel="Restore purchases and refresh premium status"
+              accessibilityLabel="Retry generating in your voice"
               style={({ pressed }) => [
-                styles.btnSecondary,
+                styles.btnPrimary,
                 {
                   flex: 1,
-                  backgroundColor: "rgba(212,175,55,0.10)",
-                  borderColor: "rgba(212,175,55,0.45)",
+                  backgroundColor: colors.gold,
                   opacity: isRestoringEntitlement ? 0.6 : pressed ? 0.85 : 1,
                 },
               ]}
             >
               {isRestoringEntitlement ? (
-                <ActivityIndicator size="small" color={colors.gold} />
+                <ActivityIndicator size="small" color={colors.deepNavy} />
               ) : (
-                <Feather name="refresh-ccw" size={14} color={colors.gold} />
+                <Feather
+                  name="refresh-ccw"
+                  size={15}
+                  color={colors.deepNavy}
+                />
               )}
               <Text
                 style={[
-                  styles.btnSecondaryText,
-                  { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+                  styles.btnPrimaryText,
+                  {
+                    color: colors.deepNavy,
+                    fontFamily: "Inter_600SemiBold",
+                  },
                 ]}
               >
-                Restore Purchases
+                {isRestoringEntitlement ? "Retrying…" : "Retry"}
               </Text>
             </Pressable>
           ) : stoppedAuth ? (
@@ -715,6 +743,17 @@ export default function ProfileScreen() {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setPlanExpanded((prev) => !prev);
   }, []);
+
+  // Deep-link entry: `?action=bulk-generate` (task-483). Sent by the
+  // Home "Create in My Voice" CTA when the user is already premium
+  // (e.g. RC entitlement landed mid-tap) and by /upgrade's premium
+  // redirect. Auto-fires the same start-bulk-generate path the
+  // primary card button uses, so the user lands on Profile and the
+  // run is already in flight without an extra tap. The `consumed`
+  // ref + router.setParams reset guarantee we only fire once per
+  // deep-link event — re-focusing the tab later won't re-trigger.
+  const searchParams = useLocalSearchParams<{ action?: string }>();
+  const bulkActionConsumedRef = React.useRef(false);
 
   // "Generate all in my voice" entry point: before kicking off the
   // bulk loop, force a fresh read of RevenueCat + API tier. Otherwise
@@ -889,6 +928,39 @@ export default function ProfileScreen() {
         const pick = chosen ?? MEDITATIONS.find((m) => m.isFree) ?? null;
         return pick ? [pick.id] : [];
       })();
+
+  // Auto-start bulk generation when arriving via the
+  // `?action=bulk-generate` deep link (task-483). Guarded by a ref
+  // so a re-focus / re-render does not retrigger, and gated on a
+  // signed-in user with a recorded voice — otherwise we silently
+  // ignore the param so the screen doesn't try to bulk-generate
+  // before the user has a custom voice on file. Param is cleared
+  // via `router.setParams` so a back-navigation to this screen
+  // does not auto-replay the run.
+  useEffect(() => {
+    if (bulkActionConsumedRef.current) return;
+    if (searchParams.action !== "bulk-generate") return;
+    if (!user || !user.customVoiceId) return;
+    if (refreshTargetIds.length === 0) return;
+    if (
+      bulkGenStatus.state === "running" ||
+      bulkGenStatus.state === "completed"
+    ) {
+      // Already showing a run — consume the param without
+      // restarting so the user sees the live progress / summary
+      // instead of a silent re-trigger.
+      bulkActionConsumedRef.current = true;
+      router.setParams({ action: undefined });
+      return;
+    }
+    bulkActionConsumedRef.current = true;
+    router.setParams({ action: undefined });
+    void handleStartBulkGenerate(refreshTargetIds);
+    // handleStartBulkGenerate is a stable closure over refresh /
+    // refreshCustomerInfo / startBulkGenerate so we intentionally
+    // omit it from deps to avoid re-firing on identity churn.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams.action, user, refreshTargetIds.length, bulkGenStatus.state]);
 
   /**
    * Long-press the Plan card to dump the active RC configuration +
@@ -1936,24 +2008,71 @@ export default function ProfileScreen() {
                   },
                 ]}
               >
-                <View style={styles.voiceStatusHeader}>
-                  <View
-                    style={[
-                      styles.voiceStatusIcon,
-                      { backgroundColor: colors.gold },
-                    ]}
-                  >
-                    <Feather name="check" size={18} color={colors.deepNavy} />
-                  </View>
-                  <Text
-                    style={[
-                      styles.cardTitle,
-                      { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-                    ]}
-                  >
-                    Your voice is ready
-                  </Text>
-                </View>
+                {/* State-aware card header (task-483).
+                    The static "Your voice is ready" badge sits
+                    awkwardly above an in-flight progress bar or a
+                    halted-with-error block — it tells the user
+                    everything is done while the block underneath
+                    contradicts that. We swap to a "Generating in your
+                    voice…" header while a run is active, and to a
+                    quieter "Your voice library" header when a run
+                    halted on entitlement / auth so the body
+                    block becomes the source of truth. The original
+                    success badge remains for idle / completed-OK. */}
+                {(() => {
+                  const isRunning = bulkGenStatus.state === "running";
+                  const stoppedAuthCard =
+                    bulkGenStatus.state === "completed" &&
+                    bulkGenStatus.stoppedReason === "auth";
+                  const stoppedEntitlementCard =
+                    bulkGenStatus.state === "completed" &&
+                    bulkGenStatus.stoppedReason === "entitlement";
+                  const stoppedNeutral =
+                    isRunning || stoppedAuthCard || stoppedEntitlementCard;
+                  const headerIcon = isRunning
+                    ? "loader"
+                    : stoppedNeutral
+                      ? "mic"
+                      : "check";
+                  const headerText = isRunning
+                    ? "Generating in your voice…"
+                    : stoppedNeutral
+                      ? "Your voice library"
+                      : "Your voice is ready";
+                  return (
+                    <View style={styles.voiceStatusHeader}>
+                      <View
+                        style={[
+                          styles.voiceStatusIcon,
+                          {
+                            backgroundColor: stoppedNeutral
+                              ? "rgba(212,175,55,0.20)"
+                              : colors.gold,
+                          },
+                        ]}
+                      >
+                        <Feather
+                          name={headerIcon}
+                          size={18}
+                          color={
+                            stoppedNeutral ? colors.gold : colors.deepNavy
+                          }
+                        />
+                      </View>
+                      <Text
+                        style={[
+                          styles.cardTitle,
+                          {
+                            color: colors.cream,
+                            fontFamily: "Inter_600SemiBold",
+                          },
+                        ]}
+                      >
+                        {headerText}
+                      </Text>
+                    </View>
+                  );
+                })()}
 
                 {/* Library availability + monthly counter, two flat lines
                     of text — no nested boxes. The first line answers

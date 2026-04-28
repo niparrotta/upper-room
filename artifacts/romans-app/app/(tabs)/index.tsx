@@ -379,8 +379,20 @@ export default function LibraryScreen() {
   // when no user is present) and enforces the free-tier "1 free voice
   // generation" cap for signed-in free users, so this CTA reuses all
   // of that wiring instead of forking a parallel flow.
+  //
+  // Premium-user race: if the local tier flipped to `premium` between
+  // the hero render and the press (RC entitlement landed mid-tap), do
+  // NOT push to /upgrade — that screen's premium branch is a
+  // dead-end "You have Premium" card that orphans the user. Instead
+  // route them to the Profile bulk-generate flow with a deep-link
+  // param so the "Generate all in my voice" run kicks off
+  // automatically (task-483).
   const handleCreateInMyVoice = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (isPremiumUser(user)) {
+      router.push("/(tabs)/profile?action=bulk-generate");
+      return;
+    }
     router.push("/upgrade");
   };
 

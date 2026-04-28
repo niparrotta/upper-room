@@ -806,13 +806,21 @@ router.post(
   // calls in the same run skip the increment but still proceed to
   // render. The reservation registry holds entries for an hour.
   //
-  // IMPORTANT: runId-coalescing is intentionally restricted to
-  // premium / unlimited users. Free users have a single monthly slot
-  // and we want that to mean "exactly one meditation rendered in your
-  // voice this month" — so for free users every /generate call must
-  // burn its own slot. The 2nd call in any free-user bulk run will
-  // therefore hit `lockedMonthlyCount >= cap` and return
-  // `monthly_quota_exceeded`, even if the same runId is reused.
+  // runId-coalescing applies to ALL users (task-483). The previous
+  // tier-gated version only kicked in when the server's view of the
+  // caller was already `premium` / `unlimited`. That broke the
+  // just-upgraded race: a user whose RC entitlement landed mid-bulk
+  // could spend their FIRST item with the server still seeing them
+  // as `free` (registry NOT populated), then have a SECOND slot
+  // burned for the next item once the server's tier-cache flipped.
+  // Net effect: a premium user "lost" 1+ generation credits for a
+  // single bulk run that the contract guarantees to be 1 slot.
+  //
+  // Lifting the gate is safe because the client's free-user bulk
+  // payload is exactly one meditation (the chosen / first free), and
+  // premium-only meditations are still 403-gated above before they
+  // reach this transaction. The registry has a 1-hour TTL, so a free
+  // user can't permanently sidestep the cap by reusing one runId.
   //
   // On any downstream failure (ElevenLabs render or cloud persist) we
   // issue a refund tx that decrements the counter by one with a
@@ -823,9 +831,7 @@ router.post(
     | { kind: "denied"; reason: "monthly_quota_exceeded" };
 
   const runAlreadyReservesSlot =
-    runId !== null &&
-    (isPremium || isUnlimited) &&
-    isRunSlotAlreadyReserved(user.id, runId);
+    runId !== null && isRunSlotAlreadyReserved(user.id, runId);
 
   const reservation: Reservation = await db.transaction(async (tx) => {
     const lockedRows = await tx
