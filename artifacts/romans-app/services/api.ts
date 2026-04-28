@@ -127,6 +127,59 @@ export interface ApiError {
 }
 
 /**
+ * Active device row returned by the server (Task #427). Drives both
+ * the "Your devices" Profile section and the device-picker that
+ * appears when a sign-in is rejected because the user is already at
+ * the device cap.
+ */
+export interface DeviceInfo {
+  deviceId: string;
+  label: string;
+  /** ISO-8601 timestamp the device first signed in. */
+  createdAt: string;
+  /** ISO-8601 timestamp of the most recent authenticated request. */
+  lastUsedAt: string;
+  /** True for the device the current bearer was issued for. */
+  isCurrent: boolean;
+}
+
+/**
+ * Response shape the server returns when sign-in is rejected because
+ * the account is already at `MAX_SESSIONS_PER_USER` devices. The HTTP
+ * status is 200 (so older clients that don't know about the cap fall
+ * through to a generic "no token" error message); new clients must
+ * key off the `error === "device_limit_reached"` discriminator and
+ * render the device picker.
+ */
+export interface DeviceLimitReached {
+  error: "device_limit_reached";
+  message?: string;
+  devices: DeviceInfo[];
+}
+
+/**
+ * Thrown by `apiSignIn` / `apiSignUp` when the server rejects the
+ * sign-in because the device cap is full. Carries the device list so
+ * the catching screen can render the picker without an extra
+ * round-trip. Distinguished from `ApiHttpError` by name + the
+ * `devices` field — use `isDeviceLimitError` rather than `instanceof`.
+ */
+export class DeviceLimitError extends Error {
+  readonly name = "DeviceLimitError";
+  readonly devices: DeviceInfo[];
+  constructor(message: string, devices: DeviceInfo[]) {
+    super(message);
+    this.devices = devices;
+  }
+}
+
+export function isDeviceLimitError(err: unknown): err is DeviceLimitError {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { name?: unknown; devices?: unknown };
+  return e.name === "DeviceLimitError" && Array.isArray(e.devices);
+}
+
+/**
  * Typed HTTP error thrown by the api helpers below whenever the server
  * answers with a non-2xx response. Carrying the numeric `status` and
  * the server's machine-readable `code` (the body's `error` field, e.g.
@@ -210,15 +263,24 @@ export async function apiSignUp(
   email: string,
   password: string,
   name: string,
+  device?: { deviceId: string; deviceLabel: string },
 ): Promise<AuthResponse> {
   const res = await apiFetch(`${BASE_URL}/api/auth/signup`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password, name }),
+    body: JSON.stringify({ email, password, name, ...device }),
   });
-  const body = await readJson<AuthResponse & ApiError>(res);
+  const body = await readJson<
+    AuthResponse & ApiError & Partial<DeviceLimitReached>
+  >(res);
   if (!res.ok) {
     throw new Error(body.message || body.error || "Sign-up failed");
+  }
+  if (body.error === "device_limit_reached" && Array.isArray(body.devices)) {
+    throw new DeviceLimitError(
+      body.message || "You're signed in on too many devices.",
+      body.devices,
+    );
   }
   return body;
 }
@@ -250,17 +312,98 @@ export async function apiUpdateProfile(
 export async function apiSignIn(
   email: string,
   password: string,
+  device?: { deviceId: string; deviceLabel: string },
 ): Promise<AuthResponse> {
   const res = await apiFetch(`${BASE_URL}/api/auth/signin`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email, password, ...device }),
   });
-  const body = await readJson<AuthResponse & ApiError>(res);
+  const body = await readJson<
+    AuthResponse & ApiError & Partial<DeviceLimitReached>
+  >(res);
   if (!res.ok) {
     throw new Error(body.message || body.error || "Sign-in failed");
   }
+  if (body.error === "device_limit_reached" && Array.isArray(body.devices)) {
+    throw new DeviceLimitError(
+      body.message || "You're signed in on too many devices.",
+      body.devices,
+    );
+  }
   return body;
+}
+
+/**
+ * Complete a sign-in that previously hit the device cap (Task #427).
+ * The server revokes the chosen `revokeDeviceId`, then issues a new
+ * session for the supplied device. Throws `DeviceLimitError` again if
+ * something raced and the cap is still full.
+ */
+export async function apiCompletePendingSignIn(args: {
+  email: string;
+  password: string;
+  deviceId: string;
+  deviceLabel: string;
+  revokeDeviceId: string;
+}): Promise<AuthResponse> {
+  const res = await apiFetch(`${BASE_URL}/api/auth/signin/complete-pending`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(args),
+  });
+  const body = await readJson<
+    AuthResponse & ApiError & Partial<DeviceLimitReached>
+  >(res);
+  if (!res.ok) {
+    throw new Error(body.message || body.error || "Sign-in failed");
+  }
+  if (body.error === "device_limit_reached" && Array.isArray(body.devices)) {
+    throw new DeviceLimitError(
+      body.message || "You're still at the device limit.",
+      body.devices,
+    );
+  }
+  return body;
+}
+
+/**
+ * Fetch the signed-in user's active devices (Task #427) for the
+ * "Your devices" Profile section.
+ */
+export async function apiListDevices(token: string): Promise<DeviceInfo[]> {
+  const res = await apiFetch(`${BASE_URL}/api/auth/devices`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not load devices");
+  }
+  const body = await readJson<{ devices: DeviceInfo[] }>(res);
+  return body.devices ?? [];
+}
+
+/**
+ * Revoke one of the signed-in user's other devices. Returns the fresh
+ * device list so the caller doesn't need a follow-up `apiListDevices`.
+ * The server rejects an attempt to revoke the current device with a
+ * `cannot_revoke_current` 400 — surface that as a user-facing message.
+ */
+export async function apiRevokeDevice(
+  token: string,
+  deviceId: string,
+): Promise<DeviceInfo[]> {
+  const res = await apiFetch(
+    `${BASE_URL}/api/auth/devices/${encodeURIComponent(deviceId)}`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  );
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not revoke device");
+  }
+  const body = await readJson<{ devices: DeviceInfo[] }>(res);
+  return body.devices ?? [];
 }
 
 /**

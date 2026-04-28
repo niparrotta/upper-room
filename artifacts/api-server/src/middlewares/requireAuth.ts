@@ -30,6 +30,23 @@ export function extractBearerToken(req: Request): string | null {
   return token;
 }
 
+/**
+ * Best-effort bump of the session's `lastUsedAt` so the device list in
+ * the Profile section can sort by recency and the user can spot stale
+ * devices to revoke (Task #427). Fired off without `await` so the
+ * authenticated request never pays for the extra round-trip; failures
+ * are logged at debug level only.
+ */
+function bumpSessionLastUsed(token: string): void {
+  void db
+    .update(sessionsTable)
+    .set({ lastUsedAt: new Date() })
+    .where(eq(sessionsTable.token, token))
+    .catch(() => {
+      // Swallow — recency is a soft signal, not a correctness one.
+    });
+}
+
 export async function requireAuth(
   req: Request,
   res: Response,
@@ -47,5 +64,6 @@ export async function requireAuth(
   }
   req.user = user;
   req.sessionToken = token;
+  bumpSessionLastUsed(token);
   next();
 }

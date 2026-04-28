@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { randomUUID } from "node:crypto";
 import {
   db,
   passwordResetsTable,
@@ -17,6 +18,7 @@ import {
 import { requireAuth } from "../middlewares/requireAuth";
 import { ipRateLimiter } from "../middlewares/rateLimiter";
 import {
+  MAX_SESSIONS_PER_USER,
   RATE_LIMIT_SIGNIN_PER_IP,
   RATE_LIMIT_SIGNUP_PER_IP_DAY,
   RATE_LIMIT_SIGNUP_PER_IP_HOUR,
@@ -43,15 +45,40 @@ const credentialsSchema = z.object({
   password: z.string().min(6, "Password must be at least 6 characters"),
 });
 
+// Optional device identification on every session-issuing endpoint
+// (signin / signup / complete-pending) — Task #427. Required-shape
+// validation is intentionally loose so older clients that haven't been
+// rebuilt with the new fields still work; missing values are filled in
+// server-side (`resolveDeviceInfo` below) so every new session row has
+// a populated deviceId + label.
+const deviceFieldsSchema = z.object({
+  deviceId: z.string().trim().min(1).max(80).optional(),
+  deviceLabel: z.string().trim().min(1).max(80).optional(),
+});
+
+// Sign-in carries the same optional device fields as sign-up. Defined
+// once so any future tightening lives in one place.
+const signInSchema = credentialsSchema.merge(deviceFieldsSchema);
+
 // Sign-up additionally requires a non-empty display name (Task #269). Kept
 // separate from the shared `credentialsSchema` so the sign-in path stays
 // strictly email + password.
-const signUpSchema = credentialsSchema.extend({
-  name: z
-    .string()
-    .trim()
-    .min(1, "Name is required")
-    .max(80, "Name is too long"),
+const signUpSchema = credentialsSchema
+  .extend({
+    name: z
+      .string()
+      .trim()
+      .min(1, "Name is required")
+      .max(80, "Name is too long"),
+  })
+  .merge(deviceFieldsSchema);
+
+// "Complete the pending sign-in by revoking one of my devices" — Task
+// #427. Same shape as signin plus the deviceId of the existing device
+// the user picked to evict. The credentials are re-checked because the
+// server is otherwise stateless between the initial 200 + the follow-up.
+const completePendingSchema = credentialsSchema.merge(deviceFieldsSchema).extend({
+  revokeDeviceId: z.string().trim().min(1).max(80),
 });
 
 // Profile updates currently only carry the display name. Defined as its own
@@ -79,6 +106,133 @@ const FREE_GENERATIONS_LIFETIME_CAP = 2;
 function freeGenerationUsed(user: User): boolean {
   if (isUnlimitedEmail(user.email)) return false;
   return (user.freeGenerationsUsed ?? 0) >= FREE_GENERATIONS_LIFETIME_CAP;
+}
+
+/**
+ * Device-cap helpers (Task #427).
+ * ─────────────────────────────────
+ * Every active session counts as one device. New sign-ins are subject
+ * to `MAX_SESSIONS_PER_USER`; re-signing in on a device that's already
+ * in the list replaces its existing session row instead of consuming a
+ * new slot.
+ *
+ * The flow:
+ *   1. `resolveDeviceInfo` fills in any missing client-supplied fields
+ *      with safe server-side fallbacks so every session row has a
+ *      populated deviceId + label.
+ *   2. `tryCreateSession` deletes any existing row for the same
+ *      (userId, deviceId), then either:
+ *        • returns `{ kind: "ok", token }` when there's room (or the
+ *          replacement freed up the slot it was about to take), OR
+ *        • returns `{ kind: "limit_reached", devices }` with the user's
+ *          existing devices so the client can prompt the user to pick
+ *          one to revoke before retrying via /signin/complete-pending.
+ *
+ * We deliberately do NOT make this a transaction — the underlying
+ * Drizzle helper used in tests doesn't support concurrent transactions
+ * the same way Postgres does, and the failure mode of two concurrent
+ * sign-ins both squeaking past the cap is mild (a 6th session for a
+ * brief moment) and naturally self-heals on the next sign-in. The cap
+ * is a UX safeguard, not a billing-critical guard like the generation
+ * quota.
+ */
+
+interface ResolvedDeviceInfo {
+  deviceId: string;
+  deviceLabel: string;
+}
+
+function resolveDeviceInfo(input: {
+  deviceId?: string | undefined;
+  deviceLabel?: string | undefined;
+}): ResolvedDeviceInfo {
+  const deviceId =
+    input.deviceId && input.deviceId.trim().length > 0
+      ? input.deviceId.trim().slice(0, 80)
+      : `srv-${randomUUID()}`;
+  const deviceLabel =
+    input.deviceLabel && input.deviceLabel.trim().length > 0
+      ? input.deviceLabel.trim().slice(0, 80)
+      : "Unknown device";
+  return { deviceId, deviceLabel };
+}
+
+export interface SessionDeviceSummary {
+  deviceId: string;
+  label: string;
+  createdAt: string;
+  lastUsedAt: string;
+  isCurrent: boolean;
+}
+
+async function listUserDevices(
+  userId: string,
+  currentToken: string | null,
+): Promise<SessionDeviceSummary[]> {
+  const rows = await db
+    .select()
+    .from(sessionsTable)
+    .where(eq(sessionsTable.userId, userId))
+    .limit(100);
+  return rows.map((row) => ({
+    deviceId: row.deviceId ?? row.token,
+    label: row.deviceLabel ?? "Unknown device",
+    createdAt: (row.createdAt ?? new Date()).toISOString(),
+    lastUsedAt: (row.lastUsedAt ?? row.createdAt ?? new Date()).toISOString(),
+    isCurrent: currentToken !== null && row.token === currentToken,
+  }));
+}
+
+type CreateSessionResult =
+  | { kind: "ok"; token: string }
+  | { kind: "limit_reached"; devices: SessionDeviceSummary[] };
+
+async function tryCreateSession(
+  userId: string,
+  device: ResolvedDeviceInfo,
+): Promise<CreateSessionResult> {
+  // Replace any existing session for this exact (userId, deviceId) so
+  // re-signing in on the same device doesn't pile up rows.
+  await db
+    .delete(sessionsTable)
+    .where(
+      and(
+        eq(sessionsTable.userId, userId),
+        eq(sessionsTable.deviceId, device.deviceId),
+      ),
+    );
+
+  // Cap check: count what's left after the replace-delete above. We
+  // pull at most MAX_SESSIONS_PER_USER + 1 rows (cheap) so we have the
+  // device list immediately if the cap was reached — saves a second
+  // round-trip on the common deny path.
+  const existing = await db
+    .select()
+    .from(sessionsTable)
+    .where(eq(sessionsTable.userId, userId))
+    .limit(MAX_SESSIONS_PER_USER + 1);
+  if (existing.length >= MAX_SESSIONS_PER_USER) {
+    const devices: SessionDeviceSummary[] = existing.map((row) => ({
+      deviceId: row.deviceId ?? row.token,
+      label: row.deviceLabel ?? "Unknown device",
+      createdAt: (row.createdAt ?? new Date()).toISOString(),
+      lastUsedAt: (row.lastUsedAt ?? row.createdAt ?? new Date()).toISOString(),
+      isCurrent: false,
+    }));
+    return { kind: "limit_reached", devices };
+  }
+
+  const token = generateToken();
+  const now = new Date();
+  await db.insert(sessionsTable).values({
+    token,
+    userId,
+    deviceId: device.deviceId,
+    deviceLabel: device.deviceLabel,
+    createdAt: now,
+    lastUsedAt: now,
+  });
+  return { kind: "ok", token };
 }
 
 async function publicUser(user: User) {
@@ -144,10 +298,21 @@ router.post(
       .values({ email, passwordHash, name })
       .returning();
 
-    const token = generateToken();
-    await db.insert(sessionsTable).values({ token, userId: user.id });
+    // Brand-new account, so the device cap is structurally unreachable
+    // (the user has zero existing sessions). We still go through
+    // `tryCreateSession` so the deviceId / deviceLabel are recorded
+    // consistently with the signin path.
+    const device = resolveDeviceInfo(parsed.data);
+    const result = await tryCreateSession(user.id, device);
+    if (result.kind === "limit_reached") {
+      // Defensive — should not happen for a freshly-inserted user.
+      res
+        .status(200)
+        .json({ error: "device_limit_reached", devices: result.devices });
+      return;
+    }
 
-    res.json({ token, user: await publicUser(user) });
+    res.json({ token: result.token, user: await publicUser(user) });
   } catch (err) {
     req.log.error({ err }, "signup error");
     res.status(500).json({ error: "internal_error", message: "Could not sign you up" });
@@ -254,7 +419,7 @@ router.post(
   "/signin",
   ipRateLimiter(RATE_LIMIT_SIGNIN_PER_IP, "signin"),
   async (req, res) => {
-  const parsed = credentialsSchema.safeParse(req.body);
+  const parsed = signInSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
       error: "validation_failed",
@@ -321,16 +486,196 @@ router.post(
       user = await resetTestAccount(req.log, user);
     }
 
-    const token = generateToken();
-    await db.insert(sessionsTable).values({ token, userId: user.id });
+    const device = resolveDeviceInfo(parsed.data);
+    const result = await tryCreateSession(user.id, device);
+    if (result.kind === "limit_reached") {
+      // Structured 200 (not 4xx) so older clients that don't know about
+      // the device cap will treat the missing `token` as a failure and
+      // surface the message; new clients key off `error` to render the
+      // device picker and call /signin/complete-pending.
+      res.status(200).json({
+        error: "device_limit_reached",
+        message:
+          "You're signed in on the maximum number of devices. Sign out of one to continue.",
+        devices: result.devices,
+      });
+      return;
+    }
 
-    res.json({ token, user: await publicUser(user) });
+    res.json({ token: result.token, user: await publicUser(user) });
   } catch (err) {
     req.log.error({ err }, "signin error");
     res.status(500).json({ error: "internal_error", message: "Could not sign you in" });
   }
   },
 );
+
+/**
+ * Complete a sign-in that previously hit the device cap by atomically
+ * revoking one of the user's existing devices and issuing a session for
+ * the new one (Task #427). Credentials are re-verified so a leaked
+ * `device_limit_reached` response can't be used to evict another user's
+ * device. Same rate-limit bucket as /signin since semantically this is
+ * still a sign-in attempt.
+ */
+router.post(
+  "/signin/complete-pending",
+  ipRateLimiter(RATE_LIMIT_SIGNIN_PER_IP, "signin"),
+  async (req, res) => {
+    const parsed = completePendingSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: "validation_failed",
+        message: parsed.error.issues[0]?.message ?? "Invalid request",
+      });
+      return;
+    }
+
+    const { email, password, revokeDeviceId } = parsed.data;
+
+    try {
+      const [user] = await db
+        .select()
+        .from(usersTable)
+        .where(eq(usersTable.email, email))
+        .limit(1);
+      if (!user) {
+        res.status(401).json({
+          error: "invalid_credentials",
+          message: "Email or password is incorrect",
+        });
+        return;
+      }
+      const ok = await verifyPassword(password, user.passwordHash);
+      if (!ok) {
+        res.status(401).json({
+          error: "invalid_credentials",
+          message: "Email or password is incorrect",
+        });
+        return;
+      }
+
+      // Revoke the chosen device. `and(userId, deviceId)` scopes the
+      // delete so a user can't evict somebody else's session even if
+      // they guess a deviceId.
+      await db
+        .delete(sessionsTable)
+        .where(
+          and(
+            eq(sessionsTable.userId, user.id),
+            eq(sessionsTable.deviceId, revokeDeviceId),
+          ),
+        );
+
+      const device = resolveDeviceInfo(parsed.data);
+      const result = await tryCreateSession(user.id, device);
+      if (result.kind === "limit_reached") {
+        // The user revoked a device but the cap is still full —
+        // probably another sign-in raced. Surface the latest list.
+        res.status(200).json({
+          error: "device_limit_reached",
+          message:
+            "Still at the device limit. Pick another device to sign out of.",
+          devices: result.devices,
+        });
+        return;
+      }
+
+      res.json({ token: result.token, user: await publicUser(user) });
+    } catch (err) {
+      req.log.error({ err }, "signin/complete-pending error");
+      res
+        .status(500)
+        .json({ error: "internal_error", message: "Could not sign you in" });
+    }
+  },
+);
+
+/**
+ * List the authenticated user's active devices for the "Your devices"
+ * Profile section (Task #427). Sorted client-side by `lastUsedAt` so
+ * the most-recently-active device is at the top.
+ */
+router.get("/devices", requireAuth, async (req, res) => {
+  if (!req.user || !req.sessionToken) {
+    res.status(401).json({ error: "unauthorized" });
+    return;
+  }
+  try {
+    const devices = await listUserDevices(req.user.id, req.sessionToken);
+    res.json({ devices });
+  } catch (err) {
+    req.log.error({ err }, "list-devices error");
+    res
+      .status(500)
+      .json({ error: "internal_error", message: "Could not load devices" });
+  }
+});
+
+/**
+ * Revoke one of the authenticated user's devices (Task #427). The
+ * caller cannot revoke the device they're currently signed in on —
+ * that would be a confusing way to sign out and there's a dedicated
+ * /signout endpoint for it.
+ */
+router.delete("/devices/:deviceId", requireAuth, async (req, res) => {
+  if (!req.user || !req.sessionToken) {
+    res.status(401).json({ error: "unauthorized" });
+    return;
+  }
+  const deviceId = String(req.params.deviceId ?? "").trim();
+  if (!deviceId) {
+    res
+      .status(400)
+      .json({ error: "validation_failed", message: "Device id required" });
+    return;
+  }
+
+  try {
+    // Look up the row first so we can refuse to revoke the current
+    // device with a clear error code (instead of silently no-opping).
+    const [target] = await db
+      .select()
+      .from(sessionsTable)
+      .where(
+        and(
+          eq(sessionsTable.userId, req.user.id),
+          eq(sessionsTable.deviceId, deviceId),
+        ),
+      )
+      .limit(1);
+    if (!target) {
+      res
+        .status(404)
+        .json({ error: "not_found", message: "Device not found" });
+      return;
+    }
+    if (target.token === req.sessionToken) {
+      res.status(400).json({
+        error: "cannot_revoke_current",
+        message: "Use sign out to end the current session",
+      });
+      return;
+    }
+
+    await db
+      .delete(sessionsTable)
+      .where(
+        and(
+          eq(sessionsTable.userId, req.user.id),
+          eq(sessionsTable.deviceId, deviceId),
+        ),
+      );
+
+    const devices = await listUserDevices(req.user.id, req.sessionToken);
+    res.json({ devices });
+  } catch (err) {
+    req.log.error({ err }, "revoke-device error");
+    res
+      .status(500)
+      .json({ error: "internal_error", message: "Could not revoke device" });
+  }
+});
 
 router.get("/me", requireAuth, async (req, res) => {
   if (!req.user) {

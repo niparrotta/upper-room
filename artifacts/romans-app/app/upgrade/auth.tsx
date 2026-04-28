@@ -19,12 +19,17 @@ import { useOnboarding } from "@/context/OnboardingContext";
 import { useUpgrade } from "@/context/UpgradeContext";
 import { useColors } from "@/hooks/useColors";
 import { isPremiumUser } from "@/services/access";
-import { hasUsedFreeGeneration } from "@/services/api";
+import {
+  hasUsedFreeGeneration,
+  isDeviceLimitError,
+  type DeviceInfo,
+  type PublicUser,
+} from "@/services/api";
 
 export default function UpgradeAuthScreen() {
   const colors = useColors();
   const router = useRouter();
-  const { signUp, signIn } = useAuth();
+  const { signUp, signIn, completePendingSignIn } = useAuth();
   const { hasStoredPreference, ensureVoicePreference } = useOnboarding();
   const { reset: resetUpgrade } = useUpgrade();
   const params = useLocalSearchParams<{ entry?: string }>();
@@ -56,11 +61,101 @@ export default function UpgradeAuthScreen() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Device-cap picker state (Task #427). When the server replies with
+  // `device_limit_reached`, we stash the existing devices here and the
+  // form swaps for an inline picker. Cleared on successful retry or
+  // when the user cancels back to the form.
+  const [pendingDevices, setPendingDevices] = useState<DeviceInfo[] | null>(
+    null,
+  );
+  const [pendingMessage, setPendingMessage] = useState<string | null>(null);
 
   const switchMode = (next: "signup" | "signin") => {
     setMode(next);
     setError(null);
+    setPendingDevices(null);
+    setPendingMessage(null);
     if (next === "signin") setConfirmPassword("");
+  };
+
+  /**
+   * Post-sign-in routing. Extracted so both the regular sign-in path
+   * and the device-cap retry path (`completePendingSignIn`) end up in
+   * exactly the same place. See the inline comments below for why each
+   * destination exists.
+   */
+  const routePostSignIn = async (signedInUser: PublicUser): Promise<void> => {
+    const next: "dismiss" | "upgrade" | "record" = fromProfile
+      ? "dismiss"
+      : fromTryVoice
+        ? "upgrade"
+        : "record";
+
+    const hasExistingVoice = Boolean(signedInUser.customVoiceId);
+    if (hasExistingVoice) {
+      await ensureVoicePreference("original");
+      if (next === "dismiss") {
+        if (router.canDismiss()) {
+          router.dismissAll();
+        } else {
+          router.back();
+        }
+      } else if (next === "upgrade") {
+        router.replace("/upgrade");
+      } else {
+        const locked =
+          !isPremiumUser(signedInUser) && hasUsedFreeGeneration(signedInUser);
+        router.replace(locked ? "/upgrade" : "/upgrade/generate");
+      }
+      return;
+    }
+
+    if (!hasStoredPreference) {
+      router.replace(`/upgrade/voice?next=${next}`);
+    } else if (next === "dismiss") {
+      if (router.canDismiss()) {
+        router.dismissAll();
+      } else {
+        router.back();
+      }
+    } else if (next === "upgrade") {
+      router.replace("/upgrade");
+    } else {
+      router.replace("/upgrade/record");
+    }
+  };
+
+  /**
+   * Retry the sign-in by revoking the chosen device. Errors that come
+   * back are surfaced inline; another `device_limit_reached` (e.g.
+   * because some other device signed in while the user was choosing)
+   * just refreshes the picker with the latest list.
+   */
+  const handleRevokeAndRetry = async (revokeDeviceId: string): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const signedInUser = await completePendingSignIn({
+        email: email.trim(),
+        password,
+        revokeDeviceId,
+      });
+      setPendingDevices(null);
+      setPendingMessage(null);
+      await routePostSignIn(signedInUser);
+    } catch (err) {
+      if (isDeviceLimitError(err)) {
+        setPendingDevices(err.devices);
+        setPendingMessage(err.message);
+        return;
+      }
+      const msg = err instanceof Error ? err.message : "Something went wrong";
+      setError(msg);
+      if (Platform.OS !== "web") Alert.alert("Sign-in error", msg);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const submit = async () => {
@@ -86,90 +181,22 @@ export default function UpgradeAuthScreen() {
     }
     setBusy(true);
     try {
+      // Each entry point has its own post-auth destination — see
+      // `routePostSignIn` for the full breakdown. The device-cap path
+      // (Task #427) catches `DeviceLimitError` BEFORE we route, swaps
+      // the form for the picker, and lets `handleRevokeAndRetry`
+      // re-enter `routePostSignIn` once the retry succeeds.
       const signedInUser =
         mode === "signup"
           ? await signUp(email.trim(), password, name.trim())
           : await signIn(email.trim(), password);
-      // Each entry point has its own post-auth destination. We compute
-      // it once here so the post-sign-in narrator picker (Task #274)
-      // can stand in front of the same destinations consistently.
-      //   • fromProfile  → close the modal and stay on Profile.
-      //   • fromTryVoice → /upgrade (the user hasn't picked a meditation
-      //                    yet, so /upgrade/record would dead-end).
-      //   • default      → /upgrade/record (step 3 of the picker → auth
-      //                    → record → generate flow).
-      const next: "dismiss" | "upgrade" | "record" = fromProfile
-        ? "dismiss"
-        : fromTryVoice
-          ? "upgrade"
-          : "record";
-
-      // Returning-user short-circuit (Task #350). A signed-in user
-      // whose account already owns a custom voice on the server has
-      // already made every choice the post-sign-in narrator picker
-      // exists to ask — and the upgrade flow's record step would only
-      // ask them to clone a voice they already have. So we:
-      //   1. Default the on-device voice preference to "original" if
-      //      this device hasn't stored an explicit pick yet, so any
-      //      meditation they previously generated plays back in their
-      //      cloned voice immediately. `ensureVoicePreference` is a
-      //      no-op when the user has already chosen Female / Male /
-      //      Original on this device, so it never overrides an
-      //      intentional pick (covered by the spec).
-      //   2. Skip the picker entirely.
-      //   3. For the picker → auth → record → generate flow, route
-      //      past the recording step to /upgrade. /upgrade renders the
-      //      "your free voice meditation is ready" branch when the
-      //      user is locked, the "you have Premium" branch for paid
-      //      tiers, and otherwise hands the user to /upgrade/generate
-      //      below via the existing-voice fast path so the chosen
-      //      meditation can be generated against the existing voice.
-      const hasExistingVoice = Boolean(signedInUser.customVoiceId);
-      if (hasExistingVoice) {
-        await ensureVoicePreference("original");
-        if (next === "dismiss") {
-          if (router.canDismiss()) {
-            router.dismissAll();
-          } else {
-            router.back();
-          }
-        } else if (next === "upgrade") {
-          router.replace("/upgrade");
-        } else {
-          // Picker → auth → record → generate flow. If the account is
-          // locked (free tier with the one free generation already
-          // used), the /upgrade index renders the locked / "ready"
-          // state. Premium and unlocked free accounts can still
-          // generate the chosen meditation — route them straight into
-          // /upgrade/generate, which now supports the no-recording
-          // path for users who already have a cloned voice on file.
-          const locked =
-            !isPremiumUser(signedInUser) &&
-            hasUsedFreeGeneration(signedInUser);
-          router.replace(locked ? "/upgrade" : "/upgrade/generate");
-        }
+      await routePostSignIn(signedInUser);
+    } catch (err) {
+      if (isDeviceLimitError(err)) {
+        setPendingDevices(err.devices);
+        setPendingMessage(err.message);
         return;
       }
-
-      // First-time-on-this-device guard: a user who has never picked a
-      // narrator gets the picker BEFORE the destination so they don't
-      // start playback under the silent fallback. Returning users with
-      // a stored preference skip the picker entirely (the existing
-      // behaviour, preserved here).
-      if (!hasStoredPreference) {
-        router.replace(`/upgrade/voice?next=${next}`);
-      } else if (next === "dismiss") {
-        if (router.canDismiss()) {
-          router.dismissAll();
-        } else {
-          router.back();
-        }
-      } else if (next === "upgrade") {
-        router.replace("/upgrade");
-      } else {
-        router.replace("/upgrade/record");
-      }
-    } catch (err) {
       const msg = err instanceof Error ? err.message : "Something went wrong";
       setError(msg);
       if (Platform.OS !== "web") Alert.alert("Sign-in error", msg);
@@ -266,20 +293,38 @@ export default function UpgradeAuthScreen() {
           </Text>
         ) : null}
 
-        <View style={styles.tabsRow}>
-          <ModeTab
-            label="Sign up"
-            active={mode === "signup"}
-            onPress={() => switchMode("signup")}
+        {pendingDevices ? (
+          <DevicePicker
+            devices={pendingDevices}
+            message={pendingMessage}
+            busy={busy}
             colors={colors}
+            onCancel={() => {
+              setPendingDevices(null);
+              setPendingMessage(null);
+            }}
+            onPick={handleRevokeAndRetry}
           />
-          <ModeTab
-            label="Sign in"
-            active={mode === "signin"}
-            onPress={() => switchMode("signin")}
-            colors={colors}
-          />
-        </View>
+        ) : (
+          <View style={styles.tabsRow}>
+            <ModeTab
+              label="Sign up"
+              active={mode === "signup"}
+              onPress={() => switchMode("signup")}
+              colors={colors}
+            />
+            <ModeTab
+              label="Sign in"
+              active={mode === "signin"}
+              onPress={() => switchMode("signin")}
+              colors={colors}
+            />
+          </View>
+        )}
+
+        {pendingDevices ? null : (
+          <>
+        {/* Sign-in / sign-up form below — only shown when not picking a device. */}
 
         {mode === "signup" ? (
           <View style={styles.formGroup}>
@@ -452,9 +497,145 @@ export default function UpgradeAuthScreen() {
             </Text>
           )}
         </Pressable>
+          </>
+        )}
       </KeyboardAwareScrollViewCompat>
     </SafeAreaView>
   );
+}
+
+interface DevicePickerProps {
+  devices: DeviceInfo[];
+  message: string | null;
+  busy: boolean;
+  colors: ReturnType<typeof useColors>;
+  onPick: (deviceId: string) => void;
+  onCancel: () => void;
+}
+
+/**
+ * Inline picker shown when sign-in is rejected because the account is
+ * at the device cap (Task #427). The user picks one device to sign out
+ * before the new sign-in can complete. Sorted most-recently-used first
+ * so the user sees their long-lived devices at the bottom of the list.
+ */
+function DevicePicker({
+  devices,
+  message,
+  busy,
+  colors,
+  onPick,
+  onCancel,
+}: DevicePickerProps) {
+  const sorted = [...devices].sort((a, b) =>
+    b.lastUsedAt.localeCompare(a.lastUsedAt),
+  );
+  return (
+    <View style={styles.pickerContainer}>
+      <Text
+        style={[
+          styles.pickerHeading,
+          { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+        ]}
+      >
+        You're at the device limit
+      </Text>
+      <Text
+        style={[
+          styles.pickerSubtitle,
+          { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+        ]}
+      >
+        {message ??
+          "Pick a device to sign out so you can sign in on this one."}
+      </Text>
+      {sorted.map((device) => {
+        const lastUsed = formatRelativeDate(device.lastUsedAt);
+        return (
+          <Pressable
+            key={device.deviceId}
+            onPress={() => onPick(device.deviceId)}
+            disabled={busy}
+            style={({ pressed }) => [
+              styles.pickerRow,
+              {
+                borderColor: "rgba(212,175,55,0.28)",
+                backgroundColor: pressed
+                  ? "rgba(212,175,55,0.10)"
+                  : "rgba(255,255,255,0.04)",
+                opacity: busy ? 0.5 : 1,
+              },
+            ]}
+          >
+            <View style={{ flex: 1 }}>
+              <Text
+                style={[
+                  styles.pickerRowLabel,
+                  { color: colors.cream, fontFamily: "Inter_500Medium" },
+                ]}
+                numberOfLines={1}
+              >
+                {device.label}
+              </Text>
+              <Text
+                style={[
+                  styles.pickerRowMeta,
+                  {
+                    color: colors.creamMuted,
+                    fontFamily: "Inter_400Regular",
+                  },
+                ]}
+              >
+                Last used {lastUsed}
+              </Text>
+            </View>
+            <Feather name="log-out" size={18} color={colors.creamMuted} />
+          </Pressable>
+        );
+      })}
+      <Pressable
+        onPress={onCancel}
+        disabled={busy}
+        style={({ pressed }) => [
+          styles.pickerCancel,
+          { opacity: busy ? 0.5 : pressed ? 0.7 : 1 },
+        ]}
+      >
+        <Text
+          style={[
+            styles.pickerCancelText,
+            { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
+          ]}
+        >
+          Cancel
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
+/**
+ * Compact, locale-agnostic relative-time formatter for device rows
+ * ("just now", "2h ago", "yesterday", "Mar 4"). Kept inline because
+ * it's only used in two places and pulling in a date lib for this
+ * would be overkill.
+ */
+function formatRelativeDate(iso: string): string {
+  const then = new Date(iso).getTime();
+  if (!Number.isFinite(then)) return "recently";
+  const diffMs = Date.now() - then;
+  const minutes = Math.round(diffMs / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.round(hours / 24);
+  if (days === 1) return "yesterday";
+  if (days < 7) return `${days}d ago`;
+  return new Date(iso).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  });
 }
 
 interface ModeTabProps {
@@ -546,4 +727,20 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   ctaText: { fontSize: 16, letterSpacing: 0.2 },
+  pickerContainer: { gap: 10, marginTop: 4 },
+  pickerHeading: { fontSize: 18, lineHeight: 24, marginBottom: 4 },
+  pickerSubtitle: { fontSize: 14, lineHeight: 20, marginBottom: 8 },
+  pickerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  pickerRowLabel: { fontSize: 15 },
+  pickerRowMeta: { fontSize: 12, marginTop: 2 },
+  pickerCancel: { alignSelf: "center", paddingVertical: 12, marginTop: 4 },
+  pickerCancelText: { fontSize: 14 },
 });

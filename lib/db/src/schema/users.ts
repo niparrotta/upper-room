@@ -47,7 +47,23 @@ export const sessionsTable = pgTable("sessions", {
   userId: uuid("user_id")
     .notNull()
     .references(() => usersTable.id, { onDelete: "cascade" }),
+  // Stable per-install identifier supplied by the client (Task #427 —
+  // device-cap enforcement). Nullable for backwards-compat with rows
+  // created before the column existed; new sign-ins always populate it.
+  // The cap counts every active session row regardless of whether
+  // deviceId is set, so a legacy row still occupies a slot.
+  deviceId: text("device_id"),
+  // Human-readable label for the device, shown in the "Your devices"
+  // Profile section (e.g. "iPhone 15 — iOS 17.2"). Capped to 80 chars
+  // server-side. Nullable for the same back-compat reason as deviceId.
+  deviceLabel: text("device_label"),
   createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  // Updated by `requireAuth` on every authenticated request so the
+  // device list can sort by recency and surface stale devices the user
+  // might want to revoke. Defaults to `createdAt` semantics via now().
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
 });

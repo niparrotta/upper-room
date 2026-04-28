@@ -18,6 +18,7 @@ import React, {
   useState,
 } from "react";
 import {
+  apiCompletePendingSignIn,
   apiDeleteAccount,
   apiMe,
   apiSignIn,
@@ -30,6 +31,7 @@ import {
   cancelSmartReminders,
   unregisterPushNotifications,
 } from "@/services/notifications";
+import { getDeviceInfo } from "@/services/deviceIdentity";
 import { secureDelete, secureGet, secureSet } from "@/services/secureStorage";
 import { ENABLE_STARTUP_SERVICES } from "@/constants/featureFlags";
 
@@ -58,6 +60,18 @@ interface AuthContextValue {
    * use the return value instead of the not-yet-updated context.
    */
   signIn: (email: string, password: string) => Promise<PublicUser>;
+  /**
+   * Retry a sign-in that previously hit the device cap (Task #427) by
+   * revoking one of the user's existing devices. Persists the freshly
+   * issued bearer just like the regular `signIn` path, so on success
+   * the user is fully signed in. Throws if the cap is somehow still
+   * full (e.g. another device signed in while the user was choosing).
+   */
+  completePendingSignIn: (args: {
+    email: string;
+    password: string;
+    revokeDeviceId: string;
+  }) => Promise<PublicUser>;
   signOut: () => Promise<void>;
   /**
    * Permanently delete the signed-in user's account on the server and
@@ -143,7 +157,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       password: string,
       name: string,
     ): Promise<PublicUser> => {
-      const { token: t, user: u } = await apiSignUp(email, password, name);
+      const device = await getDeviceInfo();
+      const { token: t, user: u } = await apiSignUp(
+        email,
+        password,
+        name,
+        device,
+      );
       await secureSet(STORAGE_KEY_TOKEN, t);
       setToken(t);
       setUserState(u);
@@ -154,7 +174,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signIn = useCallback(
     async (email: string, password: string): Promise<PublicUser> => {
-      const { token: t, user: u } = await apiSignIn(email, password);
+      const device = await getDeviceInfo();
+      const { token: t, user: u } = await apiSignIn(email, password, device);
+      await secureSet(STORAGE_KEY_TOKEN, t);
+      setToken(t);
+      setUserState(u);
+      return u;
+    },
+    [],
+  );
+
+  const completePendingSignIn = useCallback(
+    async (args: {
+      email: string;
+      password: string;
+      revokeDeviceId: string;
+    }): Promise<PublicUser> => {
+      const device = await getDeviceInfo();
+      const { token: t, user: u } = await apiCompletePendingSignIn({
+        email: args.email,
+        password: args.password,
+        deviceId: device.deviceId,
+        deviceLabel: device.deviceLabel,
+        revokeDeviceId: args.revokeDeviceId,
+      });
       await secureSet(STORAGE_KEY_TOKEN, t);
       setToken(t);
       setUserState(u);
@@ -288,6 +331,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       ready,
       signUp,
       signIn,
+      completePendingSignIn,
       signOut,
       deleteAccount,
       setUser,
@@ -300,6 +344,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       ready,
       signUp,
       signIn,
+      completePendingSignIn,
       signOut,
       deleteAccount,
       setUser,

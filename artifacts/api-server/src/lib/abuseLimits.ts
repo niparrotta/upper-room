@@ -174,6 +174,17 @@ export const RATE_LIMIT_SIGNIN_PER_IP: RateLimit = {
 };
 
 /**
+ * Maximum number of concurrent active sessions (devices) per user
+ * account (Task #427). Once a user already has this many sessions, a
+ * new sign-in returns a structured `device_limit_reached` payload with
+ * the existing devices so the client can prompt the user to revoke one
+ * before the new sign-in completes. Re-signing in on a device that's
+ * already in the list replaces the existing session for that device
+ * (no slot is consumed).
+ */
+export const MAX_SESSIONS_PER_USER = 5;
+
+/**
  * Signup throttling — the strictest of the lot because a free account
  * unlocks 2 ElevenLabs renders. Per-hour shapes burstiness, per-day
  * caps total daily account creation from one IP.
