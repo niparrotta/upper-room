@@ -233,9 +233,8 @@ export default function UpgradePickMeditationScreen() {
               { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
             ]}
           >
-            You can generate up to 50 meditations per month in your own
-            voice, and all Premium meditations are unlocked. Pick one from
-            the library whenever you&apos;re ready.
+            You have unlimited access to our 60 meditations in your own
+            voice.
           </Text>
 
           <Pressable
