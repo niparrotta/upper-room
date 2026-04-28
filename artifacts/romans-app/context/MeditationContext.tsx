@@ -158,6 +158,22 @@ interface MeditationContextType {
   resume: () => void;
   playMeditation: (index: number) => void;
   loopMeditation: (index: number) => void;
+  /**
+   * Library row-tap entry point (task-437). Starts a queue containing
+   * every meditation the current user can play (locked premium rows
+   * dropped for free users), with the tapped meditation pinned to the
+   * first slot and the rest following in their normal catalogue order.
+   * The queue plays in "queue" loop mode so advancing/looping walks
+   * through the entire library rather than repeating a single track.
+   *
+   * The "chosen meditation first" rule (custom voice + chosen
+   * meditation) is intentionally bypassed here — the tapped meditation
+   * replaces the chosen-first slot for this entry point only.
+   * Single-track entry points (loopMeditation, playlist play, mood
+   * play, timed-from-here, mini-player resume) keep their existing
+   * behavior via `playMeditation`.
+   */
+  playMeditationFromLibrary: (index: number) => void;
   addToQueue: (index: number) => void;
   clearQueue: () => void;
   removeFromQueue: (meditationIndex: number) => void;
@@ -3789,6 +3805,36 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     [user],
   );
 
+  // Task-437 — Library row tap. Builds a queue containing every
+  // meditation the current user can play, with `index` pinned to the
+  // first slot and the remaining playable meditations following in
+  // their normal catalogue (MEDITATIONS) order. Started in queue-loop
+  // mode so advancing past the last track wraps to the first one
+  // instead of looping just the tapped track in place.
+  //
+  // Locked premium meditations are excluded for free users via
+  // `filterPlayableIndices`. If the tapped index isn't playable
+  // (locked / out of range) we bail — the caller (MeditationRow) is
+  // already responsible for opening the upgrade prompt before we
+  // reach this point.
+  //
+  // The "chosen meditation first" rule used by `playAll` / `loopAll`
+  // (`orderForFullQueue`) is intentionally NOT applied here: the
+  // tapped meditation REPLACES the chosen-first slot for this entry
+  // point — see task-437 spec.
+  const playMeditationFromLibrary = useCallback(
+    (index: number) => {
+      const playable = filterPlayableIndices(MEDITATIONS.map((_, i) => i));
+      if (playable.length === 0) return;
+      if (!playable.includes(index)) return;
+      const queue = [index, ...playable.filter((i) => i !== index)];
+      // loop=true → queue mode, so wrap-around plays the whole library
+      // instead of repeating just the tapped track.
+      startQueue(queue, true);
+    },
+    [startQueue, filterPlayableIndices],
+  );
+
   const playAll = useCallback(() => {
     const indices = filterPlayableIndices(MEDITATIONS.map((_, i) => i));
     startQueue(orderForFullQueue(indices), false);
@@ -3941,6 +3987,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         resume,
         playMeditation,
         loopMeditation,
+        playMeditationFromLibrary,
         addToQueue,
         clearQueue,
         removeFromQueue,

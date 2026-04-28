@@ -84,6 +84,21 @@ type Props = {
    * the original size by leaving this off.
    */
   compact?: boolean;
+  /**
+   * How tapping the row should start playback when the row is not
+   * already the active track.
+   *
+   * - `"single"` (default) — plays just this meditation, mirroring the
+   *   existing single-track behavior. Used by playlist / mood detail
+   *   screens where the user has already selected a specific list and
+   *   tapping a track in it shouldn't bleed into the rest of the
+   *   library.
+   * - `"library"` — starts a queue containing every meditation the
+   *   current user can play, with this one pinned first, so
+   *   advancing/looping walks through the full catalogue. Used by the
+   *   Library tab's "All Meditations" list (task-437).
+   */
+  playSource?: "single" | "library";
 };
 
 // Subtle Feather symbol layered on top of each mood gradient tile.
@@ -170,6 +185,7 @@ export function MeditationRow({
   onRemove,
   onLocked,
   compact = false,
+  playSource = "single",
 }: Props) {
   const colors = useColors();
   const { user } = useAuth();
@@ -178,6 +194,7 @@ export function MeditationRow({
     isPlaying,
     isPaused,
     playMeditation,
+    playMeditationFromLibrary,
     pause,
     resume,
     meditations,
@@ -209,6 +226,13 @@ export function MeditationRow({
       pause();
     } else if (isActive && isPaused) {
       resume();
+    } else if (playSource === "library") {
+      // Task-437 — Library tab row tap. Builds the full playable
+      // catalogue queue with this meditation pinned first, in queue-
+      // loop mode, so playback walks through the whole library and
+      // looping cycles through the entire set instead of repeating
+      // just one track.
+      playMeditationFromLibrary(myIndex);
     } else {
       playMeditation(myIndex);
     }

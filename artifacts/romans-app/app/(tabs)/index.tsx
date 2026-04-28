@@ -502,6 +502,12 @@ export default function LibraryScreen() {
               onAddToPlaylist={handleAddToPlaylist}
               onMore={handleOpenMore}
               onLocked={handleLockedTap}
+              // Task-437 — tapping a row in the Library's "All
+              // Meditations" list should start a queue containing the
+              // full playable catalogue (this meditation first), not
+              // a single-track queue. Looping then cycles through
+              // the entire library instead of repeating one track.
+              playSource="library"
             />
           </React.Fragment>
         ))}
