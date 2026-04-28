@@ -1051,57 +1051,69 @@ export default function LibraryScreen() {
             with the alternative session shapes ("Loop continuously"
             and "Play once") so users who want the legacy behaviors
             still have a single-tap path to them. Signed-out visitors
-            keep the original outlined "Loops continuously" treatment
-            since the voice CTA above already owns the primary slot —
-            adding the timer overflow here would only crowd the
-            secondary action (see task-215). */}
+            get the same gold-gradient hero treatment (task-453) but
+            without the chevron overflow, since the voice CTA above
+            already owns their primary slot and the loop is the only
+            session shape they have access to (see task-215). */}
         {isSignedOut ? (
-          <Pressable
-            onPress={handleLoopAll}
-            accessibilityRole="button"
-            accessibilityLabel={
-              isLoopAllActive
-                ? "Pause — looping continuously"
-                : "Play — loops continuously"
-            }
-            accessibilityHint={
-              isLoopAllActive
-                ? "Looping all meditations. Tap to stop."
-                : "Plays every meditation and loops continuously until you stop."
-            }
-            accessibilityState={{ selected: isLoopAllActive }}
-            style={({ pressed }) => [
-              styles.startBtnSecondary,
-              {
-                backgroundColor: "transparent",
-                borderColor: "rgba(212,175,55,0.55)",
-                opacity: pressed ? 0.7 : 1,
-              },
-            ]}
-          >
-            <Feather
-              name={isLoopAllActive ? "pause" : "play"}
-              size={15}
-              color={colors.gold}
-            />
-            <Text
-              style={[
-                styles.startBtnPrimaryText,
+          // Signed-out hero primary. Mirrors the signed-in
+          // "Hear today's truth" hero (task-450) so first-time
+          // visitors see the same premium gold-gradient treatment
+          // instead of the older outlined pill. The looping behavior
+          // still lives in the label copy here because signed-out
+          // users don't get the separate caption row below.
+          <View style={styles.heroPrimaryRow}>
+            <Pressable
+              onPress={handleLoopAll}
+              accessibilityRole="button"
+              accessibilityLabel={
+                isLoopAllActive
+                  ? "Pause — looping continuously"
+                  : "Play — loops continuously"
+              }
+              accessibilityHint={
+                isLoopAllActive
+                  ? "Looping all meditations. Tap to stop."
+                  : "Plays every meditation and loops continuously until you stop."
+              }
+              accessibilityState={{ selected: isLoopAllActive }}
+              style={({ pressed }) => [
+                styles.heroPrimaryBtn,
                 {
-                  color: colors.gold,
-                  fontFamily: "Inter_600SemiBold",
-                  flexShrink: 1,
-                  textAlign: "center",
+                  shadowColor: colors.gold,
+                  opacity: pressed ? 0.92 : 1,
+                  transform: [{ scale: pressed ? 0.985 : 1 }],
                 },
               ]}
-              numberOfLines={2}
             >
-              {isLoopAllActive
-                ? "Pause — looping continuously"
-                : "Play — loops continuously"}
-            </Text>
-            <Feather name="repeat" size={13} color={colors.gold} />
-          </Pressable>
+              <LinearGradient
+                colors={["#E2C589", "#C9A96E", "#A88846"]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 0, y: 1 }}
+                style={StyleSheet.absoluteFillObject}
+              />
+              <View
+                pointerEvents="none"
+                style={styles.heroPrimaryHighlight}
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+              />
+              <Text
+                style={[
+                  styles.heroPrimaryBtnText,
+                  {
+                    color: colors.deepNavy,
+                    fontFamily: "Inter_700Bold",
+                  },
+                ]}
+                numberOfLines={2}
+              >
+                {isLoopAllActive
+                  ? "Pause — looping continuously"
+                  : "Play — loops continuously"}
+              </Text>
+            </Pressable>
+          </View>
         ) : (
           <View style={styles.heroPrimaryRow}>
             <Pressable
