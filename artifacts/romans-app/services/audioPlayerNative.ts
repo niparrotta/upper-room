@@ -30,17 +30,34 @@
  *   wrapper checks for this and skips off the silence pad first.
  */
 import { Platform } from "react-native";
-import TrackPlayer, {
-  AppKilledPlaybackBehavior,
-  Capability,
-  Event,
-  IOSCategory,
-  IOSCategoryMode,
-  RepeatMode,
-  State,
-  type AddTrack,
-  type Track,
+import Constants from "expo-constants";
+import type {
+  AddTrack,
+  Track,
+  RepeatMode as RepeatModeType,
+  State as StateType,
 } from "react-native-track-player";
+
+// In Expo Go (Replit dev preview), `react-native-track-player`'s native
+// module isn't bundled — touching the real module crashes immediately
+// at import with `new NativeEventEmitter(null)`. Swap in a no-op stub
+// so the rest of the app can still boot for visual / flow testing in
+// the dev preview. Real builds (EAS development client, EAS production,
+// TestFlight, App Store) link the real native module and use it.
+const _IS_EXPO_GO_RNTP =
+  Constants.executionEnvironment === "storeClient";
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const _RNTP: any = _IS_EXPO_GO_RNTP
+  ? require("./trackPlayerStub.web.js")
+  : require("react-native-track-player");
+const TrackPlayer: any = _RNTP.default ?? _RNTP;
+const AppKilledPlaybackBehavior: any = _RNTP.AppKilledPlaybackBehavior;
+const Capability: any = _RNTP.Capability;
+const Event: any = _RNTP.Event;
+const IOSCategory: any = _RNTP.IOSCategory;
+const IOSCategoryMode: any = _RNTP.IOSCategoryMode;
+const RepeatMode: any = _RNTP.RepeatMode;
+const State: any = _RNTP.State;
 
 import type { LoopMode, Meditation } from "@/context/MeditationContext";
 
@@ -167,7 +184,7 @@ export async function ensurePlayerReady(): Promise<void> {
 }
 
 /** Map our LoopMode enum to RNTP's RepeatMode. */
-export function loopModeToRepeatMode(mode: LoopMode): RepeatMode {
+export function loopModeToRepeatMode(mode: LoopMode): RepeatModeType {
   switch (mode) {
     case "one":
       return RepeatMode.Track;
@@ -474,7 +491,7 @@ export async function removeQueuePos(queuePos: number): Promise<void> {
 // `meta.queuePos` field that became stale after add / remove.
 
 /** Map an RNTP State to a {isPlaying, isPaused} pair for our UI. */
-export function deriveUiPlayState(state: State): {
+export function deriveUiPlayState(state: StateType): {
   isPlaying: boolean;
   isPaused: boolean;
 } {
@@ -498,4 +515,4 @@ export function deriveUiPlayState(state: State): {
 // Re-export the bits MeditationContext talks to so it doesn't have
 // to import RNTP directly (keeps the contract surface in one place).
 export { Event as TPEvent, RepeatMode as TPRepeatMode, State as TPState };
-export { default as TrackPlayer } from "react-native-track-player";
+export { TrackPlayer };

@@ -18,7 +18,20 @@
  * play from the lock-screen notification). Anything beyond simple
  * `TrackPlayer.*` calls is unsafe here.
  */
-import TrackPlayer, { Event } from "react-native-track-player";
+import Constants from "expo-constants";
+
+// Same Expo Go guard as `services/audioPlayerNative.ts`. The dev
+// preview never registers this service (see `index.js`), but we still
+// gate the require so an accidental import in dev doesn't crash with
+// `new NativeEventEmitter(null)`.
+const _IS_EXPO_GO_RNTP_BG =
+  Constants.executionEnvironment === "storeClient";
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const _RNTP_BG: any = _IS_EXPO_GO_RNTP_BG
+  ? require("./trackPlayerStub.web.js")
+  : require("react-native-track-player");
+const TrackPlayer: any = _RNTP_BG.default ?? _RNTP_BG;
+const Event: any = _RNTP_BG.Event;
 
 module.exports = async function PlaybackService(): Promise<void> {
   TrackPlayer.addEventListener(Event.RemotePlay, () => {
@@ -41,15 +54,24 @@ module.exports = async function PlaybackService(): Promise<void> {
     TrackPlayer.skipToPrevious().catch(() => {});
   });
 
-  TrackPlayer.addEventListener(Event.RemoteSeek, ({ position }) => {
-    TrackPlayer.seekTo(position).catch(() => {});
-  });
+  TrackPlayer.addEventListener(
+    Event.RemoteSeek,
+    ({ position }: { position: number }) => {
+      TrackPlayer.seekTo(position).catch(() => {});
+    },
+  );
 
-  TrackPlayer.addEventListener(Event.RemoteJumpForward, ({ interval }) => {
-    TrackPlayer.seekBy(interval).catch(() => {});
-  });
+  TrackPlayer.addEventListener(
+    Event.RemoteJumpForward,
+    ({ interval }: { interval: number }) => {
+      TrackPlayer.seekBy(interval).catch(() => {});
+    },
+  );
 
-  TrackPlayer.addEventListener(Event.RemoteJumpBackward, ({ interval }) => {
-    TrackPlayer.seekBy(-interval).catch(() => {});
-  });
+  TrackPlayer.addEventListener(
+    Event.RemoteJumpBackward,
+    ({ interval }: { interval: number }) => {
+      TrackPlayer.seekBy(-interval).catch(() => {});
+    },
+  );
 };

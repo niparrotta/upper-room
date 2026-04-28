@@ -28,12 +28,28 @@ import React, {
 import { Platform } from "react-native";
 import Constants from "expo-constants";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import Purchases, {
-  type CustomerInfo,
-  type PurchasesOffering,
-  type PurchasesOfferings,
-  type PurchasesPackage,
+import type {
+  CustomerInfo,
+  PurchasesOffering,
+  PurchasesOfferings,
+  PurchasesPackage,
 } from "react-native-purchases";
+
+// `react-native-purchases` instantiates `new NativeEventEmitter(RNPurchases)`
+// at module load. In Expo Go (Replit dev preview) the RNPurchases native
+// module is null and the constructor throws, crashing the JS thread before
+// React mounts. Swap to a no-op stub for the dev / Expo Go preview so the
+// app can boot for visual / flow testing — `disabled` below already short-
+// circuits all real RC calls in dev. EAS builds (development client,
+// production, TestFlight, App Store) link the real native module and use
+// the full SDK as before.
+const _IS_EXPO_GO_RC =
+  Constants.executionEnvironment === "storeClient";
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const _RC_MOD: any = _IS_EXPO_GO_RC
+  ? require("../services/purchasesStub.js")
+  : require("react-native-purchases");
+const Purchases: any = _RC_MOD.default ?? _RC_MOD;
 
 import {
   androidApiKey as BAKED_ANDROID_API_KEY,
@@ -449,10 +465,11 @@ function useSubscriptionContext() {
     staleTime: 5 * 60 * 1000,
   });
 
-  const purchaseMutation = useMutation({
+  const purchaseMutation = useMutation<CustomerInfo, Error, PurchasesPackage>({
     mutationFn: async (packageToPurchase: PurchasesPackage) => {
-      const { customerInfo } =
-        await Purchases.purchasePackage(packageToPurchase);
+      const { customerInfo } = (await Purchases.purchasePackage(
+        packageToPurchase,
+      )) as { customerInfo: CustomerInfo };
       return customerInfo;
     },
     onSuccess: () =>
@@ -461,8 +478,8 @@ function useSubscriptionContext() {
       }),
   });
 
-  const restoreMutation = useMutation({
-    mutationFn: () => Purchases.restorePurchases(),
+  const restoreMutation = useMutation<CustomerInfo, Error, void>({
+    mutationFn: () => Purchases.restorePurchases() as Promise<CustomerInfo>,
     onSuccess: () =>
       queryClient.invalidateQueries({
         queryKey: ["revenuecat", "customer-info"],

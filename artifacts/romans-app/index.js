@@ -66,8 +66,19 @@ try {
 // HTMLAudioElement we already use on web.
 // ============================================================
 import { Platform } from "react-native";
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const _Constants = require("expo-constants").default;
 
-if (Platform.OS !== "web") {
+// Skip on web (RNTP's web shim has no native service) AND on Expo Go
+// (the Replit dev preview), where the RNTP native module isn't bundled
+// and `require("react-native-track-player")` crashes with
+// `new NativeEventEmitter(null)` at the very first line of its index.
+// Real builds (EAS development client, EAS production, TestFlight,
+// App Store) link the native module and run this registration normally.
+const _IS_EXPO_GO_ENTRY =
+  _Constants && _Constants.executionEnvironment === "storeClient";
+
+if (Platform.OS !== "web" && !_IS_EXPO_GO_ENTRY) {
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const TrackPlayer = require("react-native-track-player").default;
   TrackPlayer.registerPlaybackService(() =>

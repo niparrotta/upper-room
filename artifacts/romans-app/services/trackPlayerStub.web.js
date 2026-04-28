@@ -47,6 +47,7 @@ module.exports.Event = enumPassthrough;
 module.exports.RepeatMode = enumPassthrough;
 module.exports.State = enumPassthrough;
 module.exports.IOSCategory = enumPassthrough;
+module.exports.IOSCategoryMode = enumPassthrough;
 module.exports.IOSCategoryOptions = enumPassthrough;
 module.exports.Capability = enumPassthrough;
 module.exports.AppKilledPlaybackBehavior = enumPassthrough;
