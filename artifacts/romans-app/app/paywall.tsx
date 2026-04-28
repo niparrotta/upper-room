@@ -43,6 +43,11 @@ import type { PurchasesPackage } from "react-native-purchases";
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
 import {
+  LEGAL_PRIVACY_URL,
+  LEGAL_TERMS_URL,
+  openLegalUrl,
+} from "@/lib/legal";
+import {
   classifyRevenueCatError,
   extractRevenueCatErrorDetails,
   getRevenueCatApiKeyMode,
@@ -754,6 +759,67 @@ export default function PaywallScreen() {
           Subscriptions auto-renew until cancelled. Manage or cancel anytime
           in your device&apos;s subscription settings.
         </Text>
+
+        {/*
+          Legal links — required by App Store Guideline 3.1.2(c) for
+          auto-renewable subscriptions. Sit immediately under the
+          fineprint so they're visible alongside the Subscribe button
+          on a typical iPhone screen and stay reachable on iPad.
+        */}
+        <View style={styles.legalRow}>
+          <Pressable
+            onPress={() => openLegalUrl(LEGAL_TERMS_URL)}
+            accessibilityRole="link"
+            accessibilityLabel="Terms of Use"
+            hitSlop={10}
+            style={({ pressed }) => [
+              styles.legalLinkPressable,
+              { opacity: pressed ? 0.6 : 1 },
+            ]}
+          >
+            <Text
+              style={[
+                styles.legalLinkText,
+                {
+                  color: colors.creamMuted,
+                  fontFamily: "Inter_400Regular",
+                },
+              ]}
+            >
+              Terms of Use (EULA)
+            </Text>
+          </Pressable>
+          <Text
+            style={[
+              styles.legalSeparator,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            ·
+          </Text>
+          <Pressable
+            onPress={() => openLegalUrl(LEGAL_PRIVACY_URL)}
+            accessibilityRole="link"
+            accessibilityLabel="Privacy Policy"
+            hitSlop={10}
+            style={({ pressed }) => [
+              styles.legalLinkPressable,
+              { opacity: pressed ? 0.6 : 1 },
+            ]}
+          >
+            <Text
+              style={[
+                styles.legalLinkText,
+                {
+                  color: colors.creamMuted,
+                  fontFamily: "Inter_400Regular",
+                },
+              ]}
+            >
+              Privacy Policy
+            </Text>
+          </Pressable>
+        </View>
       </ScrollView>
 
       <Modal
@@ -998,6 +1064,28 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginTop: 12,
     paddingHorizontal: 8,
+  },
+  legalRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    flexWrap: "wrap",
+    marginTop: 8,
+    paddingHorizontal: 8,
+    columnGap: 8,
+    rowGap: 4,
+  },
+  legalLinkPressable: {
+    paddingVertical: 4,
+  },
+  legalLinkText: {
+    fontSize: 12,
+    lineHeight: 18,
+    textDecorationLine: "underline",
+  },
+  legalSeparator: {
+    fontSize: 12,
+    lineHeight: 18,
   },
   confirmBackdrop: {
     flex: 1,

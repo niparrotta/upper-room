@@ -279,6 +279,45 @@ describe("PaywallScreen", () => {
     expect(refreshMock).toHaveBeenCalledTimes(1);
   });
 
+  it("renders the Terms of Use and Privacy Policy legal links", () => {
+    render(<PaywallScreen />);
+
+    const terms = screen.getByLabelText("Terms of Use");
+    const privacy = screen.getByLabelText("Privacy Policy");
+
+    expect(terms).toBeInTheDocument();
+    expect(privacy).toBeInTheDocument();
+    expect(terms.textContent).toMatch(/Terms of Use/i);
+    expect(privacy.textContent).toMatch(/Privacy Policy/i);
+  });
+
+  it("opens the legal URLs through Linking when the legal links are tapped", async () => {
+    const { Linking } = await import("react-native");
+    const openSpy = vi
+      .spyOn(Linking, "openURL")
+      .mockResolvedValue(true as unknown as void);
+
+    render(<PaywallScreen />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText("Terms of Use"));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText("Privacy Policy"));
+    });
+
+    expect(openSpy).toHaveBeenNthCalledWith(
+      1,
+      "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/",
+    );
+    expect(openSpy).toHaveBeenNthCalledWith(
+      2,
+      "https://upperroomlearning.com/romans-privacy",
+    );
+
+    openSpy.mockRestore();
+  });
+
   it("renders a graceful empty state when no offering is available", () => {
     subscriptionState = buildSubscriptionState({
       offerings: { current: null },

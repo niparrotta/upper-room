@@ -41,6 +41,11 @@ import {
 import { useOnboarding } from "@/context/OnboardingContext";
 import { useColors } from "@/hooks/useColors";
 import {
+  LEGAL_PRIVACY_URL,
+  LEGAL_TERMS_URL,
+  openLegalUrl,
+} from "@/lib/legal";
+import {
   classifyRevenueCatError,
   getRevenueCatDiagnostics,
   type RevenueCatErrorClassification,
@@ -2627,6 +2632,74 @@ export default function ProfileScreen() {
             color={colors.creamMuted}
           />
         </Pressable>
+
+        {/*
+          Legal — App Store Guideline 3.1.2(c) requires functional
+          links to the EULA and Privacy Policy in the app, not just
+          inside the purchase flow. Surfacing them here means users
+          can find both at any time without having to reopen the
+          paywall. URLs are shared with `app/paywall.tsx` via the
+          re-exported constants below.
+        */}
+        <SectionHeader
+          title="Legal"
+          subtitle="Read the Terms and Privacy Policy"
+          colors={colors}
+        />
+        <View style={styles.legalRow}>
+          <Pressable
+            onPress={() => openLegalUrl(LEGAL_TERMS_URL)}
+            accessibilityRole="link"
+            accessibilityLabel="Terms of Use"
+            hitSlop={10}
+            style={({ pressed }) => [
+              styles.legalLinkPressable,
+              { opacity: pressed ? 0.6 : 1 },
+            ]}
+          >
+            <Text
+              style={[
+                styles.legalLinkText,
+                {
+                  color: colors.creamMuted,
+                  fontFamily: "Inter_400Regular",
+                },
+              ]}
+            >
+              Terms of Use (EULA)
+            </Text>
+          </Pressable>
+          <Text
+            style={[
+              styles.legalSeparator,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            ·
+          </Text>
+          <Pressable
+            onPress={() => openLegalUrl(LEGAL_PRIVACY_URL)}
+            accessibilityRole="link"
+            accessibilityLabel="Privacy Policy"
+            hitSlop={10}
+            style={({ pressed }) => [
+              styles.legalLinkPressable,
+              { opacity: pressed ? 0.6 : 1 },
+            ]}
+          >
+            <Text
+              style={[
+                styles.legalLinkText,
+                {
+                  color: colors.creamMuted,
+                  fontFamily: "Inter_400Regular",
+                },
+              ]}
+            >
+              Privacy Policy
+            </Text>
+          </Pressable>
+        </View>
       </KeyboardAwareScrollViewCompat>
 
       {/* Calm in-app permission prompt for daily reminders (Task
@@ -3151,4 +3224,31 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   supportText: { flex: 1, gap: 2 },
+
+  // Legal links row — same muted aesthetic as the existing fineprint
+  // (Inter_400Regular at 12px) with an underline so the words read as
+  // links. Wraps on narrow widths so the row stays tap-friendly on
+  // small phones.
+  legalRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    flexWrap: "wrap",
+    marginTop: 4,
+    paddingHorizontal: 8,
+    columnGap: 10,
+    rowGap: 4,
+  },
+  legalLinkPressable: {
+    paddingVertical: 6,
+  },
+  legalLinkText: {
+    fontSize: 13,
+    lineHeight: 18,
+    textDecorationLine: "underline",
+  },
+  legalSeparator: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
 });
