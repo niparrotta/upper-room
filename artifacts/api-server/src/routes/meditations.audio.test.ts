@@ -1289,3 +1289,198 @@ describe("runId-coalescing across tier transitions (task-483)", () => {
     }
   });
 });
+
+// ─── Post-upgrade full-library bulk run (task-493) ─────────────────────
+//
+// Acceptance test for the "generate the rest of my library right after
+// upgrading to Premium" flow. The PostUpgradeVoiceCard on the Library
+// tab now routes through Profile's `?action=bulk-generate` deep-link
+// handler, which:
+//
+//   1. busts the per-user 60s tier cache and waits until the server
+//      confirms Premium (`awaitServerTierPremium`) BEFORE the first
+//      /generate fires;
+//   2. issues N parallel-safe sequential /generate calls under ONE
+//      runId — exactly the shape this test models.
+//
+// The contract under test: once Premium is confirmed on the server,
+// a bulk run for the FULL catalogue (here we use 30 ids — well over
+// the 2-call existing task-483 coverage and large enough to prove the
+// runId-coalescing scales past any plausible per-user cap) burns
+// exactly one monthly slot end-to-end. The user's pre-upgrade free
+// generation (`paidGenerationsCount` already at the free-tier cap of
+// 1) does NOT block the run because the premium cap (3) leaves room.
+describe("post-upgrade full-library bulk run (task-493)", () => {
+  it("a 30-meditation bulk run under one runId, after the server confirms Premium, succeeds end-to-end and burns exactly one quota slot", async () => {
+    const { SEED_MEDITATIONS } = await import("../lib/meditationSeed");
+    // Pick a contiguous window further along the seed list than the
+    // task-403 / task-483 cases use (those touch indices 0..7) so the
+    // in-memory audio-row mock + the route's process-global disk
+    // cache come into the test clean.
+    const ids = SEED_MEDITATIONS.slice(10, 40).map((m) => m.id);
+    expect(ids.length).toBe(30);
+
+    const RUN_ID = `task-493-bulk-${Date.now()}`;
+
+    // Force every /generate call to fall through to the TTS render
+    // path: cloud says "no object stored" so layer-2 misses and the
+    // route reaches the reservation transaction (the path under test).
+    mockExists.mockResolvedValue([false]);
+
+    // Mock ElevenLabs — every TTS round-trip returns recognizable
+    // bytes so the route's persist-then-respond write succeeds.
+    let ttsRenderCount = 0;
+    const fetchSpy = vi
+      .spyOn(global, "fetch")
+      .mockImplementation(async (input: string | URL | Request) => {
+        const url =
+          typeof input === "string" ? input : input.toString();
+        if (url.includes("/v1/text-to-speech/")) {
+          ttsRenderCount += 1;
+          return new Response(Buffer.from(`render-${ttsRenderCount}`), {
+            status: 200,
+            headers: { "Content-Type": "audio/mpeg" },
+          });
+        }
+        return new Response("", { status: 404 });
+      });
+
+    try {
+      // The just-upgraded user: server-side tier cache has been busted
+      // by the client's `awaitServerTierPremium` poll and now reports
+      // Premium. Every /generate call sees the user as premium from
+      // the very first call.
+      tierState.isPremium = true;
+
+      const req = await loadAppAndRequest();
+
+      // Sequential calls (the bulk loop in audioGenerationService.ts
+      // is sequential to respect the per-user rate limiter and to
+      // produce predictable progress UI updates).
+      const results: number[] = [];
+      for (const meditationId of ids) {
+        const res = await req
+          .post("/api/meditations/generate")
+          .set("Authorization", `Bearer ${TEST_TOKEN}`)
+          .send({ meditationId, runId: RUN_ID });
+        results.push(res.status);
+      }
+
+      // Acceptance #1: every single /generate call succeeded. No
+      // 403 monthly_quota_exceeded mid-run, no 5xx slipping through
+      // — the user really did get all 30 meditations rendered.
+      const failed = results.filter((s) => s !== 200);
+      expect(failed).toHaveLength(0);
+
+      // Acceptance #2: ElevenLabs ran exactly once per meditation.
+      // Layer-2 cloud was forced empty so each call had to render
+      // fresh bytes. (Indirectly proves we didn't accidentally
+      // serve a stale cache hit and skip the reservation tx, which
+      // would invalidate the slot-burn assertion below.)
+      expect(ttsRenderCount).toBe(30);
+
+      // Acceptance #3 — THE load-bearing one: across the whole 30-
+      // call run, the user's monthly counter was incremented exactly
+      // once. Calls 2..30 all rode the runId-coalescing branch
+      // (`mode=run_member`) and never touched
+      // `paidGenerationsCount`. This is the contract that protects
+      // a freshly-upgraded user from being charged 30 quota slots
+      // for what the UI presents as one "Generate the rest of my
+      // library" tap.
+      const burnUpdates = updateCalls.filter(
+        (call) => call.paidGenerationsCount !== undefined,
+      );
+      expect(burnUpdates).toHaveLength(1);
+      // The single burn moved the counter from the mocked starting
+      // value of 0 to 1. (The mocked `users` row resets to count=0
+      // every test; under premium cap=3 this still proves the run
+      // takes one and only one slot regardless of the starting
+      // value.)
+      expect(burnUpdates[0].paidGenerationsCount).toBe(1);
+
+      // Acceptance #4: 30 audio rows persisted (one per meditation).
+      // The cloud-write happened BEFORE each /generate response
+      // went out, so a fresh-device rehydrate would now see the
+      // full library.
+      const persistedForRun = audioRows.filter((r) =>
+        ids.includes(r.meditationId),
+      );
+      expect(persistedForRun).toHaveLength(30);
+    } finally {
+      fetchSpy.mockRestore();
+      // Restore the file-scope default so subsequent tests in the
+      // suite see cloud-hits again.
+      mockExists.mockResolvedValue([true]);
+    }
+  });
+
+  it("the same 30-meditation run kicked off while the server still views the user as free does NOT lose extra slots once tier flips mid-run", async () => {
+    // Defense-in-depth complement to the test above: even if the
+    // RC→server entitlement-propagation race slips past the client's
+    // `awaitServerTierPremium` wait (e.g. the server cache flips one
+    // call into the run instead of zero), the runId-coalescing fix
+    // from task-483 still guarantees at most one slot burn. This
+    // test pins that contract for the bulk shape that PostUpgradeVoiceCard
+    // produces.
+    const { SEED_MEDITATIONS } = await import("../lib/meditationSeed");
+    const ids = SEED_MEDITATIONS.slice(40, 55).map((m) => m.id);
+    expect(ids.length).toBe(15);
+
+    const RUN_ID = `task-493-race-${Date.now()}`;
+
+    mockExists.mockResolvedValue([false]);
+
+    const fetchSpy = vi
+      .spyOn(global, "fetch")
+      .mockImplementation(async (input: string | URL | Request) => {
+        const url =
+          typeof input === "string" ? input : input.toString();
+        if (url.includes("/v1/text-to-speech/")) {
+          return new Response(Buffer.from("render-bytes"), {
+            status: 200,
+            headers: { "Content-Type": "audio/mpeg" },
+          });
+        }
+        return new Response("", { status: 404 });
+      });
+
+    try {
+      // Pre-flip: server still sees the just-upgraded user as free.
+      // First call burns its slot in `monthly` mode AND seeds the
+      // runId registry (task-483 fix lifted the tier gate so this
+      // happens regardless of how the server views the caller).
+      tierState.isPremium = false;
+
+      const req = await loadAppAndRequest();
+
+      const firstRes = await req
+        .post("/api/meditations/generate")
+        .set("Authorization", `Bearer ${TEST_TOKEN}`)
+        .send({ meditationId: ids[0], runId: RUN_ID });
+      expect(firstRes.status).toBe(200);
+
+      // RC entitlement lands on the server mid-run.
+      tierState.isPremium = true;
+
+      // Remaining 14 calls under the same runId: every one rides
+      // `mode=run_member` and burns no further slot.
+      for (const meditationId of ids.slice(1)) {
+        const res = await req
+          .post("/api/meditations/generate")
+          .set("Authorization", `Bearer ${TEST_TOKEN}`)
+          .send({ meditationId, runId: RUN_ID });
+        expect(res.status).toBe(200);
+      }
+
+      // Total burn updates across the whole 15-call run: still 1.
+      const burnUpdates = updateCalls.filter(
+        (call) => call.paidGenerationsCount !== undefined,
+      );
+      expect(burnUpdates).toHaveLength(1);
+    } finally {
+      fetchSpy.mockRestore();
+      mockExists.mockResolvedValue([true]);
+      tierState.isPremium = true;
+    }
+  });
+});

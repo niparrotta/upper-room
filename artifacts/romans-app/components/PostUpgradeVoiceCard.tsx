@@ -1,11 +1,11 @@
 import { Feather } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useAuth } from "@/context/AuthContext";
 import { useMeditation } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
-import { useSubscription } from "@/lib/revenuecat";
 import { isPremiumUser } from "@/services/access";
 
 /**
@@ -23,7 +23,11 @@ import { isPremiumUser } from "@/services/access";
  *     fallback via `isPremiumUser`)
  *   • a custom voice is on file (`user.customVoiceId`)
  *   • at least one entitled meditation is missing in their voice on
- *     this device (`voiceLibraryStatus.total > available`)
+ *     this device (`voiceLibraryStatus.total > available`). Also covers
+ *     the 60-missing case (e.g. a user who reached Premium via the
+ *     /upgrade flow but the initial bulk render never landed) since
+ *     `total = MEDITATIONS.length` for premium users while
+ *     `available = 0`.
  *   • the bulk generator is not already running
  *
  * The card is purely additive — when any condition flips false it
@@ -34,10 +38,9 @@ import { isPremiumUser } from "@/services/access";
  */
 export function PostUpgradeVoiceCard({ onPressed }: { onPressed?: () => void }) {
   const colors = useColors();
-  const { user, refresh } = useAuth();
-  const { voiceLibraryStatus, bulkGenStatus, startBulkGenerate } =
-    useMeditation();
-  const { refreshCustomerInfo } = useSubscription();
+  const router = useRouter();
+  const { user } = useAuth();
+  const { voiceLibraryStatus, bulkGenStatus } = useMeditation();
 
   const isPremium = !!user && isPremiumUser(user);
   const hasVoice = !!user?.customVoiceId;
@@ -49,15 +52,23 @@ export function PostUpgradeVoiceCard({ onPressed }: { onPressed?: () => void }) 
 
   if (!isPremium || !hasVoice || missing <= 0 || bulkBusy) return null;
 
-  const handlePress = async () => {
-    // Mirror the same entitlement-refresh dance the Profile bulk
-    // button does so a freshly-purchased user with a momentarily
-    // stale tier still has the server confirm Premium before kick-off.
-    try {
-      await refreshCustomerInfo();
-      await refresh({ force: true });
-    } catch {}
-    startBulkGenerate();
+  const handlePress = () => {
+    // Route through Profile's `?action=bulk-generate` deep-link
+    // handler instead of kicking off the run from here directly
+    // (task-493). That handler is the canonical "start a bulk run"
+    // path and:
+    //   • busts the server's per-user 60s tier cache and POLLS
+    //     until the server confirms Premium (`awaitServerTierPremium`)
+    //     BEFORE the first /generate fires — closes the
+    //     RC→server entitlement-propagation race that previously
+    //     let a freshly-upgraded user hit `monthly_quota_exceeded`
+    //     on call #1 with the server still seeing them as free.
+    //   • mounts BulkGenerateBlock so progress, completion, and
+    //     stop-early recovery (Restore / Sign-in / Retry failed)
+    //     all surface inline. Without the navigation the card just
+    //     unmounts (`bulkBusy` flips true) and any failure would
+    //     happen silently from the user's perspective.
+    router.push("/(tabs)/profile?action=bulk-generate");
     onPressed?.();
   };
 
