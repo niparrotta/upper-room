@@ -608,6 +608,14 @@ export default function UpgradeRecordScreen() {
           // resolved (e.g. unsupported mimeType on this browser).
           stream?.getTracks().forEach((t) => t.stop());
           mediaStreamRef.current = null;
+          // Task #439: if the user already cancelled the countdown
+          // (or the screen unmounted) while getUserMedia / the
+          // MediaRecorder constructor were in flight, the failure is
+          // expected fallout from the cancellation — bail silently
+          // instead of logging or alerting on a recoverable race.
+          if (cancelledRef.current || !isMountedRef.current) {
+            return;
+          }
           handleWebRecorderError(err);
         }
         return;
@@ -682,6 +690,15 @@ export default function UpgradeRecordScreen() {
         // alert so the mini-player isn't left starved when the user
         // dismisses and goes back.
         await restorePlaybackAudioMode();
+        // Task #439: if the user already cancelled the countdown (or
+        // the screen unmounted) while permissions / setAudioModeAsync
+        // / createAsync were in flight, the failure is the expected
+        // fallout from the cancellation losing the session race —
+        // bail silently instead of alerting on a recoverable race
+        // the user already abandoned.
+        if (cancelledRef.current || !isMountedRef.current) {
+          return;
+        }
         handleNativeRecorderError(err);
       }
     } finally {
@@ -704,7 +721,11 @@ export default function UpgradeRecordScreen() {
         }
         setState("recorded");
       } catch (err) {
-        console.error(
+        // Task #439: this failure is already surfaced to the user via
+        // the in-app "Couldn't save recording" alert below — keep the
+        // log for dev console visibility, but as a warn so Expo's
+        // LogBox doesn't pop a red banner over a handled error.
+        console.warn(
           "[upgrade/record] stopRecording failed (web):",
           (err as Error)?.name,
           (err as Error)?.message,
@@ -738,7 +759,10 @@ export default function UpgradeRecordScreen() {
       await restorePlaybackAudioMode();
       setState("recorded");
     } catch (err) {
-      console.error(
+      // Task #439: handled below via the "Couldn't save recording"
+      // alert — log as warn so Expo's LogBox doesn't surface it as a
+      // red banner.
+      console.warn(
         "[upgrade/record] stopRecording failed (native):",
         (err as Error)?.name,
         (err as Error)?.message,
@@ -766,7 +790,11 @@ export default function UpgradeRecordScreen() {
   const handleNativeRecorderError = useCallback(
     (err: unknown) => {
       const e = err as { name?: string; message?: string; code?: string };
-      console.error(
+      // Task #439: every branch below shows the user a friendly alert,
+      // so log as warn instead of error — Expo's dev LogBox surfaces
+      // `console.error` as a scary red banner that duplicates the
+      // alert and looks like a crash.
+      console.warn(
         "[upgrade/record] beginRecordingCapture failed (native):",
         e?.name,
         e?.code,
@@ -823,7 +851,11 @@ export default function UpgradeRecordScreen() {
   const handleWebRecorderError = useCallback(
     (err: unknown) => {
       const e = err as { name?: string; message?: string };
-      console.error(
+      // Task #439: every branch below shows the user a friendly alert,
+      // so log as warn instead of error — Expo's dev LogBox surfaces
+      // `console.error` as a scary red banner that duplicates the
+      // alert and looks like a crash.
+      console.warn(
         "[upgrade/record] beginRecordingCapture failed (web):",
         e?.name,
         e?.message,
