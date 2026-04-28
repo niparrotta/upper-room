@@ -242,6 +242,17 @@ interface MeditationContextType {
   playbackError: string;
 
   /**
+   * Soft, non-error "preparing your meditation…" notice (task-476).
+   * Surfaces when a track in the queue (or one being appended) hasn't
+   * finished generating / hasn't loaded yet — i.e. the cause is "not
+   * ready" rather than a genuine failure. Auto-dismisses on the same
+   * cadence as `playbackError` and uses the calm warm palette so it
+   * doesn't read as an error. Genuine failures continue to flow
+   * through `playbackError` (also recolored, no red).
+   */
+  playbackNotice: string;
+
+  /**
    * Background bulk-generation status for "Generate all meditations in
    * my voice" (Profile screen action). Survives navigation so the user
    * can leave Profile and come back to live progress.
@@ -1226,6 +1237,12 @@ export function meditationIndicesByIds(ids: string[]): number[] {
 
 const BETWEEN_TRACK_PAUSE_MS = 4000;
 
+// Task #476 — single source of truth for the soft "still loading" copy
+// shown by the three queue paths (native prep, web runner, native
+// append) when a track isn't ready yet. Keeps wording in lockstep so
+// the user sees the same calm message regardless of platform / entry.
+const PREPARING_NOTICE = "We're preparing your meditation…";
+
 // AsyncStorage key for the user-chosen window length (minutes) of the
 // "timed" loop mode (Task #389). Stored as a stringified integer that
 // must be one of TIMED_DURATION_OPTIONS_MIN; anything else is ignored.
@@ -1285,6 +1302,11 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   const [preparingTitle, setPreparingTitle] = useState("");
   const [currentQueue, setCurrentQueue] = useState<number[]>([]);
   const [playbackError, setPlaybackError] = useState("");
+  // Task #476 — calm "preparing your meditation…" notice channel,
+  // separate from the failure toast so a per-track "not ready yet" no
+  // longer reads as a hard error. Both channels render through the
+  // recolored toast container at the bottom of the provider.
+  const [playbackNotice, setPlaybackNotice] = useState("");
   const [playbackPositionMs, setPlaybackPositionMs] = useState(0);
   const [playbackDurationMs, setPlaybackDurationMs] = useState(0);
   // Task #389 — "timed" loop mode session state.
@@ -1294,8 +1316,12 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   const [timedRemainingMs, setTimedRemainingMs] = useState<number>(0);
 
   const errorClearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const noticeClearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pauseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastOpacity = useRef(new Animated.Value(0)).current;
+  // Task #476 — separate animated value so the calm "preparing" notice
+  // can fade in/out independently from the genuine-failure toast.
+  const noticeOpacity = useRef(new Animated.Value(0)).current;
   // Task #396 — non-blocking "Session complete" confirmation shown when
   // a timed session auto-stops at a natural track boundary. We bump
   // `sessionEndedTick` from every auto-stop branch (silence-pad gate,
@@ -2085,6 +2111,34 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       errorClearTimer.current = setTimeout(() => setPlaybackError(""), 4300);
     },
     [toastOpacity],
+  );
+
+  // Task #476 — calm "preparing your meditation…" notice. Mirrors the
+  // error toast's fade/hold/fade rhythm so the two channels feel like
+  // siblings, but it's intentionally non-alarming wording with a calm
+  // warm palette (see `styles.toast` / `styles.toastNotice`). Repeat
+  // calls don't stack — each call resets the timer and refreshes the
+  // displayed message instead of layering toasts on top of each other.
+  const showPlaybackNotice = useCallback(
+    (msg: string) => {
+      if (noticeClearTimer.current) clearTimeout(noticeClearTimer.current);
+      setPlaybackNotice(msg);
+      Animated.sequence([
+        Animated.timing(noticeOpacity, {
+          toValue: 1,
+          duration: 200,
+          useNativeDriver: true,
+        }),
+        Animated.delay(3800),
+        Animated.timing(noticeOpacity, {
+          toValue: 0,
+          duration: 300,
+          useNativeDriver: true,
+        }),
+      ]).start();
+      noticeClearTimer.current = setTimeout(() => setPlaybackNotice(""), 4300);
+    },
+    [noticeOpacity],
   );
 
   // Task #470 — drive the celebration overlay's gentle entrance, hold,
@@ -3317,12 +3371,14 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
             queuePos: i,
           });
         } else {
-          // Match the legacy runner's "skipped — audio unavailable"
-          // toast. Failed items are dropped from the RNTP queue but
-          // remain in queueRef so the queue panel still shows them.
-          showPlaybackError(
-            `"${MEDITATIONS[queueIndices[i]]?.title ?? "track"}" was skipped — audio unavailable.`,
-          );
+          // Task #476 — failed-to-resolve here usually just means
+          // "audio for this track isn't ready yet" (fresh install,
+          // mid-voice-change rehydrate, generation still in flight).
+          // Surface the calm preparing notice instead of the alarming
+          // red "skipped — audio unavailable" toast. The track is
+          // dropped from the RNTP queue; the all-failed branch below
+          // still escalates to a real (recolored) failure toast.
+          showPlaybackNotice(PREPARING_NOTICE);
         }
       }
 
@@ -3381,7 +3437,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         queuePosRef.current = -1;
       }
     },
-    [resolveMeditationUri, showPlaybackError, isPreparing, effectiveNativeLoopMode, noteListeningStarted],
+    [resolveMeditationUri, showPlaybackError, showPlaybackNotice, isPreparing, effectiveNativeLoopMode, noteListeningStarted],
   );
 
   // Web-only queue runner. The legacy JS-managed queue with
@@ -3412,10 +3468,12 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
 
       if (!resolved) {
         const newConsecutive = consecutiveFailures + 1;
-        const skipMessage = `"${meditation.title}" was skipped — audio unavailable.`;
         const stopMessage =
           "Audio is unavailable. Check your connection and try again.";
         if (newConsecutive >= queue.length) {
+          // Genuine failure: every track in the queue failed to
+          // resolve. Keep this as a real (now recolored, non-red)
+          // error toast so the user knows something is actually wrong.
           showPlaybackError(stopMessage);
           setIsPlaying(false);
           setCurrentMeditationIndex(-1);
@@ -3423,7 +3481,12 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           queuePosRef.current = -1;
           return;
         }
-        showPlaybackError(skipMessage);
+        // Task #476 — single-track skip in the queue is most often
+        // "audio just isn't ready yet" rather than a real failure, so
+        // surface the calm preparing notice instead of the alarming
+        // red "was skipped — audio unavailable" toast. Continues on
+        // to the next track exactly as before.
+        showPlaybackNotice(PREPARING_NOTICE);
         if (nextPos < queue.length) {
           runWebQueueFrom(nextPos, newConsecutive);
         } else if (
@@ -3550,6 +3613,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       playAudioUrlWeb,
       resolveMeditationUri,
       showPlaybackError,
+      showPlaybackNotice,
       noteListeningStarted,
       markTimedSessionEnded,
     ],
@@ -3836,9 +3900,12 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           const newQueuePos = queue.length;
           const resolved = await resolveMeditationUri(index, false);
           if (!resolved) {
-            showPlaybackError(
-              `"${MEDITATIONS[index]?.title ?? "track"}" was skipped — audio unavailable.`,
-            );
+            // Task #476 — appended track isn't ready yet (audio still
+            // generating / cache not yet hydrated). Show the calm
+            // preparing notice instead of the red "skipped — audio
+            // unavailable" toast. The track is silently not added to
+            // the running queue, matching the prior behavior.
+            showPlaybackNotice(PREPARING_NOTICE);
             return;
           }
           try {
@@ -3866,7 +3933,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       runNativeQueue,
       runWebQueueFrom,
       resolveMeditationUri,
-      showPlaybackError,
+      showPlaybackNotice,
       user,
     ],
   );
@@ -4312,6 +4379,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         generateCustomAudioForChosen,
         voiceForMeditation,
         playbackError,
+        playbackNotice,
         bulkGenStatus,
         startBulkGenerate,
         cancelBulkGenerate,
@@ -4330,6 +4398,23 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         {playbackError ? (
           <Animated.View style={[styles.toast, { opacity: toastOpacity }]}>
             <Text style={styles.toastText}>{playbackError}</Text>
+          </Animated.View>
+        ) : null}
+        {/* Task #476 — calm "preparing your meditation…" notice. Renders
+            in the same slot as the failure toast (mutually exclusive in
+            practice — a per-track skip emits the notice; an all-failed
+            queue emits the error) and uses the same warm calm palette so
+            neither reads as a hard error. */}
+        {playbackNotice ? (
+          <Animated.View
+            style={[
+              styles.toast,
+              styles.toastNotice,
+              { opacity: noticeOpacity },
+            ]}
+            accessibilityLiveRegion="polite"
+          >
+            <Text style={styles.toastText}>{playbackNotice}</Text>
           </Animated.View>
         ) : null}
         {sessionEndedTick > 0 ? (
@@ -4408,6 +4493,13 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  // Task #476 — both the failure toast and the calm "preparing…"
+  // notice render through this container. The previous red border
+  // ("rgba(220, 80, 60, 0.6)") read as a hard error even when the
+  // underlying cause was just "audio isn't ready yet"; the new warm
+  // gold/cream border keeps the surface calm and on-palette while
+  // still being visible on the dark backdrop. Genuine failures stay
+  // distinguishable through wording, not color.
   toast: {
     position: "absolute",
     bottom: 110,
@@ -4418,15 +4510,22 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 16,
     borderWidth: 1,
-    borderColor: "rgba(220, 80, 60, 0.6)",
+    borderColor: "rgba(212, 175, 110, 0.45)",
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
     shadowRadius: 8,
     elevation: 8,
   },
+  // Notice variant — slightly softer border so the preparing notice
+  // sits a touch lower visually than a true failure even though both
+  // share the warm palette. Kept subtle on purpose; the distinction is
+  // primarily wording.
+  toastNotice: {
+    borderColor: "rgba(232, 198, 130, 0.35)",
+  },
   toastText: {
-    color: "#fff",
+    color: "#f5e9d0",
     fontSize: 14,
     lineHeight: 20,
     textAlign: "center",
