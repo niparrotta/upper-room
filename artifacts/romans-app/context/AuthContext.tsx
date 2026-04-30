@@ -24,6 +24,7 @@ import {
   apiSignIn,
   apiSignOut,
   apiSignUp,
+  // (analytics tracker imported separately just below)
   type PublicUser,
 } from "@/services/api";
 import { wipeAllLocalAudio } from "@/services/audioGenerationService";
@@ -34,6 +35,7 @@ import {
 import { getDeviceInfo } from "@/services/deviceIdentity";
 import { secureDelete, secureGet, secureSet } from "@/services/secureStorage";
 import { ENABLE_STARTUP_SERVICES } from "@/constants/featureFlags";
+import { trackEvent } from "@/services/analytics";
 
 const STORAGE_KEY_TOKEN = "romans_auth_token";
 
@@ -203,6 +205,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await secureSet(STORAGE_KEY_TOKEN, t);
       setToken(t);
       setUserState(u);
+      // Fire-and-forget analytics — never blocks the signup flow and
+      // any failure is silently swallowed by the tracker.
+      trackEvent(t, "user_signed_up", { userId: u.id });
       return u;
     },
     [],

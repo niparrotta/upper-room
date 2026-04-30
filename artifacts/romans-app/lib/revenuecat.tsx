@@ -57,6 +57,7 @@ import {
   testApiKey as BAKED_TEST_API_KEY,
 } from "@/constants/revenuecatKeys";
 import { useAuth } from "@/context/AuthContext";
+import { trackEvent } from "@/services/analytics";
 
 /**
  * Resolve a key by preferring the EAS-provided env var (per-build-profile
@@ -519,6 +520,7 @@ export function initializeRevenueCat(): void {
 function useSubscriptionContext() {
   const queryClient = useQueryClient();
   const ready = useIsRevenueCatReady();
+  const { token } = useAuth();
 
   const customerInfoQuery = useQuery<CustomerInfo>({
     queryKey: ["revenuecat", "customer-info"],
@@ -541,10 +543,24 @@ function useSubscriptionContext() {
       )) as { customerInfo: CustomerInfo };
       return customerInfo;
     },
-    onSuccess: () =>
-      queryClient.invalidateQueries({
+    onSuccess: (customerInfo, packageToPurchase) => {
+      void queryClient.invalidateQueries({
         queryKey: ["revenuecat", "customer-info"],
-      }),
+      });
+      // Fire `subscription_started` only when the purchase actually
+      // produced an active premium entitlement. Restores live in a
+      // separate mutation and intentionally don't fire this event.
+      const entitlementActive = Boolean(
+        customerInfo?.entitlements?.active?.[REVENUECAT_ENTITLEMENT_IDENTIFIER],
+      );
+      if (entitlementActive) {
+        trackEvent(token, "subscription_started", {
+          productIdentifier:
+            packageToPurchase?.product?.identifier ?? null,
+          packageIdentifier: packageToPurchase?.identifier ?? null,
+        });
+      }
+    },
   });
 
   const restoreMutation = useMutation<CustomerInfo, Error, void>({

@@ -49,6 +49,7 @@ import {
   type PublicMeditation,
 } from "@/services/api";
 import { isMeditationLockedForUser } from "@/services/meditationAccess";
+import { trackEvent } from "@/services/analytics";
 import {
   audioCacheKey,
   countAvailableCustomAudio,
@@ -1424,6 +1425,51 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   // endpoints enforce the same rule — this client gate just keeps the
   // resolver from optimistically fetching audio that would 404.
   const isPremiumRef = useRef<boolean>(isPremiumUser(user));
+  // ─── Analytics ─────────────────────────────────────────────────────────
+  // Track meditation_started / meditation_completed by watching
+  // `currentMeditationIndex` transitions. `lastTrackEndedNaturallyRef`
+  // is flipped true ONLY by the natural-end audio paths
+  // (web `audio.onended`, native PlaybackActiveTrackChanged silence
+  // entry, native PlaybackQueueEnded). Manual stop / skip leave it
+  // false, so those transitions don't fire a `meditation_completed`.
+  const prevMedIndexRef = useRef<number>(-1);
+  const lastTrackEndedNaturallyRef = useRef<boolean>(false);
+
+  // Stable ref to MEDITATIONS so the analytics useEffect doesn't need
+  // to take it as a dep (the array is module-stable but TS doesn't
+  // know that — this also keeps the dep list minimal).
+  useEffect(() => {
+    const curr = currentMeditationIndex;
+    const prev = prevMedIndexRef.current;
+    if (curr === prev) return;
+
+    // Previous meditation ended naturally → completion event.
+    if (prev >= 0 && lastTrackEndedNaturallyRef.current) {
+      const prevMed = MEDITATIONS[prev];
+      if (prevMed) {
+        trackEvent(tokenRef.current, "meditation_completed", {
+          meditationId: prevMed.id,
+          meditationTitle: prevMed.title,
+        });
+      }
+    }
+    // New meditation just became active → start event. Covers
+    // explicit user taps, queue auto-advance (web + native), and
+    // skip-to-track navigation.
+    if (curr >= 0) {
+      const currMed = MEDITATIONS[curr];
+      if (currMed) {
+        trackEvent(tokenRef.current, "meditation_started", {
+          meditationId: currMed.id,
+          meditationTitle: currMed.title,
+        });
+      }
+    }
+
+    lastTrackEndedNaturallyRef.current = false;
+    prevMedIndexRef.current = curr;
+  }, [currentMeditationIndex]);
+
   // Stable ref to the current auth token so the resolver / playback
   // paths can fire-and-forget a background "pull from server" restore
   // without taking `token` as a dep on their useCallback (which would
@@ -1566,6 +1612,12 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
               const meta = tp.readTrackMeta(event?.track ?? null);
               if (!meta) return;
               if (meta.kind === "silence") {
+                // Hitting the silence pad means the just-played
+                // meditation ended naturally (RNTP advanced of its own
+                // accord). Mark the next index transition as a natural
+                // completion for analytics; gets reset to false in the
+                // analytics useEffect after it fires.
+                lastTrackEndedNaturallyRef.current = true;
                 // Active is the inter-track silence pad. Don't update
                 // currentMeditationIndex — keep the UI showing the
                 // meditation that just ended through the gap. If loop
@@ -1650,6 +1702,10 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
 
         subscriptions.push(
           TP.addEventListener(tp.TPEvent.PlaybackQueueEnded, () => {
+            // Queue ending naturally means the last-played meditation
+            // ended naturally — flag it for the analytics useEffect
+            // before the cleanup below resets currentMeditationIndex.
+            lastTrackEndedNaturallyRef.current = true;
             // Two cases when this fires:
             //   1. Non-looping queue (`loopMode === "off"`) ended →
             //      mirror the JS runner's "end of queue" cleanup.
@@ -3217,7 +3273,13 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       return new Promise((resolve, reject) => {
         const audio = new Audio(url);
         audioRef.current = audio;
-        audio.onended = () => resolve();
+        audio.onended = () => {
+          // Natural end of a web track — flag for the analytics
+          // useEffect so the next index transition counts as a
+          // `meditation_completed`.
+          lastTrackEndedNaturallyRef.current = true;
+          resolve();
+        };
         audio.onerror = () => reject(new Error("Audio playback error"));
         audio.play().catch(reject);
       });

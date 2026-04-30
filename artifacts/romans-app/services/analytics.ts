@@ -103,3 +103,66 @@ export const AnalyticsEvents = {
    */
   UPGRADE_COMPLETED: "upgrade_completed",
 } as const;
+
+// ─── Server-side analytics tracker ─────────────────────────────────────────
+//
+// In addition to the existing pluggable `track()` sink above (which is
+// intended for a future client-side analytics SDK), this app also
+// fires a small set of events directly to its own backend at
+// `/api/analytics/events`. The server appends one row per event to
+// the `analytics_events` table for ad-hoc product / funnel queries.
+//
+// `trackEvent()` is fire-and-forget on purpose: callers should `void`
+// the return and never await it. Network / 4xx / 5xx are swallowed so
+// analytics can never degrade the UX.
+
+import { BASE_URL } from "./api";
+
+/** Allowlisted server event names — must stay in sync with the
+ *  ALLOWED_EVENTS list in `artifacts/api-server/src/routes/analytics.ts`. */
+export type AnalyticsEvent =
+  | "meditation_started"
+  | "meditation_completed"
+  | "user_signed_up"
+  | "subscription_started";
+
+/**
+ * Send one server-side analytics event. Never throws, never returns
+ * a meaningful value.
+ *
+ * - Returns immediately if the user has no auth token (the route is
+ *   auth-gated; without a token the server would 401 anyway).
+ * - Network / 4xx / 5xx are caught and logged in dev only.
+ * - Caller MUST NOT `await` this in any UI-blocking path. Use:
+ *     `void trackEvent(token, "meditation_started", {…});`
+ */
+export function trackEvent(
+  token: string | null | undefined,
+  event: AnalyticsEvent,
+  properties?: AnalyticsProperties,
+): void {
+  if (!token) return;
+
+  let cleanProps: Record<string, unknown> | undefined;
+  if (properties) {
+    cleanProps = {};
+    for (const [k, v] of Object.entries(properties)) {
+      if (v !== undefined) cleanProps[k] = v;
+    }
+    if (Object.keys(cleanProps).length === 0) cleanProps = undefined;
+  }
+
+  fetch(`${BASE_URL}/api/analytics/events`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ event, properties: cleanProps }),
+  }).catch((err) => {
+    if (__DEV__) {
+      // eslint-disable-next-line no-console
+      console.warn("[analytics] event failed:", event, err);
+    }
+  });
+}
