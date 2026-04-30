@@ -27,7 +27,7 @@
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -86,6 +86,16 @@ export default function UsersAdminScreen() {
   const [listError, setListError] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
+  // Per-row reset spinner — tracks which email is mid-reset so we can
+  // show a busy indicator on that row's button without globally
+  // disabling the rest of the list.
+  const [resettingRowEmail, setResettingRowEmail] = useState<string | null>(
+    null,
+  );
+
+  // Used to bring the result + actions cards into view when the owner
+  // taps a row in the list (which is rendered below them).
+  const scrollViewRef = useRef<ScrollView | null>(null);
 
   // Bounce non-owners.
   useEffect(() => {
@@ -131,36 +141,145 @@ export default function UsersAdminScreen() {
     setConfirmPassword("");
   }, []);
 
-  const handleLookup = async () => {
-    if (!token || looking) return;
-    const email = lookupEmail.trim();
-    if (!email) {
-      setLookupError("Type the user's email first.");
-      return;
-    }
-    setLooking(true);
-    setLookupError(null);
-    clearActionState();
-    try {
-      const found = await apiAdminLookupUser(token, email);
-      setTarget(found);
+  // Shared lookup body — used both by the typed-in lookup form and by
+  // the row-tap handler in the all-users list. External behavior is
+  // identical to the original `handleLookup` (same endpoint, same
+  // state writes, same haptics, same error shape).
+  const runLookup = useCallback(
+    async (email: string) => {
+      if (!token || looking) return;
+      const trimmed = email.trim();
+      if (!trimmed) {
+        setLookupError("Type the user's email first.");
+        return;
+      }
+      setLooking(true);
+      setLookupError(null);
+      clearActionState();
       try {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      } catch {}
-    } catch (err) {
-      setTarget(null);
+        const found = await apiAdminLookupUser(token, trimmed);
+        setTarget(found);
+        try {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        } catch {}
+      } catch (err) {
+        setTarget(null);
+        try {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+        } catch {}
+        setLookupError(
+          err instanceof Error
+            ? err.message
+            : "Could not look that user up.",
+        );
+      } finally {
+        setLooking(false);
+      }
+    },
+    [token, looking, clearActionState],
+  );
+
+  // Original entry point — kept as a thin wrapper so the existing
+  // typed-in lookup form's onPress / onSubmitEditing contract is
+  // preserved exactly.
+  const handleLookup = () => runLookup(lookupEmail);
+
+  // Tapping a row in the all-users list opens that user in the
+  // existing Result + Actions cards above (reuses the lookup endpoint
+  // and all of its downstream UI). Also scrolls the cards into view
+  // and mirrors the email into the lookup field so it's clear which
+  // user is now selected.
+  const handleOpenRow = useCallback(
+    (email: string) => {
+      setLookupEmail(email);
+      runLookup(email);
       try {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+        scrollViewRef.current?.scrollTo({ y: 0, animated: true });
       } catch {}
-      setLookupError(
-        err instanceof Error
-          ? err.message
-          : "Could not look that user up.",
+    },
+    [runLookup],
+  );
+
+  // Inline per-row reset. Reuses the same backend endpoint as the
+  // Actions card's "Reset quotas" button (`apiAdminResetUserGenerations`).
+  // Updates the row's local usage counters in place so the list
+  // reflects the new totals without a refetch, and — if the same user
+  // is currently looked up above — refreshes the result card too.
+  const handleResetRowGenerations = useCallback(
+    (email: string) => {
+      if (resettingRowEmail) return;
+      Alert.alert(
+        "Reset generation quotas?",
+        `Zero ${email}'s lifetime free counter and this-month paid counter. This can't be undone.`,
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Reset",
+            style: "destructive",
+            onPress: async () => {
+              if (!token) return;
+              setResettingRowEmail(email);
+              try {
+                const result = await apiAdminResetUserGenerations(
+                  token,
+                  email,
+                );
+                const fresh = result.user;
+                const sameEmail = (a: string, b: string) =>
+                  a.toLowerCase() === b.toLowerCase();
+                setUsersList((prev) =>
+                  prev.map((u) =>
+                    sameEmail(u.email, email)
+                      ? {
+                          ...u,
+                          usage: {
+                            freeGenerationsUsed: fresh.freeGenerationsUsed,
+                            paidGenerationsCount: fresh.paidGenerationsCount,
+                            paidGenerationsMonthKey:
+                              fresh.paidGenerationsMonthKey,
+                          },
+                        }
+                      : u,
+                  ),
+                );
+                setTarget((prev) =>
+                  prev && sameEmail(prev.email, email)
+                    ? {
+                        ...prev,
+                        freeGenerationsUsed: fresh.freeGenerationsUsed,
+                        paidGenerationsCount: fresh.paidGenerationsCount,
+                        paidGenerationsMonthKey:
+                          fresh.paidGenerationsMonthKey,
+                      }
+                    : prev,
+                );
+                try {
+                  Haptics.notificationAsync(
+                    Haptics.NotificationFeedbackType.Success,
+                  );
+                } catch {}
+              } catch (err) {
+                try {
+                  Haptics.notificationAsync(
+                    Haptics.NotificationFeedbackType.Error,
+                  );
+                } catch {}
+                Alert.alert(
+                  "Reset failed",
+                  err instanceof Error
+                    ? err.message
+                    : "Could not reset that user's quotas.",
+                );
+              } finally {
+                setResettingRowEmail(null);
+              }
+            },
+          },
+        ],
       );
-    } finally {
-      setLooking(false);
-    }
-  };
+    },
+    [token, resettingRowEmail],
+  );
 
   const handleResetQuotas = () => {
     if (!target || resettingQuotas) return;
@@ -333,6 +452,7 @@ export default function UsersAdminScreen() {
       </View>
 
       <ScrollView
+        ref={scrollViewRef}
         contentContainerStyle={styles.scroll}
         keyboardShouldPersistTaps="handled"
       >
@@ -882,69 +1002,115 @@ export default function UsersAdminScreen() {
             </Text>
           ) : null}
 
-          {usersList.map((u) => (
-            <View
-              key={u.id}
-              style={[
-                styles.userRow,
-                { borderColor: "rgba(212,175,55,0.15)" },
-              ]}
-            >
-              <View style={styles.userRowMain}>
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.userRowEmail,
-                    { color: colors.cream, fontFamily: "Inter_500Medium" },
-                  ]}
-                >
-                  {u.email}
-                </Text>
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.userRowMeta,
-                    {
-                      color: colors.mutedForeground,
-                      fontFamily: "Inter_400Regular",
-                    },
-                  ]}
-                >
-                  joined {formatJoinedDate(u.createdAt)} ·{" "}
-                  {u.usage.freeGenerationsUsed} free /{" "}
-                  {u.usage.paidGenerationsCount} paid
-                </Text>
-              </View>
-              <View
-                style={[
-                  styles.tierTag,
+          {usersList.map((u) => {
+            const isResettingThis = resettingRowEmail === u.email;
+            return (
+              <Pressable
+                key={u.id}
+                onPress={() => handleOpenRow(u.email)}
+                accessibilityRole="button"
+                accessibilityLabel={`Open details for ${u.email}`}
+                style={({ pressed }) => [
+                  styles.userRow,
                   {
-                    borderColor:
-                      u.tier === "premium"
-                        ? colors.gold
-                        : "rgba(212,175,55,0.30)",
-                    backgroundColor:
-                      u.tier === "premium"
-                        ? "rgba(212,175,55,0.18)"
-                        : "rgba(255,255,255,0.04)",
+                    borderColor: "rgba(212,175,55,0.15)",
+                    backgroundColor: pressed
+                      ? "rgba(212,175,55,0.06)"
+                      : "transparent",
                   },
                 ]}
               >
-                <Text
+                <View style={styles.userRowMain}>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.userRowEmail,
+                      { color: colors.cream, fontFamily: "Inter_500Medium" },
+                    ]}
+                  >
+                    {u.email}
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.userRowMeta,
+                      {
+                        color: colors.mutedForeground,
+                        fontFamily: "Inter_400Regular",
+                      },
+                    ]}
+                  >
+                    joined {formatJoinedDate(u.createdAt)} ·{" "}
+                    {u.usage.freeGenerationsUsed} free /{" "}
+                    {u.usage.paidGenerationsCount} paid
+                  </Text>
+                </View>
+                <View
                   style={[
-                    styles.tierTagText,
+                    styles.tierTag,
                     {
-                      color:
-                        u.tier === "premium" ? colors.gold : colors.creamMuted,
-                      fontFamily: "Inter_600SemiBold",
+                      borderColor:
+                        u.tier === "premium"
+                          ? colors.gold
+                          : "rgba(212,175,55,0.30)",
+                      backgroundColor:
+                        u.tier === "premium"
+                          ? "rgba(212,175,55,0.18)"
+                          : "rgba(255,255,255,0.04)",
                     },
                   ]}
                 >
-                  {u.tier === "premium" ? "Premium" : "Free"}
-                </Text>
-              </View>
-            </View>
-          ))}
+                  <Text
+                    style={[
+                      styles.tierTagText,
+                      {
+                        color:
+                          u.tier === "premium"
+                            ? colors.gold
+                            : colors.creamMuted,
+                        fontFamily: "Inter_600SemiBold",
+                      },
+                    ]}
+                  >
+                    {u.tier === "premium" ? "Premium" : "Free"}
+                  </Text>
+                </View>
+                {/* Inline reset — own Pressable so the touch responder
+                    fires this handler instead of the row's open-detail
+                    handler. */}
+                <Pressable
+                  onPress={() => handleResetRowGenerations(u.email)}
+                  disabled={isResettingThis || resettingRowEmail !== null}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Reset generations for ${u.email}`}
+                  style={({ pressed }) => [
+                    styles.rowIconBtn,
+                    {
+                      borderColor: "rgba(212,175,55,0.30)",
+                      backgroundColor: pressed
+                        ? "rgba(212,175,55,0.18)"
+                        : "rgba(255,255,255,0.04)",
+                      opacity:
+                        resettingRowEmail !== null && !isResettingThis
+                          ? 0.4
+                          : 1,
+                    },
+                  ]}
+                >
+                  {isResettingThis ? (
+                    <ActivityIndicator size="small" color={colors.gold} />
+                  ) : (
+                    <Feather
+                      name="rotate-ccw"
+                      size={14}
+                      color={colors.gold}
+                    />
+                  )}
+                </Pressable>
+              </Pressable>
+            );
+          })}
 
           {loadingList && usersList.length === 0 ? (
             <ActivityIndicator
@@ -1193,5 +1359,13 @@ const styles = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 0.4,
     textTransform: "uppercase",
+  },
+  rowIconBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
   },
 });
