@@ -1435,6 +1435,16 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   // false, so those transitions don't fire a `meditation_completed`.
   const prevMedIndexRef = useRef<number>(-1);
   const lastTrackEndedNaturallyRef = useRef<boolean>(false);
+  // Skip-detection flag. Set true by any user-initiated skip — the
+  // in-app next/previous track buttons and the lock-screen / Control
+  // Center / CarPlay RemoteNext + RemotePrevious commands. Consumed by
+  // the silence-pad branch of PlaybackActiveTrackChanged: when RNTP's
+  // built-in SkipToNext capability lands on the inter-track silence
+  // pad, we must NOT treat that as a natural end (it would emit a
+  // false `meditation_completed` for the skipped track). Always reset
+  // by the silence branch and again by the analytics useEffect so a
+  // stale flag never carries between transitions.
+  const wasSkippedRef = useRef<boolean>(false);
 
   // ─── Post-completion paywall trigger ─────────────────────────────
   // Surfaces the paywall once a non-premium user has completed at
@@ -1565,6 +1575,12 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     }
 
     lastTrackEndedNaturallyRef.current = false;
+    // Defence-in-depth: the silence-pad branch already consumes this
+    // flag on the silence transition, but in code paths that skip
+    // the silence branch entirely (in-app skip-meditation, web,
+    // anything that lands directly on a meditation track) we must
+    // also clear it here so it can never carry over.
+    wasSkippedRef.current = false;
     prevMedIndexRef.current = curr;
   }, [currentMeditationIndex]);
 
@@ -1712,10 +1728,20 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
               if (meta.kind === "silence") {
                 // Hitting the silence pad means the just-played
                 // meditation ended naturally (RNTP advanced of its own
-                // accord). Mark the next index transition as a natural
-                // completion for analytics; gets reset to false in the
-                // analytics useEffect after it fires.
-                lastTrackEndedNaturallyRef.current = true;
+                // accord) UNLESS the user just skipped via a system
+                // surface (lock screen / Control Center / CarPlay /
+                // Android notification). RNTP's built-in SkipToNext
+                // capability lands on the silence pad, so without
+                // this guard a remote skip would emit a false
+                // `meditation_completed`. Always consume the skip
+                // flag so it can't carry over to a later transition.
+                if (!wasSkippedRef.current) {
+                  // Mark the next index transition as a natural
+                  // completion for analytics; gets reset to false in
+                  // the analytics useEffect after it fires.
+                  lastTrackEndedNaturallyRef.current = true;
+                }
+                wasSkippedRef.current = false;
                 // Active is the inter-track silence pad. Don't update
                 // currentMeditationIndex — keep the UI showing the
                 // meditation that just ended through the gap. If loop
@@ -1796,6 +1822,24 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
               }
             },
           ),
+        );
+
+        // Lock-screen / Control Center / CarPlay / Android-notification
+        // skip buttons. RNTP's built-in handler for the SkipToNext /
+        // SkipToPrevious capabilities advances to the literal next /
+        // previous track in the queue — which on our queue is the
+        // inter-track silence pad. Mark the upcoming silence transition
+        // as a skip so the silence-pad branch above doesn't flip the
+        // natural-end flag (which would emit a false completion event).
+        subscriptions.push(
+          TP.addEventListener(tp.TPEvent.RemoteNext, () => {
+            wasSkippedRef.current = true;
+          }),
+        );
+        subscriptions.push(
+          TP.addEventListener(tp.TPEvent.RemotePrevious, () => {
+            wasSkippedRef.current = true;
+          }),
         );
 
         subscriptions.push(
@@ -3892,6 +3936,13 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   );
 
   const nextTrack_action = useCallback(() => {
+    // Mark this transition as user-initiated so the analytics layer
+    // never treats it as a natural completion. In-app skip already
+    // walks over the silence pad on native, so the silence-branch
+    // guard isn't strictly required for this path — but flagging
+    // unconditionally keeps the contract simple and is defence-in-
+    // depth against any future code that lands on the silence pad.
+    wasSkippedRef.current = true;
     if (IS_NATIVE) {
       // Native: defer to RNTP's queue. `skipToNextMeditation` walks
       // over the silence pad to land on the next meditation, and
@@ -3911,6 +3962,8 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   }, [seekToQueuePos]);
 
   const previousTrack = useCallback(() => {
+    // See nextTrack_action — same skip-flag rationale.
+    wasSkippedRef.current = true;
     if (IS_NATIVE) {
       import("@/services/audioPlayerNative")
         .then((tp) => tp.skipToPreviousMeditation().catch(() => {}))
