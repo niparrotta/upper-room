@@ -1,0 +1,57 @@
+Perform a full functionality audit of this application focusing on stability, correctness, and user flow.
+
+Do NOT modify code unless a critical bug is found. This is primarily an analysis task.
+
+Audit the following areas:
+
+1. Core Meditation Flow
+- Identify how meditation playback starts, progresses, and completes
+- Verify that transitions between tracks are handled correctly
+- Confirm there are no race conditions, overlapping playback, or stuck states
+- Check behavior for:
+  - pause and resume
+  - skipping tracks quickly
+  - stopping playback mid-session
+  - app reload during playback
+
+2. Timing & Transitions
+- Confirm that BETWEEN_TRACK_PAUSE_MS is correctly set and used only for web
+- Confirm mobile playback uses react-native-track-player without artificial delays
+- Identify any other hidden delays or animations that may affect perceived timing
+
+3. Admin System
+- Verify user list loading logic and pagination
+- Confirm row tap correctly triggers lookup flow
+- Confirm reset-generations action works without breaking UI state
+- Check for any potential UI or state inconsistencies
+
+4. Analytics Tracking
+- Confirm that the following events are firing correctly:
+  - meditation_started
+  - meditation_completed
+  - user_signed_up
+  - subscription_started
+- Verify that completion events are only triggered on natural playback completion (not skips or stops)
+
+5. Navigation & Routing
+- Check that all routes (including /paywall) are reachable and do not cause crashes
+- Verify no navigation race conditions exist
+
+6. Romans Pages
+- Identify how external pages (romans122 and romans-privacy) are handled
+- Check for any broken links or missing integrations
+
+7. Global Stability Checks
+- Scan for:
+  - unhandled errors
+  - potential null/undefined access
+  - async race conditions
+  - memory leaks or uncleaned timers
+
+Output:
+- List of issues grouped by severity (critical, medium, minor)
+- Exact file paths and code locations for each issue
+- Clear explanation of why each issue occurs
+- If no issues are found, explicitly confirm system stability
+
+Do NOT refactor or improve code unless it is required to fix a critical issue.
