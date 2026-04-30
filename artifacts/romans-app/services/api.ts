@@ -1191,6 +1191,33 @@ export async function apiAdminListUsers(
   return readJson<AdminUserListPage>(res);
 }
 
+// ─── Owner-only analytics summary ─────────────────────────────────────────
+//
+// Flat snapshot of the headline counters surfaced on the admin
+// screen. Backed by the existing `analytics_events` table plus a
+// `users` count — see `artifacts/api-server/src/routes/adminAnalytics.ts`.
+
+export interface AdminAnalyticsSummary {
+  totalUsers: number;
+  totalMeditationsStarted: number;
+  totalMeditationsCompleted: number;
+  /** Ratio in [0, 1]. `0` when no meditations have started yet. */
+  completionRate: number;
+  totalSubscriptionsStarted: number;
+}
+
+export async function apiAdminAnalyticsSummary(
+  token: string,
+): Promise<AdminAnalyticsSummary> {
+  const res = await apiFetch(`${BASE_URL}/api/admin/analytics/summary`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not load analytics");
+  }
+  return readJson<AdminAnalyticsSummary>(res);
+}
+
 // ─── Support intake (Task #409) ───────────────────────────────────────────
 //
 // Posts a contact-support form submission to the server. The request is

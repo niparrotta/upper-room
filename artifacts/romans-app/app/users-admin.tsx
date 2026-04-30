@@ -44,10 +44,12 @@ import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
 import { isOwnerEmail } from "@/services/access";
 import {
+  apiAdminAnalyticsSummary,
   apiAdminListUsers,
   apiAdminLookupUser,
   apiAdminResetUserGenerations,
   apiAdminSetUserPassword,
+  type AdminAnalyticsSummary,
   type AdminUserListItem,
   type AdminUserView,
 } from "@/services/api";
@@ -97,6 +99,16 @@ export default function UsersAdminScreen() {
   // taps a row in the list (which is rendered below them).
   const scrollViewRef = useRef<ScrollView | null>(null);
 
+  // ─── Analytics summary state ─────────────────────────────────────
+  // Headline counters loaded from `/api/admin/analytics/summary`.
+  // Independent of every other card on this screen — failure here
+  // leaves the rest of the admin tools fully usable.
+  const [analytics, setAnalytics] = useState<AdminAnalyticsSummary | null>(
+    null,
+  );
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [analyticsError, setAnalyticsError] = useState<string | null>(null);
+
   // Bounce non-owners.
   useEffect(() => {
     if (!ready) return;
@@ -131,6 +143,30 @@ export default function UsersAdminScreen() {
     if (!ready || !isOwner || !token) return;
     loadUsers(0);
   }, [ready, isOwner, token, loadUsers]);
+
+  // Headline analytics counters. Loaded once on mount, alongside the
+  // user list. Independent failure path so a flaky analytics query
+  // can't take down the rest of the admin screen.
+  const loadAnalytics = useCallback(async () => {
+    if (!token) return;
+    setAnalyticsLoading(true);
+    setAnalyticsError(null);
+    try {
+      const summary = await apiAdminAnalyticsSummary(token);
+      setAnalytics(summary);
+    } catch (err) {
+      setAnalyticsError(
+        err instanceof Error ? err.message : "Could not load analytics.",
+      );
+    } finally {
+      setAnalyticsLoading(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    if (!ready || !isOwner || !token) return;
+    loadAnalytics();
+  }, [ready, isOwner, token, loadAnalytics]);
 
   const clearActionState = useCallback(() => {
     setQuotaError(null);
@@ -456,6 +492,92 @@ export default function UsersAdminScreen() {
         contentContainerStyle={styles.scroll}
         keyboardShouldPersistTaps="handled"
       >
+        {/* ── Analytics summary card ──────────────────────────── */}
+        {/* Headline counters from /api/admin/analytics/summary.
+            Read-only, fire-on-mount, completely independent of every
+            other card on this screen — a failure here surfaces as an
+            inline error string and leaves the rest fully usable. */}
+        <View
+          style={[
+            styles.card,
+            {
+              backgroundColor: colors.midNavy,
+              borderColor: "rgba(212,175,55,0.30)",
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.eyebrow,
+              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            ANALYTICS
+          </Text>
+          <Text
+            style={[
+              styles.cardTitle,
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            Summary
+          </Text>
+          <Text
+            style={[
+              styles.cardBody,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            All-time totals across every user.
+          </Text>
+
+          {analyticsLoading && !analytics ? (
+            <View style={{ paddingVertical: 12 }}>
+              <ActivityIndicator color={colors.gold} />
+            </View>
+          ) : analyticsError ? (
+            <Text
+              style={[
+                styles.errorText,
+                {
+                  color: colors.destructive,
+                  fontFamily: "Inter_500Medium",
+                },
+              ]}
+            >
+              {analyticsError}
+            </Text>
+          ) : analytics ? (
+            <View style={{ marginTop: 8, gap: 8 }}>
+              <AnalyticsRow
+                label="Total users"
+                value={analytics.totalUsers.toLocaleString()}
+                colors={colors}
+              />
+              <AnalyticsRow
+                label="Meditations started"
+                value={analytics.totalMeditationsStarted.toLocaleString()}
+                colors={colors}
+              />
+              <AnalyticsRow
+                label="Meditations completed"
+                value={analytics.totalMeditationsCompleted.toLocaleString()}
+                colors={colors}
+              />
+              <AnalyticsRow
+                label="Completion rate"
+                value={`${(analytics.completionRate * 100).toFixed(1)}%`}
+                colors={colors}
+              />
+              <AnalyticsRow
+                label="Subscriptions started"
+                value={analytics.totalSubscriptionsStarted.toLocaleString()}
+                colors={colors}
+              />
+            </View>
+          ) : null}
+        </View>
+
         {/* ── Lookup card ─────────────────────────────────────── */}
         <View
           style={[
@@ -1225,6 +1347,49 @@ function DetailPill({
           styles.pillValue,
           { color: accent, fontFamily: "Inter_600SemiBold" },
         ]}
+      >
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+// Single label/value row used inside the analytics summary card.
+// Kept deliberately lighter than `DetailPill` (no border, no
+// background) so the five rows read as a clean ledger rather than
+// five separate pills competing for attention.
+function AnalyticsRow({
+  label,
+  value,
+  colors,
+}: {
+  label: string;
+  value: string;
+  colors: ReturnType<typeof useColors>;
+}) {
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        justifyContent: "space-between",
+        alignItems: "baseline",
+      }}
+    >
+      <Text
+        style={{
+          fontSize: 13,
+          color: colors.creamMuted,
+          fontFamily: "Inter_500Medium",
+        }}
+      >
+        {label}
+      </Text>
+      <Text
+        style={{
+          fontSize: 16,
+          color: colors.cream,
+          fontFamily: "Inter_600SemiBold",
+        }}
       >
         {value}
       </Text>
