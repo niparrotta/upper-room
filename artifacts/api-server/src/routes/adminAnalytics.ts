@@ -42,6 +42,10 @@ interface AnalyticsSummary {
   /** Ratio in [0, 1]. `0` when there are no started events yet. */
   completionRate: number;
   totalSubscriptionsStarted: number;
+  /** Distinct signed-in users with any analytics event in the last 24h. */
+  activeUsers24h: number;
+  /** Distinct signed-in users with any analytics event in the last 7 days. */
+  activeUsers7d: number;
 }
 
 router.get("/summary", requireAuth, async (req, res) => {
@@ -59,6 +63,12 @@ router.get("/summary", requireAuth, async (req, res) => {
           totalStarted: sql<number>`count(*) filter (where ${analyticsEventsTable.eventType} = 'meditation_started')::int`,
           totalCompleted: sql<number>`count(*) filter (where ${analyticsEventsTable.eventType} = 'meditation_completed')::int`,
           totalSubscriptions: sql<number>`count(*) filter (where ${analyticsEventsTable.eventType} = 'subscription_started')::int`,
+          // Active = at least one event in the window. `count(distinct
+          // user_id)` already ignores NULL rows (anonymous events),
+          // so we don't need an explicit IS NOT NULL guard. Both
+          // windows tally in the same scan via FILTER.
+          activeUsers24h: sql<number>`count(distinct ${analyticsEventsTable.userId}) filter (where ${analyticsEventsTable.createdAt} >= now() - interval '24 hours')::int`,
+          activeUsers7d: sql<number>`count(distinct ${analyticsEventsTable.userId}) filter (where ${analyticsEventsTable.createdAt} >= now() - interval '7 days')::int`,
         })
         .from(analyticsEventsTable)
         .then((rows) => rows[0]),
@@ -72,6 +82,8 @@ router.get("/summary", requireAuth, async (req, res) => {
     const totalMeditationsStarted = eventsRow?.totalStarted ?? 0;
     const totalMeditationsCompleted = eventsRow?.totalCompleted ?? 0;
     const totalSubscriptionsStarted = eventsRow?.totalSubscriptions ?? 0;
+    const activeUsers24h = eventsRow?.activeUsers24h ?? 0;
+    const activeUsers7d = eventsRow?.activeUsers7d ?? 0;
 
     // Completion rate is `completed / started`. Defined as 0 when no
     // meditations have been started yet — distinguishes "no data" from
@@ -93,6 +105,8 @@ router.get("/summary", requireAuth, async (req, res) => {
       totalMeditationsCompleted,
       completionRate,
       totalSubscriptionsStarted,
+      activeUsers24h,
+      activeUsers7d,
     };
 
     return res.json(summary);

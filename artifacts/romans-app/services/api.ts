@@ -1204,6 +1204,10 @@ export interface AdminAnalyticsSummary {
   /** Ratio in [0, 1]. `0` when no meditations have started yet. */
   completionRate: number;
   totalSubscriptionsStarted: number;
+  /** Distinct signed-in users with any event in the last 24h. */
+  activeUsers24h: number;
+  /** Distinct signed-in users with any event in the last 7 days. */
+  activeUsers7d: number;
 }
 
 export async function apiAdminAnalyticsSummary(

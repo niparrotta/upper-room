@@ -555,6 +555,16 @@ export default function UsersAdminScreen() {
                 colors={colors}
               />
               <AnalyticsRow
+                label="Active users (24h)"
+                value={analytics.activeUsers24h.toLocaleString()}
+                colors={colors}
+              />
+              <AnalyticsRow
+                label="Active users (7d)"
+                value={analytics.activeUsers7d.toLocaleString()}
+                colors={colors}
+              />
+              <AnalyticsRow
                 label="Meditations started"
                 value={analytics.totalMeditationsStarted.toLocaleString()}
                 colors={colors}
