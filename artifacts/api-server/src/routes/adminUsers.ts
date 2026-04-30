@@ -20,7 +20,7 @@
 
 import { Router } from "express";
 import { db, sessionsTable, usersTable, type User } from "@workspace/db";
-import { eq, sql } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { requireAuth } from "../middlewares/requireAuth";
@@ -73,6 +73,47 @@ const lookupQuerySchema = z.object({
     .max(254, "Email is too long")
     .email("Enter a valid email"),
 });
+
+// Listing schema for GET /. Fixed page size keeps the contract narrow;
+// the only knob the caller has is `offset`. Cap is generous (100k) — at
+// that scale the owner is past the point of pageable lists anyway.
+const LIST_PAGE_SIZE = 50;
+const listQuerySchema = z.object({
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+});
+
+// Separate view shape for the list endpoint so we can add new fields
+// (createdAt, grouped usage object) without touching the existing
+// AdminUserView contract that the lookup / set-password responses
+// already return. Lookup callers keep their narrower shape; list
+// callers get the richer shape they need.
+interface AdminUserListItem {
+  id: string;
+  email: string;
+  name: string | null;
+  tier: "free" | "premium";
+  createdAt: string;
+  usage: {
+    freeGenerationsUsed: number;
+    paidGenerationsCount: number;
+    paidGenerationsMonthKey: string | null;
+  };
+}
+
+async function serializeUserListItem(user: User): Promise<AdminUserListItem> {
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    tier: await getUserTier(user),
+    createdAt: user.createdAt.toISOString(),
+    usage: {
+      freeGenerationsUsed: user.freeGenerationsUsed ?? 0,
+      paidGenerationsCount: user.paidGenerationsCount ?? 0,
+      paidGenerationsMonthKey: user.paidGenerationsMonthKey ?? null,
+    },
+  };
+}
 
 // Password rule mirrors the signup / reset-password rule in routes/auth.ts —
 // a single `min(6)` check. Kept literal here (rather than imported from
@@ -200,6 +241,52 @@ router.post("/set-password", requireAuth, async (req, res) => {
     res
       .status(500)
       .json({ error: "internal_error", message: "Could not reset password" });
+  }
+});
+
+// GET /api/admin/users?offset=0
+//
+// Owner-only paginated list of users, newest sign-ups first. Page size
+// is fixed at 50; the only paging knob the caller has is `offset`.
+// Returns `hasMore` so the client doesn't need a separate count query
+// (we fetch one extra row and trim it off the response).
+router.get("/", requireAuth, async (req, res) => {
+  if (!ensureOwner(req.user)) {
+    res.status(403).json({ error: "forbidden", message: "Owner only" });
+    return;
+  }
+  const parsed = listQuerySchema.safeParse(req.query);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: "validation_failed",
+      message: parsed.error.issues[0]?.message ?? "Invalid query",
+    });
+    return;
+  }
+
+  const offset = parsed.data.offset;
+  try {
+    const rows = await db
+      .select()
+      .from(usersTable)
+      .orderBy(desc(usersTable.createdAt), desc(usersTable.id))
+      .limit(LIST_PAGE_SIZE + 1)
+      .offset(offset);
+
+    const hasMore = rows.length > LIST_PAGE_SIZE;
+    const page = hasMore ? rows.slice(0, LIST_PAGE_SIZE) : rows;
+    const users = await Promise.all(page.map(serializeUserListItem));
+
+    res.json({
+      users,
+      hasMore,
+      nextOffset: hasMore ? offset + LIST_PAGE_SIZE : null,
+    });
+  } catch (err) {
+    req.log.error({ err }, "[adminUsers] list failed");
+    res
+      .status(500)
+      .json({ error: "internal_error", message: "Could not load users" });
   }
 });
 

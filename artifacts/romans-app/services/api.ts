@@ -1147,6 +1147,50 @@ export async function apiAdminSetUserPassword(
   return body.user;
 }
 
+// Richer view used by the paginated list endpoint. Includes createdAt
+// and a grouped `usage` object. Kept separate from `AdminUserView` so
+// the existing lookup / set-password client contract stays untouched.
+export interface AdminUserListItem {
+  id: string;
+  email: string;
+  name: string | null;
+  tier: UserTier;
+  createdAt: string;
+  usage: {
+    freeGenerationsUsed: number;
+    paidGenerationsCount: number;
+    paidGenerationsMonthKey: string | null;
+  };
+}
+
+export interface AdminUserListPage {
+  users: AdminUserListItem[];
+  hasMore: boolean;
+  nextOffset: number | null;
+}
+
+/**
+ * Owner-only paginated list of users, newest sign-ups first. Page size
+ * is fixed server-side (50). Pass `offset` to advance; the response's
+ * `nextOffset` is the value to pass next, or `null` when the list is
+ * exhausted.
+ */
+export async function apiAdminListUsers(
+  token: string,
+  offset = 0,
+): Promise<AdminUserListPage> {
+  const url = `${BASE_URL}/api/admin/users?offset=${encodeURIComponent(
+    String(offset),
+  )}`;
+  const res = await apiFetch(url, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not load users");
+  }
+  return readJson<AdminUserListPage>(res);
+}
+
 // ─── Support intake (Task #409) ───────────────────────────────────────────
 //
 // Posts a contact-support form submission to the server. The request is

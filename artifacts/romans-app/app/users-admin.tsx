@@ -44,9 +44,11 @@ import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
 import { isOwnerEmail } from "@/services/access";
 import {
+  apiAdminListUsers,
   apiAdminLookupUser,
   apiAdminResetUserGenerations,
   apiAdminSetUserPassword,
+  type AdminUserListItem,
   type AdminUserView,
 } from "@/services/api";
 
@@ -75,11 +77,50 @@ export default function UsersAdminScreen() {
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
 
+  // ─── All-users list state ────────────────────────────────────────
+  // Paginated, owner-only browse list (50 per page). Independent of
+  // the lookup / actions cards above — fetched on mount, extended via
+  // a "Load more" button when the server reports `hasMore`.
+  const [usersList, setUsersList] = useState<AdminUserListItem[]>([]);
+  const [loadingList, setLoadingList] = useState(false);
+  const [listError, setListError] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [nextOffset, setNextOffset] = useState<number | null>(null);
+
   // Bounce non-owners.
   useEffect(() => {
     if (!ready) return;
     if (!isOwner) router.replace("/(tabs)/profile");
   }, [ready, isOwner, router]);
+
+  const loadUsers = useCallback(
+    async (offset: number) => {
+      if (!token) return;
+      setLoadingList(true);
+      setListError(null);
+      try {
+        const page = await apiAdminListUsers(token, offset);
+        setUsersList((prev) =>
+          offset === 0 ? page.users : [...prev, ...page.users],
+        );
+        setHasMore(page.hasMore);
+        setNextOffset(page.nextOffset);
+      } catch (err) {
+        setListError(
+          err instanceof Error ? err.message : "Could not load users.",
+        );
+      } finally {
+        setLoadingList(false);
+      }
+    },
+    [token],
+  );
+
+  // First page on mount, once auth is ready and we know we're the owner.
+  useEffect(() => {
+    if (!ready || !isOwner || !token) return;
+    loadUsers(0);
+  }, [ready, isOwner, token, loadUsers]);
 
   const clearActionState = useCallback(() => {
     setQuotaError(null);
@@ -787,10 +828,201 @@ export default function UsersAdminScreen() {
           </View>
         ) : null}
 
+        {/* ── All users (paginated browse list) ───────────────── */}
+        {/* Owner-only list of all users, newest first, 50 per page.
+            Independent of the lookup flow above — purely a browse
+            view. "Load more" appears when the server reports
+            hasMore. */}
+        <View
+          style={[
+            styles.card,
+            {
+              backgroundColor: colors.midNavy,
+              borderColor: "rgba(212,175,55,0.20)",
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.eyebrow,
+              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            ALL USERS
+          </Text>
+          <Text
+            style={[
+              styles.cardTitle,
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            Recent sign-ups
+          </Text>
+          <Text
+            style={[
+              styles.cardBody,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            Newest first. {usersList.length} loaded
+            {hasMore ? " · more available" : ""}.
+          </Text>
+
+          {listError ? (
+            <Text
+              style={[
+                styles.errorText,
+                {
+                  color: colors.destructive,
+                  fontFamily: "Inter_500Medium",
+                },
+              ]}
+            >
+              {listError}
+            </Text>
+          ) : null}
+
+          {usersList.map((u) => (
+            <View
+              key={u.id}
+              style={[
+                styles.userRow,
+                { borderColor: "rgba(212,175,55,0.15)" },
+              ]}
+            >
+              <View style={styles.userRowMain}>
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.userRowEmail,
+                    { color: colors.cream, fontFamily: "Inter_500Medium" },
+                  ]}
+                >
+                  {u.email}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.userRowMeta,
+                    {
+                      color: colors.mutedForeground,
+                      fontFamily: "Inter_400Regular",
+                    },
+                  ]}
+                >
+                  joined {formatJoinedDate(u.createdAt)} ·{" "}
+                  {u.usage.freeGenerationsUsed} free /{" "}
+                  {u.usage.paidGenerationsCount} paid
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.tierTag,
+                  {
+                    borderColor:
+                      u.tier === "premium"
+                        ? colors.gold
+                        : "rgba(212,175,55,0.30)",
+                    backgroundColor:
+                      u.tier === "premium"
+                        ? "rgba(212,175,55,0.18)"
+                        : "rgba(255,255,255,0.04)",
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.tierTagText,
+                    {
+                      color:
+                        u.tier === "premium" ? colors.gold : colors.creamMuted,
+                      fontFamily: "Inter_600SemiBold",
+                    },
+                  ]}
+                >
+                  {u.tier === "premium" ? "Premium" : "Free"}
+                </Text>
+              </View>
+            </View>
+          ))}
+
+          {loadingList && usersList.length === 0 ? (
+            <ActivityIndicator
+              color={colors.gold}
+              style={{ marginTop: 12 }}
+            />
+          ) : null}
+
+          {!loadingList && usersList.length === 0 && !listError ? (
+            <Text
+              style={[
+                styles.cardBody,
+                {
+                  color: colors.mutedForeground,
+                  fontFamily: "Inter_400Regular",
+                  marginTop: 8,
+                },
+              ]}
+            >
+              No users yet.
+            </Text>
+          ) : null}
+
+          {hasMore && nextOffset !== null ? (
+            <Pressable
+              onPress={() => loadUsers(nextOffset)}
+              disabled={loadingList}
+              accessibilityRole="button"
+              accessibilityLabel="Load more users"
+              style={({ pressed }) => [
+                styles.cta,
+                {
+                  backgroundColor: "rgba(255,255,255,0.04)",
+                  borderWidth: 1,
+                  borderColor: "rgba(212,175,55,0.30)",
+                  opacity: loadingList ? 0.5 : pressed ? 0.85 : 1,
+                  marginTop: 12,
+                },
+              ]}
+            >
+              {loadingList ? (
+                <ActivityIndicator size="small" color={colors.gold} />
+              ) : (
+                <Feather name="chevron-down" size={16} color={colors.gold} />
+              )}
+              <Text
+                style={[
+                  styles.ctaText,
+                  { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                {loadingList ? "Loading…" : "Load more"}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+
         <View style={{ height: 32 }} />
       </ScrollView>
     </SafeAreaView>
   );
+}
+
+// Compact "Apr 30, 2026" style date for the user-list rows. We
+// deliberately don't bring in a date library — `toLocaleDateString`
+// works on RN's Hermes / JSC and the format is fine for an admin tool.
+function formatJoinedDate(iso: string): string {
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "—";
+    return d.toLocaleDateString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
+  } catch {
+    return "—";
+  }
 }
 
 function DetailPill({
@@ -941,4 +1173,25 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   successText: { fontSize: 12, lineHeight: 17, flex: 1 },
+  userRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  userRowMain: { flex: 1, minWidth: 0 },
+  userRowEmail: { fontSize: 14 },
+  userRowMeta: { fontSize: 11, marginTop: 2, letterSpacing: 0.2 },
+  tierTag: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  tierTagText: {
+    fontSize: 11,
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
+  },
 });
