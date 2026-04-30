@@ -1235,7 +1235,7 @@ export function meditationIndicesByIds(ids: string[]): number[] {
     .filter((idx) => idx >= 0);
 }
 
-const BETWEEN_TRACK_PAUSE_MS = 4000;
+const BETWEEN_TRACK_PAUSE_MS = 1000;
 
 // Task #476 — single source of truth for the soft "still loading" copy
 // shown by the three queue paths (native prep, web runner, native
