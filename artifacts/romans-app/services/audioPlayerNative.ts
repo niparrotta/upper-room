@@ -15,9 +15,11 @@
  * Inter-track gap implementation:
  *   We don't rely on a JS setTimeout between tracks (would be
  *   suspended in the background on iOS). Instead we splice a bundled
- *   4-second silence MP3 between every pair of meditations. RNTP plays
+ *   1-second silence MP3 between every pair of meditations. RNTP plays
  *   it from the same native queue with no JS involvement, so the gap
- *   is exactly preserved across lock-screen / background.
+ *   is exactly preserved across lock-screen / background. The asset
+ *   length is the only knob for the native gap — to change the gap,
+ *   replace the bundled silence MP3 with a longer/shorter one.
  *
  * Loop modes (LoopMode → RNTP RepeatMode):
  *   off   → RepeatMode.Off    (queue ends after the last meditation)
@@ -25,7 +27,7 @@
  *   queue → RepeatMode.Queue  (RNTP wraps to index 0 after the end)
  *
  *   The "one" mode has one subtlety: if the active item is a silence
- *   pad (rare — only ~4s window between tracks), `RepeatMode.Track`
+ *   pad (rare — only ~1s window between tracks), `RepeatMode.Track`
  *   would loop silence forever. The MeditationContext setLoopMode
  *   wrapper checks for this and skips off the silence pad first.
  */
@@ -61,12 +63,15 @@ const State: any = _RNTP.State;
 
 import type { LoopMode, Meditation } from "@/context/MeditationContext";
 
-// Bundled inter-track silence — same asset the previous engine used.
-// Loaded as a Metro require so RNTP's `resolveAssetSource` can hand the
-// audio engine a file:// URL to the bundled resource.
+// Bundled inter-track silence pad. Loaded as a Metro require so RNTP's
+// `resolveAssetSource` can hand the audio engine a file:// URL to the
+// bundled resource. The asset's duration IS the inter-track gap on
+// native (RNTP plays it like any other track) — keep encoding (MPEG
+// layer III, mono, 44.1 kHz, ~56 kbps) identical to other meditations
+// so the audio engine doesn't have to re-init on the boundary.
 //
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const SILENCE_PAD_MODULE = require("@/assets/audio/silence_4s.mp3");
+const SILENCE_PAD_MODULE = require("@/assets/audio/silence_1s.mp3");
 
 // Custom marker we attach to every track in the queue so the JS side
 // can tell silence pads apart from real meditations when reacting to
