@@ -34,6 +34,7 @@ import {
 } from "react-native";
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useRouter } from "expo-router";
 
 import { recordListened } from "@/services/listeningTracker";
 import { scheduleNextSmartReminder } from "@/services/notifications";
@@ -1435,6 +1436,62 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   const prevMedIndexRef = useRef<number>(-1);
   const lastTrackEndedNaturallyRef = useRef<boolean>(false);
 
+  // ─── Post-completion paywall trigger ─────────────────────────────
+  // Surfaces the paywall once a non-premium user has completed at
+  // least PAYWALL_COMPLETION_THRESHOLD meditations. Strictly
+  // post-completion: the navigation only fires when the queue is
+  // idle (`currentMeditationIndex === -1`), so we never interrupt an
+  // in-progress track. One-time per user (persisted), so we don't
+  // pester after the first showing.
+  //
+  // All inputs flow through refs so the existing analytics useEffect
+  // can read them without taking on new deps that would change its
+  // re-run cadence.
+  const PAYWALL_COMPLETION_THRESHOLD = 2;
+  const router = useRouter();
+  const routerRef = useRef(router);
+  useEffect(() => {
+    routerRef.current = router;
+  }, [router]);
+  const lifetimeCompletionsRef = useRef<number>(0);
+  const paywallShownRef = useRef<boolean>(false);
+  // `isPremiumRef` already exists further down the file and is kept
+  // in sync with `user` via its own effect — we read from it.
+  const userIdRef = useRef<string | null>(user?.id ?? null);
+
+  useEffect(() => {
+    userIdRef.current = user?.id ?? null;
+  }, [user?.id]);
+
+  // Load persisted completion count + paywall-shown flag whenever the
+  // active user changes. Keys are scoped per user id so multiple
+  // accounts on the same device stay isolated. Read failures fall
+  // back to zero / unshown — we'd rather over-show than crash.
+  useEffect(() => {
+    const uid = user?.id ?? null;
+    if (!uid) {
+      lifetimeCompletionsRef.current = 0;
+      paywallShownRef.current = false;
+      return;
+    }
+    let cancelled = false;
+    Promise.all([
+      AsyncStorage.getItem(`@romans12:lifetimeCompletions:${uid}`),
+      AsyncStorage.getItem(`@romans12:paywallCompletionShown:${uid}`),
+    ])
+      .then(([countStr, shownStr]) => {
+        if (cancelled) return;
+        const n = countStr ? parseInt(countStr, 10) : 0;
+        lifetimeCompletionsRef.current =
+          Number.isFinite(n) && n >= 0 ? n : 0;
+        paywallShownRef.current = shownStr === "1";
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
+
   // Stable ref to MEDITATIONS so the analytics useEffect doesn't need
   // to take it as a dep (the array is module-stable but TS doesn't
   // know that — this also keeps the dep list minimal).
@@ -1452,6 +1509,17 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           meditationTitle: prevMed.title,
         });
       }
+      // Bump the persisted lifetime completion count for the active
+      // user. Fire-and-forget — a storage write failure here must not
+      // affect playback or analytics.
+      const uid = userIdRef.current;
+      if (uid) {
+        lifetimeCompletionsRef.current += 1;
+        AsyncStorage.setItem(
+          `@romans12:lifetimeCompletions:${uid}`,
+          String(lifetimeCompletionsRef.current),
+        ).catch(() => {});
+      }
     }
     // New meditation just became active → start event. Covers
     // explicit user taps, queue auto-advance (web + native), and
@@ -1464,6 +1532,36 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           meditationTitle: currMed.title,
         });
       }
+    }
+
+    // Queue is now idle → safe moment to surface the paywall, but
+    // ONLY if the user just crossed the lifetime-completions
+    // threshold, isn't already premium, hasn't seen this prompt
+    // before, and is signed in. Anything else and we silently skip.
+    if (
+      curr < 0 &&
+      !paywallShownRef.current &&
+      !isPremiumRef.current &&
+      lifetimeCompletionsRef.current >= PAYWALL_COMPLETION_THRESHOLD &&
+      userIdRef.current
+    ) {
+      paywallShownRef.current = true;
+      AsyncStorage.setItem(
+        `@romans12:paywallCompletionShown:${userIdRef.current}`,
+        "1",
+      ).catch(() => {});
+      // Defer one tick so the player teardown / state writes that
+      // accompany the queue-idle transition complete before the
+      // navigation re-renders the tree.
+      setTimeout(() => {
+        try {
+          routerRef.current.push("/paywall");
+        } catch {
+          // Router may be momentarily unavailable during teardown
+          // (e.g. mid-route-transition) — never let a navigation
+          // failure surface to the user.
+        }
+      }, 0);
     }
 
     lastTrackEndedNaturallyRef.current = false;
