@@ -1447,6 +1447,17 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   const queueRef = useRef<number[]>([]);
   const queuePosRef = useRef(-1);
   const loopModeRef = useRef<LoopMode>("off");
+  // Web-only: latest `isPaused` state mirrored into a ref so the
+  // recursive `runWebQueueFrom` runner (and its inter-track-gap
+  // setTimeout callback) can read the up-to-date value without being
+  // re-created on every pause/resume. When the gap timer fires while
+  // paused, the runner stores the queue position it WOULD have started
+  // in `pendingResumeQueuePosRef` and bails — `resume()` then kicks
+  // off the runner from that exact position. This makes pause/resume
+  // robust even when the user taps Pause during the silent 1-second
+  // window between tracks (task-579).
+  const isPausedRef = useRef(false);
+  const pendingResumeQueuePosRef = useRef<number>(-1);
   // True when the active loop should re-shuffle the queue on every
   // wrap-around (Loop All / Loop Category). False for user-built
   // playlists (`loopMeditationsByIds`) and for plain non-loop "Play
@@ -1530,6 +1541,13 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   // shuffle-on-loop is active.
   const runNativeQueueRef = useRef<
     ((indices: number[], startQueuePos: number) => void) | null
+  >(null);
+  // Web counterpart of `runNativeQueueRef`. Held in a ref so `resume()`
+  // can kick off the recursive web queue runner from a parked
+  // pendingResume position without depending on the runner's own
+  // useCallback identity.
+  const runWebQueueFromRef = useRef<
+    ((queuePos: number, consecutiveFailures?: number) => void) | null
   >(null);
   const defaultVoiceRef = useRef<DefaultVoice>(defaultVoice);
   // Active voice preference. Drives the resolver / cache-key choice
@@ -2373,6 +2391,14 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       if (pauseTimerRef.current) clearTimeout(pauseTimerRef.current);
     };
   }, []);
+
+  // Mirror the `isPaused` state into a ref so the recursive web queue
+  // runner can read the latest value from inside its inter-track-gap
+  // setTimeout without forcing the callback to be re-created on every
+  // pause/resume. See `isPausedRef` declaration for the full story.
+  useEffect(() => {
+    isPausedRef.current = isPaused;
+  }, [isPaused]);
 
   // Reset progress whenever the active track changes.
   useEffect(() => {
@@ -3666,6 +3692,10 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     setCurrentMeditationIndex(-1);
     currentIndexRef.current = -1;
     queuePosRef.current = -1;
+    // Drop any pending "resume next track once unpaused" intent so a
+    // subsequent fresh playback session doesn't accidentally jump to
+    // an old queue slot.
+    pendingResumeQueuePosRef.current = -1;
     // Drop the shuffle-on-loop flag so a brand-new playback session
     // (single tap, playlist, plain Play All) doesn't inherit a stale
     // shuffle directive from a previous Loop All / Loop Category. The
@@ -3702,12 +3732,18 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   const pause = useCallback(() => {
     if (!isPlaying || isPaused) return;
     setIsPaused(true);
+    isPausedRef.current = true;
     if (IS_NATIVE) {
       import("@/services/audioPlayerNative")
         .then((tp) => tp.TrackPlayer.pause().catch(() => {}))
         .catch(() => {});
       return;
     }
+    // Web: pause the loaded HTMLAudioElement (if any). When the user
+    // pauses during the inter-track gap, audioRef may be the just-
+    // ended track or null; the gap-timer callback in runWebQueueFrom
+    // checks `isPausedRef` and parks the next position instead of
+    // auto-starting it.
     if (audioRef.current instanceof Audio) {
       audioRef.current.pause();
     }
@@ -3716,10 +3752,22 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   const resume = useCallback(() => {
     if (!isPlaying || !isPaused) return;
     setIsPaused(false);
+    isPausedRef.current = false;
     if (IS_NATIVE) {
       import("@/services/audioPlayerNative")
         .then((tp) => tp.TrackPlayer.play().catch(() => {}))
         .catch(() => {});
+      return;
+    }
+    // Web: if the user paused during the inter-track gap, the runner
+    // parked the next queue position in `pendingResumeQueuePosRef`
+    // instead of auto-advancing. Kick the runner off from that exact
+    // position now that we're un-paused. Otherwise resume the
+    // currently-loaded HTMLAudioElement from its paused position.
+    if (pendingResumeQueuePosRef.current >= 0) {
+      const pendingPos = pendingResumeQueuePosRef.current;
+      pendingResumeQueuePosRef.current = -1;
+      runWebQueueFromRef.current?.(pendingPos, 0);
       return;
     }
     if (audioRef.current instanceof Audio) {
@@ -3994,6 +4042,13 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       const timedWindowExpired = () =>
         mode === "timed" && isTimedSessionExpired();
       if (mode === "one") {
+        // Task #579 — true pause/resume: if the user paused while the
+        // current track was playing, don't immediately re-loop into it.
+        // Park the same position so resume() can pick it back up.
+        if (isPausedRef.current) {
+          pendingResumeQueuePosRef.current = queuePos;
+          return;
+        }
         runWebQueueFrom(queuePos, 0);
       } else if (nextPos < queue.length) {
         await new Promise<void>((r) => {
@@ -4011,6 +4066,15 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           currentIndexRef.current = -1;
           queuePosRef.current = -1;
           markTimedSessionEnded();
+          return;
+        }
+        // Task #579 — true pause/resume: if the user pressed Pause
+        // during the inter-track gap, don't auto-advance. Park the
+        // next queue position so resume() can pick up exactly there
+        // without losing the user's place in a "Just 10 minutes"
+        // session.
+        if (isPausedRef.current) {
+          pendingResumeQueuePosRef.current = nextPos;
           return;
         }
         runWebQueueFrom(nextPos, 0);
@@ -4046,6 +4110,12 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           queueRef.current = shuffled;
           setCurrentQueue(shuffled);
         }
+        // Task #579 — same pause-during-gap guard as the next-track
+        // branch above, but for the wrap-around case.
+        if (isPausedRef.current) {
+          pendingResumeQueuePosRef.current = 0;
+          return;
+        }
         runWebQueueFrom(0, 0);
       } else {
         setIsPlaying(false);
@@ -4070,6 +4140,15 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   useEffect(() => {
     runNativeQueueRef.current = runNativeQueue;
   }, [runNativeQueue]);
+
+  // Mirror runWebQueueFrom into a ref so `resume()` can kick off the
+  // parked next-track position when the user un-pauses during the
+  // inter-track gap (task-579). Without the ref `resume()` would have
+  // to depend on runWebQueueFrom directly, dragging its (large)
+  // dependency chain into pause/resume's identity.
+  useEffect(() => {
+    runWebQueueFromRef.current = runWebQueueFrom;
+  }, [runWebQueueFrom]);
 
   // Start a queue in an explicit loop mode. Underlies both the legacy
   // boolean-flag `startQueue(loop)` API and the new "timed" entry
