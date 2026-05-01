@@ -15,6 +15,8 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { MINI_PLAYER_HEIGHT } from "@/components/MiniPlayer";
+import { GoldButton } from "@/components/ui/GoldButton";
+import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import { useAuth } from "@/context/AuthContext";
 import { useMeditation } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
@@ -84,19 +86,7 @@ export default function AboutScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.deepNavy }]}>
-      <Image
-        source={require("@/assets/images/meditation_bg.png")}
-        style={StyleSheet.absoluteFillObject}
-        resizeMode="cover"
-      />
-      <LinearGradient
-        colors={[
-          "rgba(10,14,26,0.7)",
-          "rgba(10,14,26,0.85)",
-          "rgba(10,14,26,0.97)",
-        ]}
-        style={StyleSheet.absoluteFillObject}
-      />
+      <PremiumBackground />
 
       <ScrollView
         contentContainerStyle={[
@@ -211,30 +201,13 @@ export default function AboutScreen() {
               Record a short sample and hear a meditation in your own voice.
               What you repeatedly hear becomes what you believe.
             </Text>
-            <Pressable
+            <GoldButton
+              label="Try your voice"
+              icon="mic"
               onPress={handleTryYourVoice}
-              accessibilityRole="button"
-              accessibilityLabel="Try your voice"
               accessibilityHint="Opens the voice recording flow"
-              style={({ pressed }) => [
-                styles.ctaButton,
-                {
-                  backgroundColor: colors.gold,
-                  opacity: pressed ? 0.85 : 1,
-                  transform: [{ scale: pressed ? 0.98 : 1 }],
-                },
-              ]}
-            >
-              <Feather name="mic" size={16} color={colors.deepNavy} />
-              <Text
-                style={[
-                  styles.ctaButtonText,
-                  { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-                ]}
-              >
-                Try your voice
-              </Text>
-            </Pressable>
+              style={{ marginTop: 14 }}
+            />
           </View>
         )}
 

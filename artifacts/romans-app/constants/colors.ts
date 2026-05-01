@@ -3,10 +3,10 @@ const colors = {
     text: "#F5E6D3",
     tint: "#C9A96E",
 
-    background: "#0A0E1A",
+    background: "#070B16",
     foreground: "#F5E6D3",
 
-    card: "#131929",
+    card: "#121829",
     cardForeground: "#F5E6D3",
 
     primary: "#C9A96E",
@@ -16,7 +16,7 @@ const colors = {
     secondaryForeground: "#A8BEDB",
 
     muted: "#1A2236",
-    mutedForeground: "#6B8099",
+    mutedForeground: "#7B8FA9",
 
     accent: "#D4AF7A",
     accentForeground: "#0A0E1A",
@@ -24,20 +24,23 @@ const colors = {
     destructive: "#C0392B",
     destructiveForeground: "#F5E6D3",
 
-    border: "#1E2A40",
+    border: "#23304A",
     input: "#1E2A40",
 
-    // Custom app colors
-    gold: "#C9A96E",
-    goldLight: "#E8CC99",
+    // Custom app colors — refined for premium feel.
+    // Gold tuned slightly warmer with a richer mid-tone; navy
+    // tones deepened so the radial glow accents read clearly.
+    gold: "#D4B071",
+    goldLight: "#ECD3A0",
     goldDark: "#9A7A4A",
-    deepNavy: "#0A0E1A",
-    midNavy: "#131929",
+    goldDeep: "#6E5429",
+    deepNavy: "#070B16",
+    midNavy: "#121829",
     lightNavy: "#1E2A40",
-    cream: "#F5E6D3",
-    creamMuted: "#B8A898",
-    highlight: "rgba(201, 169, 110, 0.15)",
-    highlightStrong: "rgba(201, 169, 110, 0.25)",
+    cream: "#F5E8D5",
+    creamMuted: "#A89C8B",
+    highlight: "rgba(212, 176, 113, 0.15)",
+    highlightStrong: "rgba(212, 176, 113, 0.28)",
   },
   radius: 16,
 };

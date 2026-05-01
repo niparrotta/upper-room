@@ -35,6 +35,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { MINI_PLAYER_HEIGHT } from "@/components/MiniPlayer";
+import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import { CATEGORY_LABEL, useMeditation } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
 import { hasListenedToday } from "@/services/listeningTracker";
@@ -352,19 +353,7 @@ export default function TodayScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.deepNavy }]}>
-      <Image
-        source={require("@/assets/images/meditation_bg.png")}
-        style={StyleSheet.absoluteFillObject}
-        resizeMode="cover"
-      />
-      <LinearGradient
-        colors={[
-          "rgba(10,14,26,0.7)",
-          "rgba(10,14,26,0.85)",
-          "rgba(10,14,26,0.97)",
-        ]}
-        style={StyleSheet.absoluteFillObject}
-      />
+      <PremiumBackground />
 
       <ScrollView
         contentContainerStyle={[

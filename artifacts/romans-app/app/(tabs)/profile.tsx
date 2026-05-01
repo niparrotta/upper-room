@@ -37,6 +37,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollViewCompat";
 import { MINI_PLAYER_HEIGHT } from "@/components/MiniPlayer";
 import { ReminderPromptSheet } from "@/components/ReminderPromptSheet";
+import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import { useAuth } from "@/context/AuthContext";
 import {
   MEDITATIONS,
@@ -1790,19 +1791,7 @@ export default function ProfileScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.deepNavy }]}>
-      <Image
-        source={require("@/assets/images/meditation_bg.png")}
-        style={StyleSheet.absoluteFillObject}
-        resizeMode="cover"
-      />
-      <LinearGradient
-        colors={[
-          "rgba(10,14,26,0.7)",
-          "rgba(10,14,26,0.85)",
-          "rgba(10,14,26,0.97)",
-        ]}
-        style={StyleSheet.absoluteFillObject}
-      />
+      <PremiumBackground />
 
       <KeyboardAwareScrollViewCompat
         contentContainerStyle={[

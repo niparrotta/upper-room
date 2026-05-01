@@ -1,5 +1,6 @@
 import { BlurView } from "expo-blur";
 import { isLiquidGlassAvailable } from "expo-glass-effect";
+import { LinearGradient } from "expo-linear-gradient";
 import { Tabs } from "expo-router";
 import { Icon, Label, NativeTabs } from "expo-router/unstable-native-tabs";
 import { SymbolView } from "expo-symbols";
@@ -45,82 +46,155 @@ function ClassicTabLayout() {
       initialRouteName="today"
       screenOptions={{
         tabBarActiveTintColor: colors.gold,
-        tabBarInactiveTintColor: colors.mutedForeground,
+        tabBarInactiveTintColor: colors.creamMuted,
         headerShown: false,
+        tabBarLabelStyle: {
+          fontSize: 11,
+          letterSpacing: 0.4,
+          fontFamily: "Inter_500Medium",
+          marginTop: 2,
+        },
+        tabBarItemStyle: {
+          paddingTop: 6,
+        },
         tabBarStyle: {
           position: "absolute",
-          backgroundColor: isIOS ? "transparent" : colors.midNavy,
-          borderTopWidth: 1,
-          borderTopColor: colors.border,
+          backgroundColor: isIOS ? "transparent" : "rgba(7,11,22,0.92)",
+          borderTopWidth: StyleSheet.hairlineWidth,
+          borderTopColor: "rgba(212,176,113,0.22)",
           elevation: 0,
           ...(isWeb ? { height: 84 } : {}),
         },
         tabBarBackground: () =>
           isIOS ? (
-            <BlurView
-              intensity={80}
-              tint="dark"
-              style={StyleSheet.absoluteFill}
-            />
-          ) : isWeb ? (
-            <View
-              style={[
-                StyleSheet.absoluteFill,
-                { backgroundColor: colors.midNavy },
-              ]}
-            />
-          ) : null,
+            <View style={StyleSheet.absoluteFillObject}>
+              <BlurView
+                intensity={92}
+                tint="dark"
+                style={StyleSheet.absoluteFillObject}
+              />
+              <LinearGradient
+                colors={[
+                  "rgba(7,11,22,0.45)",
+                  "rgba(7,11,22,0.78)",
+                ]}
+                style={StyleSheet.absoluteFillObject}
+              />
+              {/* Subtle gold lift along the top edge */}
+              <LinearGradient
+                colors={[
+                  "rgba(212,176,113,0.18)",
+                  "rgba(212,176,113,0)",
+                ]}
+                style={styles.topGlow}
+              />
+            </View>
+          ) : (
+            <View style={StyleSheet.absoluteFillObject}>
+              <View
+                style={[
+                  StyleSheet.absoluteFillObject,
+                  { backgroundColor: "rgba(7,11,22,0.94)" },
+                ]}
+              />
+              <LinearGradient
+                colors={[
+                  "rgba(212,176,113,0.14)",
+                  "rgba(212,176,113,0)",
+                ]}
+                style={styles.topGlow}
+              />
+            </View>
+          ),
       }}
     >
       <Tabs.Screen
         name="today"
         options={{
           title: "Today",
-          tabBarIcon: ({ color }) =>
-            isIOS ? (
-              <SymbolView name="sun.max" tintColor={color} size={22} />
-            ) : (
-              <Feather name="sun" size={22} color={color} />
-            ),
+          tabBarIcon: ({ color, focused }) => (
+            <TabIcon
+              focused={focused}
+              color={color}
+              ios="sun.max"
+              fallback="sun"
+            />
+          ),
         }}
       />
       <Tabs.Screen
         name="library"
         options={{
           title: "Library",
-          tabBarIcon: ({ color }) =>
-            isIOS ? (
-              <SymbolView name="books.vertical" tintColor={color} size={22} />
-            ) : (
-              <Feather name="book-open" size={22} color={color} />
-            ),
+          tabBarIcon: ({ color, focused }) => (
+            <TabIcon
+              focused={focused}
+              color={color}
+              ios="books.vertical"
+              fallback="book-open"
+            />
+          ),
         }}
       />
       <Tabs.Screen
         name="about"
         options={{
           title: "About",
-          tabBarIcon: ({ color }) =>
-            isIOS ? (
-              <SymbolView name="book" tintColor={color} size={22} />
-            ) : (
-              <Feather name="book-open" size={22} color={color} />
-            ),
+          tabBarIcon: ({ color, focused }) => (
+            <TabIcon
+              focused={focused}
+              color={color}
+              ios="book"
+              fallback="book-open"
+            />
+          ),
         }}
       />
       <Tabs.Screen
         name="profile"
         options={{
           title: "Profile",
-          tabBarIcon: ({ color }) =>
-            isIOS ? (
-              <SymbolView name="person" tintColor={color} size={22} />
-            ) : (
-              <Feather name="user" size={22} color={color} />
-            ),
+          tabBarIcon: ({ color, focused }) => (
+            <TabIcon
+              focused={focused}
+              color={color}
+              ios="person"
+              fallback="user"
+            />
+          ),
         }}
       />
     </Tabs>
+  );
+}
+
+interface TabIconProps {
+  focused: boolean;
+  color: string;
+  ios: string;
+  fallback: React.ComponentProps<typeof Feather>["name"];
+}
+
+function TabIcon({ focused, color, ios, fallback }: TabIconProps) {
+  const isIOS = Platform.OS === "ios";
+  return (
+    <View
+      style={[
+        styles.iconWrap,
+        focused
+          ? {
+              backgroundColor: "rgba(212,176,113,0.14)",
+              borderColor: "rgba(212,176,113,0.35)",
+            }
+          : null,
+      ]}
+    >
+      {isIOS ? (
+        <SymbolView name={ios as never} tintColor={color} size={20} />
+      ) : (
+        <Feather name={fallback} size={20} color={color} />
+      )}
+    </View>
   );
 }
 
@@ -148,4 +222,20 @@ export default function TabLayout() {
 
 const styles = StyleSheet.create({
   host: { flex: 1 },
+  topGlow: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 18,
+  },
+  iconWrap: {
+    width: 42,
+    height: 28,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "transparent",
+    alignItems: "center",
+    justifyContent: "center",
+  },
 });

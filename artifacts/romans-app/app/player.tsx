@@ -1,6 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
+import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import { useRouter } from "expo-router";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -260,19 +261,7 @@ export default function PlayerScreen() {
   if (!currentTrack || currentMeditationIndex < 0) {
     return (
       <View style={[styles.container, { backgroundColor: colors.deepNavy }]}>
-        <Image
-          source={require("@/assets/images/meditation_bg.png")}
-          style={StyleSheet.absoluteFillObject}
-          resizeMode="cover"
-        />
-        <LinearGradient
-          colors={[
-            "rgba(10,14,26,0.78)",
-            "rgba(10,14,26,0.92)",
-            "rgba(10,14,26,0.98)",
-          ]}
-          style={StyleSheet.absoluteFillObject}
-        />
+        <PremiumBackground glowStrength="strong" />
         <View
           style={[
             styles.emptyWrap,
@@ -403,19 +392,7 @@ export default function PlayerScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.deepNavy }]}>
-      <Image
-        source={require("@/assets/images/meditation_bg.png")}
-        style={StyleSheet.absoluteFillObject}
-        resizeMode="cover"
-      />
-      <LinearGradient
-        colors={[
-          "rgba(10,14,26,0.72)",
-          "rgba(10,14,26,0.88)",
-          "rgba(10,14,26,0.98)",
-        ]}
-        style={StyleSheet.absoluteFillObject}
-      />
+      <PremiumBackground glowStrength="strong" />
 
       <View
         style={[
@@ -561,10 +538,17 @@ export default function PlayerScreen() {
                           ? colors.gold
                           : isPast
                             ? colors.cream
-                            : "rgba(244,239,225,0.45)",
+                            : "rgba(244,239,225,0.42)",
                         fontFamily: isActive
                           ? "Inter_600SemiBold"
                           : "Inter_400Regular",
+                        ...(isActive
+                          ? {
+                              textShadowColor: "rgba(212,176,113,0.55)",
+                              textShadowOffset: { width: 0, height: 0 },
+                              textShadowRadius: 14,
+                            }
+                          : null),
                       }}
                     >
                       {tok.text}

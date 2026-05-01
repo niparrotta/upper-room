@@ -2,6 +2,7 @@ import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import React, { useCallback, useMemo, useState } from "react";
 import {
   Alert,
@@ -625,19 +626,7 @@ export default function UserPlaylistScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.deepNavy }]}>
-      <Image
-        source={require("@/assets/images/meditation_bg.png")}
-        style={StyleSheet.absoluteFillObject}
-        resizeMode="cover"
-      />
-      <LinearGradient
-        colors={[
-          "rgba(10,14,26,0.78)",
-          "rgba(10,14,26,0.92)",
-          "rgba(10,14,26,0.98)",
-        ]}
-        style={StyleSheet.absoluteFillObject}
-      />
+      <PremiumBackground />
 
       {items.length === 0 ? (
         // Empty state: keep the original ScrollView layout — there's nothing
