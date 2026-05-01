@@ -1,0 +1,148 @@
+URGENT LOGIC AUDIT + FIX REQUEST.
+
+There is a serious mismatch in the premium voice library state for my owner/admin account (niparrotta@gmail.com).
+
+Different screens are showing conflicting numbers and actions. This creates confusion and makes the app feel broken.
+
+DO NOT redesign UI first.
+FIRST fix the source of truth for voice generation status.
+
+==================================================
+CURRENT ISSUE
+==================================================
+
+On one screen it says:
+
+55 of 60 meditations ready to personalize
+5 / 60
+
+Another screen says:
+
+5 of 60 meditations personalized
+
+CTA says:
+Complete Voice Library
+Complete My Voice Library
+Refresh My Voice
+
+This is contradictory.
+
+If 55 are ready, why does progress show 5?
+If owner account already generated voice library, why am I being asked to regenerate?
+
+==================================================
+EXPECTED LOGIC
+==================================================
+
+There must be ONE trusted source of truth for each user:
+
+totalMeditations = 60
+generatedInUsersVoice = X
+remainingToGenerate = total - generated
+
+Then every page uses the SAME values.
+
+Examples:
+
+If generated = 60:
+Show fully complete
+No complete CTA
+Only optional refresh CTA
+
+If generated = 5:
+Show 5 personalized
+55 remaining
+Show complete CTA
+
+If generated = 55:
+Show 55 personalized
+5 remaining
+
+Never reverse numbers.
+
+==================================================
+CHECK OWNER ACCOUNT
+==================================================
+
+For niparrotta@gmail.com inspect database + stored records.
+
+Check:
+
+1. user voice profile exists
+2. generated audio files count
+3. whether old test records remain
+4. whether multiple storage sources conflict
+5. whether some files are local only vs cloud only
+6. whether admin bypass logic is interfering
+
+==================================================
+LIKELY BUGS TO AUDIT
+==================================================
+
+1. UI using remaining count as completed count
+2. Different components using different queries
+3. Cached stale state
+4. Local device count mixed with server count
+5. Legacy records from old 25 meditation system
+6. Owner account special logic bypassing normal logic
+
+==================================================
+REQUIRED FIX
+==================================================
+
+Create one reusable helper:
+
+getVoiceLibraryStatus(userId)
+
+Returns:
+
+totalCount
+generatedCount
+remainingCount
+isComplete
+percentComplete
+
+Every screen must consume this same helper.
+
+==================================================
+CTA RULES
+==================================================
+
+If generatedCount = 0 to 59:
+Primary CTA:
+Complete Voice Library
+
+If generatedCount = 60:
+Primary CTA removed
+
+Secondary CTA:
+Refresh My Voice
+
+Delete Voice Data only in settings.
+
+==================================================
+TEXT FIXES
+==================================================
+
+Never say:
+55 ready to personalize
+
+Say:
+5 of 60 meditations personalized in your voice
+
+or
+
+55 remaining to generate
+
+Use clear human wording.
+
+==================================================
+IMPORTANT
+==================================================
+
+Do not break audio playback.
+Do not delete existing user files.
+Do not affect subscriptions.
+Do not affect other users.
+
+Just audit owner account and unify voice library logic app wide.
