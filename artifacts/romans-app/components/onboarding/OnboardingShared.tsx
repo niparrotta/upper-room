@@ -1,9 +1,8 @@
 /**
  * Shared visual primitives for the first-launch onboarding flow
- * (Welcome → Why → Practice → Mic pre-permission → Notification
- * pre-permission → Final choice).
+ * (Welcome → Voice promise → Choose path).
  *
- * Centralised so all six screens share one set of tokens (max
+ * Centralised so all three screens share one set of tokens (max
  * content width, paddings, dot styling, CTA chrome) and feel like a
  * single cohesive flow. Wording and behaviour live in the screen
  * files; this module only owns appearance.
@@ -24,10 +23,10 @@ import { useColors } from "@/hooks/useColors";
 export const ONBOARDING_MAX_CONTENT_WIDTH = 420;
 export const ONBOARDING_HORIZONTAL_PADDING = 28;
 
-const TOTAL_STEPS = 6;
+const TOTAL_STEPS = 3;
 
 interface ProgressDotsProps {
-  step: 1 | 2 | 3 | 4 | 5 | 6;
+  step: 1 | 2 | 3;
 }
 
 export function ProgressDots({ step }: ProgressDotsProps) {

@@ -1,17 +1,20 @@
 /**
- * Onboarding Screen 6 — Final choice ("You're all set").
+ * Onboarding Screen 3 — Choose path.
  *
- * Terminal screen of the 6-screen first-launch flow. Presents two
+ * Terminal screen of the 3-screen first-launch flow. Presents two
  * clear paths and marks `firstLaunchPermissionsCompleted` regardless
  * of which one the user picks, so onboarding never replays.
  *
- *   • Start Listening Now  → marks complete, replaces to `/`
+ *   • Start Listening Now   → marks complete, replaces to `/`
  *     (Library tab). The default voice path — most users land here
  *     and explore the app first.
- *   • Create My Voice Now  → marks complete, replaces to `/upgrade`
+ *   • Create My Voice Now   → marks complete, replaces to `/upgrade`
  *     (the existing voice setup entry point, which already branches
  *     to `/upgrade/auth` or `/upgrade/prepare` based on sign-in
  *     state — we deliberately do NOT bypass that).
+ *
+ * A small tertiary line below reminds the user the choice isn't
+ * permanent ("You can switch anytime in Profile").
  *
  * Both CTAs use `router.replace` (not `push`) so the user can't
  * back-swipe into the onboarding stack after they're "done."
@@ -69,18 +72,10 @@ export default function OnboardingGetStartedScreen() {
   return (
     <SafeAreaView style={onboardingLayout.safe}>
       <ScrollView contentContainerStyle={onboardingLayout.scroll}>
-        <ProgressDots step={6} />
+        <ProgressDots step={3} />
 
         <View style={onboardingLayout.contentColumn}>
           <View style={styles.body}>
-            <Text
-              style={[
-                styles.eyebrow,
-                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              YOU&rsquo;RE ALL SET
-            </Text>
             <Text
               style={[
                 styles.title,
@@ -92,12 +87,12 @@ export default function OnboardingGetStartedScreen() {
 
             <Text
               style={[
-                styles.paragraph,
+                styles.subhead,
                 { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
               ]}
             >
-              Start listening to meditations right away, or create them in
-              your own voice for the deepest impact.
+              Start listening now or create your voice for the deepest
+              experience.
             </Text>
           </View>
 
@@ -112,6 +107,15 @@ export default function OnboardingGetStartedScreen() {
             disabled={busy !== null}
             accessibilityHint="Jump straight into voice setup"
           />
+
+          <Text
+            style={[
+              styles.tertiary,
+              { color: colors.mutedForeground, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            You can switch anytime in Profile
+          </Text>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -124,24 +128,24 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingVertical: 24,
   },
-  eyebrow: {
-    fontSize: 11,
-    letterSpacing: 2.4,
-    textTransform: "uppercase",
-    marginBottom: 18,
-    textAlign: "center",
-  },
   title: {
-    fontSize: 30,
-    lineHeight: 38,
-    letterSpacing: -0.3,
-    marginBottom: 22,
+    fontSize: 32,
+    lineHeight: 40,
+    letterSpacing: -0.4,
+    marginBottom: 20,
     textAlign: "center",
   },
-  paragraph: {
-    fontSize: 16,
+  subhead: {
+    fontSize: 17,
     lineHeight: 26,
     textAlign: "center",
-    paddingHorizontal: 4,
+    paddingHorizontal: 8,
+  },
+  tertiary: {
+    fontSize: 12,
+    lineHeight: 18,
+    textAlign: "center",
+    marginTop: 18,
+    opacity: 0.85,
   },
 });

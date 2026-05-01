@@ -195,45 +195,39 @@ function GatedNav() {
     if (!onboardingReady || !authReady) return;
     const inOnboarding = segments[0] === "onboarding";
     // On the very first launch of a fresh install (mobile only), route
-    // the user into the 6-screen first-launch flow:
-    //   /onboarding/welcome → /onboarding/why → /onboarding/practice
-    //   → /onboarding/voice-permission → /onboarding/notification-permission
+    // the user into the 3-screen first-launch flow:
+    //   /onboarding/welcome → /onboarding/voice-promise
     //   → /onboarding/get-started
-    // The terminal screen (`get-started`) marks
-    // `firstLaunchPermissionsCompleted` true regardless of which CTA
-    // the user picks, then forwards the user into either `/` (Library)
-    // or `/upgrade` (voice setup). Voice setup is still optional —
-    // it's also reachable on demand from Profile and the Library
-    // upsell card.
     //
-    // The OS mic + notification popups are no longer fired from
-    // Welcome / Practice. They live on the dedicated pre-permission
-    // screens (Steps 4 + 5) which use the soft-ask pattern: explain
-    // first, then only fire the OS prompt when the user opts in.
+    // Each screen owns its own forward navigation. The terminal screen
+    // (`get-started`) marks `firstLaunchPermissionsCompleted` true
+    // regardless of which CTA the user picks and then forwards into
+    // either `/` (Library) or `/upgrade` (voice setup). The Welcome
+    // screen also has two early exits — top-right Skip drops the user
+    // into Library with default voices, and "Already have an account?
+    // Sign in" routes into the existing sign-in screen — both of which
+    // mark the flag complete first so onboarding never replays.
     //
-    // Web is intentionally skipped — browsers don't support
-    // pre-prompting and the existing in-page getUserMedia flow handles
-    // inline.
+    // No OS permission popups are fired from any onboarding screen.
+    // The mic prompt continues to live in the recording flow and the
+    // notification prompt is owned by the smart-reminder scheduler /
+    // Settings; that intentionally trades a tiny grant-rate hit for a
+    // dramatically faster path to the first listen.
     //
-    // Voice-picker onboarding is temporarily disabled — every user
-    // (fresh install or returning) lands directly in the Library
-    // unless they're being routed into voice setup as above. A sensible
-    // default voice is provided silently by OnboardingContext so the
-    // rest of the app keeps working. To re-enable that onboarding
-    // step, fold a `needsVoicePicker` check (using `selectedDefaultVoice`
-    // and `user`) into `needsOnboarding` below.
+    // Web is intentionally skipped — the gated nav drops web users
+    // straight into the Library.
     const needsFirstLaunchFlow =
       Platform.OS !== "web" && !firstLaunchPermissionsCompleted;
     const needsOnboarding = needsFirstLaunchFlow;
     if (needsOnboarding && !inOnboarding) {
       router.replace("/onboarding/welcome");
     }
-    // No `bounce-out` branch on purpose. The 6-screen flow ends with
-    // `get-started.tsx` marking the flag true and then explicitly
-    // navigating to either `/` (Library) or `/upgrade` (voice setup).
-    // A bounce-out branch here would race with that navigation: state
-    // can flip to true a render before `segments` reflects the new
-    // route, which would clobber the explicit forward navigation.
+    // No `bounce-out` branch on purpose. The 3-screen flow ends with
+    // `get-started.tsx` (or the Welcome-screen Skip / Sign-in early
+    // exits) marking the flag true and then explicitly navigating
+    // away. A bounce-out branch here would race with that navigation:
+    // state can flip to true a render before `segments` reflects the
+    // new route, which would clobber the explicit forward navigation.
     // Each onboarding screen owns its own forward navigation.
   }, [
     onboardingReady,

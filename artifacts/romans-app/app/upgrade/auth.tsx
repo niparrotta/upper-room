@@ -33,7 +33,7 @@ export default function UpgradeAuthScreen() {
   const { signUp, signIn, completePendingSignIn } = useAuth();
   const { hasStoredPreference, ensureVoicePreference } = useOnboarding();
   const { reset: resetUpgrade } = useUpgrade();
-  const params = useLocalSearchParams<{ entry?: string }>();
+  const params = useLocalSearchParams<{ entry?: string; mode?: string }>();
   // Two entry points launch this screen as the only step on the modal
   // stack (i.e. NOT as step 2 of the upgrade picker → auth → record →
   // generate flow):
@@ -55,7 +55,13 @@ export default function UpgradeAuthScreen() {
     if (launchedStandalone) resetUpgrade();
   }, [launchedStandalone, resetUpgrade]);
 
-  const [mode, setMode] = useState<"signup" | "signin">("signup");
+  // Initial tab. Defaults to "signup" because most entry points are
+  // first-time users; the onboarding "Already have an account? Sign in"
+  // link passes `mode=signin` so returning users land on the right tab
+  // with no extra tap.
+  const initialMode: "signup" | "signin" =
+    params.mode === "signin" ? "signin" : "signup";
+  const [mode, setMode] = useState<"signup" | "signin">(initialMode);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

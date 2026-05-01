@@ -14,9 +14,11 @@
  *     flow). The prepare screen front-loads the quiet-place warning
  *     before handing off to `/upgrade/record` (Task #459).
  *
- * The visual style intentionally mirrors `app/onboarding/voice-picker.tsx`
- * so users who DO see the picker feel a consistent "this is the voice
- * picker" surface across both entry points.
+ * Visual style is the existing dark / gold "voice picker" surface —
+ * it used to also be mirrored on a dedicated onboarding voice-picker
+ * screen, but that screen was removed when first-launch onboarding
+ * was condensed to 3 screens (Task #597). This is now the only voice
+ * picker surface in the app.
  */
 
 import { Feather } from "@expo/vector-icons";

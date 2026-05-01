@@ -12,6 +12,14 @@ export default function OnboardingLayout() {
         screenOptions={{
           headerShown: false,
           contentStyle: { backgroundColor: "transparent" },
+          // Smooth modern slide + subtle fade between the 3 screens.
+          // expo-router routes through React Navigation's native-stack,
+          // which supports `slide_from_right` with built-in opacity
+          // crossfade for a premium feel that matches the dark / gold
+          // language without competing with the screen content.
+          animation: "slide_from_right",
+          animationDuration: 320,
+          gestureEnabled: true,
         }}
       />
     </View>

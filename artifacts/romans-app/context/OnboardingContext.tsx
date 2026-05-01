@@ -36,9 +36,12 @@ import type { DefaultVoice, VoicePreference } from "@/services/bundledAudio";
 
 const STORAGE_KEY_DEFAULT_NARRATOR = "romans_default_voice";
 const STORAGE_KEY_VOICE_PREFERENCE = "romans_voice_preference";
-// Task #369: a one-time flag set after the user has answered the
-// first-launch microphone + notifications prompts. Once "1", the
-// intro permissions screen never appears again on this install.
+// Task #369: a one-time flag set after the user has finished the
+// first-launch onboarding flow (or skipped it via the Welcome screen
+// Skip / Sign-in early exits — see Task #597). Once "1", the
+// onboarding flow never appears again on this install. Storage key
+// kept for backwards compatibility with installs that already wrote
+// it under the original name.
 const STORAGE_KEY_FIRST_LAUNCH_PERMISSIONS = "romans_first_launch_permissions_v1";
 const DEFAULT_FALLBACK_NARRATOR: DefaultVoice = "female";
 
@@ -49,9 +52,9 @@ interface OnboardingContextValue {
   defaultNarrator: DefaultVoice;
   /** True iff the user has explicitly picked a voice on this device (covers legacy storage too). */
   hasStoredPreference: boolean;
-  /** True once the user has been through the first-launch permissions intro screen (or the screen was skipped because it doesn't apply on this platform — see `app/onboarding/permissions.tsx`). */
+  /** True once the user has been through the first-launch onboarding (or skipped it via the Welcome screen, or the flow doesn't apply on this platform — see `app/onboarding/permissions.tsx`). */
   firstLaunchPermissionsCompleted: boolean;
-  /** Persist the first-launch permissions flag so the intro screen never reappears. Safe to call repeatedly. */
+  /** Persist the first-launch onboarding flag so the flow never reappears. Safe to call repeatedly. */
   markFirstLaunchPermissionsCompleted: () => Promise<void>;
   /** True once AsyncStorage hydration has completed. */
   ready: boolean;
