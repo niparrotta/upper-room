@@ -1891,17 +1891,11 @@ router.post(
   // /clone-voice. Premium and free alike can re-record any time, and
   // the quota check happens when they next try to render audio.
 
-  // If user already has a voice, delete it first so we don't pile up at ElevenLabs
-  if (user.customVoiceId) {
-    try {
-      await fetch(`${ELEVENLABS_BASE}/v1/voices/${user.customVoiceId}`, {
-        method: "DELETE",
-        headers: { "xi-api-key": ELEVENLABS_API_KEY },
-      });
-    } catch (err) {
-      req.log.warn({ err }, "Failed to delete previous voice");
-    }
-  }
+  // Capture the previous voice id (if any) so we can clean it up at
+  // ElevenLabs AFTER we've successfully persisted the new one (task-544).
+  // Doing the cleanup post-success means a failed clone or DB write
+  // never leaves the user without their previously-working voice.
+  const previousVoiceId = user.customVoiceId;
 
   const voiceName = name || `voice_${user.id.slice(0, 8)}_${Date.now()}`;
 
@@ -2148,6 +2142,43 @@ router.post(
       return;
     }
 
+    // Best-effort cleanup of the previous ElevenLabs voice (task-544).
+    // We only get here once the new voice id is durably attached to the
+    // user row, so deleting the prior voice cannot strand the user
+    // without a working clone. Skip if there was no previous voice or
+    // if (defensively) ElevenLabs returned the same id we already had.
+    if (previousVoiceId && previousVoiceId !== updated.customVoiceId) {
+      try {
+        const delResp = await fetch(
+          `${ELEVENLABS_BASE}/v1/voices/${previousVoiceId}`,
+          {
+            method: "DELETE",
+            headers: { "xi-api-key": ELEVENLABS_API_KEY },
+          },
+        );
+        if (!delResp.ok && delResp.status !== 404) {
+          const delErrText = await delResp.text().catch(() => "");
+          req.log.warn(
+            {
+              userId: user.id,
+              previousVoiceId,
+              status: delResp.status,
+              errText: delErrText,
+            },
+            "[clone-voice] previous voice delete returned non-OK — orphan may remain",
+          );
+        }
+      } catch (delErr) {
+        // Best-effort: never roll back a successful clone because
+        // cleanup of the prior voice failed. The orphan can be reaped
+        // out-of-band if it persists.
+        req.log.warn(
+          { err: delErr, userId: user.id, previousVoiceId },
+          "[clone-voice] previous voice delete error — orphan may remain",
+        );
+      }
+    }
+
     req.log.info(
       {
         userId: user.id,
@@ -2155,6 +2186,7 @@ router.post(
         voiceId: updated.customVoiceId,
         voiceName: updated.customVoiceName,
         chosenMeditationId: updated.chosenMeditationId,
+        previousVoiceId: previousVoiceId ?? null,
       },
       "[clone-voice] success",
     );
