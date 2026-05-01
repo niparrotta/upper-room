@@ -64,6 +64,8 @@ export default function UserPlaylistScreen() {
     currentQueue,
     playMeditationsByIds,
     loopMeditationsByIds,
+    loopMeditationsByIdsTimed,
+    timedDurationMin,
   } = useMeditation();
   const { user } = useAuth();
 
@@ -135,6 +137,16 @@ export default function UserPlaylistScreen() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     loopMeditationsByIds(playlist.meditationIds);
   }, [playlist, loopMeditationsByIds]);
+
+  // Task #535 — Smart Session entry from a user playlist. Mirrors the
+  // Favorites screen: budget-bound queue using the user's selected
+  // `timedDurationMin`. `loopMeditationsByIdsTimed` already drops
+  // locked items and applies the smart-timed builder under the hood.
+  const handleSmartSession = useCallback(() => {
+    if (!playlist) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    loopMeditationsByIdsTimed(playlist.meditationIds);
+  }, [playlist, loopMeditationsByIdsTimed]);
 
   const handleSaveName = useCallback(async () => {
     if (!playlist) return;
@@ -498,6 +510,31 @@ export default function UserPlaylistScreen() {
           buttons, the lone meditation is presented as a standalone track.
           Matches the emotional playlist screens. */}
       {!isSingleItem && items.length > 0 && (
+        <Pressable
+          onPress={handleSmartSession}
+          accessibilityRole="button"
+          accessibilityLabel={`Play ${timedDurationMin} minute smart session of ${playlist.name} playlist`}
+          style={({ pressed }) => [
+            styles.smartBtn,
+            {
+              backgroundColor: colors.gold,
+              opacity: pressed ? 0.85 : 1,
+            },
+          ]}
+        >
+          <Feather name="clock" size={15} color={colors.deepNavy} />
+          <Text
+            style={[
+              styles.smartBtnText,
+              { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            Play {timedDurationMin} min
+          </Text>
+        </Pressable>
+      )}
+
+      {!isSingleItem && items.length > 0 && (
         <View style={styles.playRow}>
           <Pressable
             onPress={handlePlay}
@@ -820,6 +857,19 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
     marginTop: 2,
   },
+  // Task #535 — Smart Session entry button. Full-width gold pill above
+  // the Play/Loop row so the budget-bound option reads as the primary
+  // CTA, mirroring the Favorites screen's "Play X min" button.
+  smartBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: 12,
+    marginBottom: 10,
+  },
+  smartBtnText: { fontSize: 14, letterSpacing: 0.2 },
   playRow: {
     flexDirection: "row",
     gap: 10,

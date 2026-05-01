@@ -53,8 +53,15 @@ export default function MoodPlaylistScreen() {
       : null;
   }, [id]);
 
-  const { currentTrack, loopMode, currentQueue, playCategory, loopCategory } =
-    useMeditation();
+  const {
+    currentTrack,
+    loopMode,
+    currentQueue,
+    playCategory,
+    loopCategory,
+    loopCategoryTimed,
+    timedDurationMin,
+  } = useMeditation();
   const { user } = useAuth();
 
   const [addingFor, setAddingFor] = useState<string | null>(null);
@@ -164,6 +171,15 @@ export default function MoodPlaylistScreen() {
     // only the visual active state changes. `loopCategory` self-filters
     // out locked items and applies chosen-first ordering.
     loopCategory(mood);
+  };
+
+  // Task #535 — Smart Session entry from a mood playlist. Mirrors the
+  // Favorites screen: budget-bound queue using the user's selected
+  // `timedDurationMin`. `loopCategoryTimed` already drops locked items
+  // and applies the smart-timed builder under the hood.
+  const handleSmartSession = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    loopCategoryTimed(mood);
   };
 
   const handleLockedTap = (meditationId: string) => {
@@ -284,6 +300,31 @@ export default function MoodPlaylistScreen() {
 
         {/* Single-item playlists drop the playlist framing — no Play/Loop
             buttons, the lone meditation is presented as a standalone track. */}
+        {!isSingleItem && (
+          <Pressable
+            onPress={handleSmartSession}
+            accessibilityRole="button"
+            accessibilityLabel={`Play ${timedDurationMin} minute smart session of ${label} playlist`}
+            style={({ pressed }) => [
+              styles.smartBtn,
+              {
+                backgroundColor: colors.gold,
+                opacity: pressed ? 0.85 : 1,
+              },
+            ]}
+          >
+            <Feather name="clock" size={15} color={colors.deepNavy} />
+            <Text
+              style={[
+                styles.smartBtnText,
+                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Play {timedDurationMin} min
+            </Text>
+          </Pressable>
+        )}
+
         {!isSingleItem && (
           <View style={styles.playRow}>
             <Pressable
@@ -470,6 +511,19 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     marginTop: 4,
   },
+  // Task #535 — Smart Session entry button. Full-width gold pill above
+  // the Play/Loop row so the budget-bound option reads as the primary
+  // CTA, mirroring the Favorites screen's "Play X min" button.
+  smartBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: 12,
+    marginBottom: 10,
+  },
+  smartBtnText: { fontSize: 14, letterSpacing: 0.2 },
   playRow: {
     flexDirection: "row",
     gap: 10,
