@@ -1386,6 +1386,18 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       // Defensive — markStreakQualifyingEvent already swallows
       // internally, this is belt-and-braces.
     }
+    // Task #539 — Today's "renewal complete." copy is driven by the
+    // `hasListenedToday()` flag. We used to stamp it at play start,
+    // which made an early Stop look like a finished session. Now we
+    // stamp it here, when the timed session has actually run its
+    // course. `recordListened()` is idempotent in spirit (it just
+    // overwrites the latest timestamp), so re-firing it on a second
+    // session later in the day is a harmless no-op.
+    try {
+      void recordListened();
+    } catch {
+      // Defensive — recordListened already swallows storage errors.
+    }
   }, []);
   // Task #470 — tap-to-dismiss for the celebration overlay. Stops the
   // ongoing entrance/hold sequence and the breathing pulse, then runs
@@ -1740,26 +1752,28 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     preloadBundledAudio().catch(() => {});
   }, []);
 
-  // ─── Smart-reminder hook (Task #371) ─────────────────────────────────────
+  // ─── Smart-reminder hook (Task #371, updated by Task #539) ───────────────
   //
   // Called from every play-start path (single playMeditation, native
-  // queue runner, web queue runner) to:
-  //   1. Stamp "user listened just now" into AsyncStorage.
-  //   2. Re-run the reminder scheduler — which reads the freshly
-  //      stamped timestamp, sees `hasListenedToday === true`, and
-  //      shifts the next reminder to tomorrow's morning window.
+  // queue runner, web queue runner) to re-run the smart reminder
+  // scheduler. The scheduler will pick a fresh fire-time / copy based
+  // on the current local clock and the user's settings.
+  //
+  // Note (Task #539): we deliberately do NOT stamp "listened today"
+  // here. Doing so used to make Today flip to "renewal complete." the
+  // moment Play was tapped, even if the user immediately pressed
+  // Stop. The completion stamp now lives on the natural-end paths
+  // (`markTimedSessionEnded` and the 10-minute accumulator in
+  // `streakTracker.addListeningMinutes`) so it only fires on a
+  // genuinely completed session.
   //
   // Wrapped in useCallback so the play paths can list it as a stable
   // dependency. Best-effort: any failure inside the helpers is
   // already swallowed at the service layer.
   const noteListeningStarted = useCallback(() => {
-    void recordListened()
-      .then(() =>
-        scheduleNextSmartReminder({
-          hasOwnVoice: Boolean(customVoiceIdRef.current),
-        }),
-      )
-      .catch(() => {});
+    void scheduleNextSmartReminder({
+      hasOwnVoice: Boolean(customVoiceIdRef.current),
+    }).catch(() => {});
   }, []);
 
   // ─── Server library sync (Task #347) ──────────────────────────────────

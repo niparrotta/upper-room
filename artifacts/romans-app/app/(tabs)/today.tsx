@@ -10,7 +10,10 @@
  * match the rest of the app exactly. Nothing new is persisted; the
  * post-session "Today's renewal complete." line is driven by the
  * existing `hasListenedToday()` flag so we don't introduce any new
- * schema or storage keys.
+ * schema or storage keys. As of Task #539 that flag is only stamped
+ * on a genuinely completed session — natural timed-session end or
+ * crossing the daily 10-minute listening threshold — so an early
+ * Stop correctly leaves Today in the "not complete" state.
  */
 
 import { Feather } from "@expo/vector-icons";
@@ -237,15 +240,21 @@ export default function TodayScreen() {
       const cleanup = refreshStreakState();
       // Subscribe so an earn event that happens while Today is the
       // active tab (the most common case) updates the card and pops
-      // the banner without waiting for a focus change.
+      // the banner without waiting for a focus change. Task #539:
+      // the same emit also fires when the 10-minute listening
+      // threshold crosses mid-playback, so re-poll the renewal flag
+      // here too — the cue line flips to "renewal complete." the
+      // moment the user crosses the threshold, without needing to
+      // leave and re-enter the tab.
       const unsubscribe = subscribeToStreak(() => {
         refreshStreakState();
+        refreshRenewalState();
       });
       return () => {
         cleanup();
         unsubscribe();
       };
-    }, [refreshStreakState]),
+    }, [refreshStreakState, refreshRenewalState]),
   );
 
   // Drive the calm fade/scale on the celebration banner. When a new

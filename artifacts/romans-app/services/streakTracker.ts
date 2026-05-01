@@ -17,7 +17,7 @@
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import { addWeeklyMinutes } from "./listeningTracker";
+import { addWeeklyMinutes, recordListened } from "./listeningTracker";
 
 const STORAGE_KEY = "romans_streak_v1";
 
@@ -383,12 +383,22 @@ export async function addListeningMinutes(
     // read. `addWeeklyMinutes` swallows storage errors internally —
     // any failure there must not break the streak path or playback.
     await addWeeklyMinutes(minutes, now);
-    // Cross the threshold? Earn (idempotent if already earned).
+    // Cross the threshold? Earn (idempotent if already earned), and
+    // stamp "listened today" (Task #539) so the Today tab swaps to
+    // "renewal complete." even when the user got there via the
+    // 10-minute accumulator rather than a full timed session. The
+    // threshold-crossing condition (`prev < T <= next`) only fires
+    // once per local day, so this is naturally idempotent.
     if (
       prevTotal < MINUTES_FOR_DAILY_EARN &&
       nextTotal >= MINUTES_FOR_DAILY_EARN
     ) {
       await markQualifyingEvent("ten_minutes", now);
+      try {
+        await recordListened(now);
+      } catch {
+        // Defensive — recordListened already swallows storage errors.
+      }
     }
   } catch {
     // Best-effort.
