@@ -1,0 +1,115 @@
+Upgrade the Romans 12:2 voice creation flow messaging and surrounding experience to feel elite, premium, trustworthy, and highly professional.
+
+IMPORTANT:
+Do NOT change how the current recording UI works.
+Do NOT redesign the existing recording controls, timer, mic button, or recording mechanics.
+Do NOT change subscription rules or generation quotas in this task.
+Do NOT add wording that pushes users to regenerate unnecessarily.
+Focus only on surrounding screens, copy, trust, quality framing, and pre/post recording experience.
+
+GOAL:
+Keep the current recording functionality intact while making the full voice setup experience feel world class.
+
+==================================================
+KEEP CURRENT RECORDING UI
+==================================================
+
+Preserve existing:
+
+- Record screen layout
+- Timer behavior
+- Mic button behavior
+- Start / stop logic
+- Existing recording mechanics
+
+Only improve surrounding messaging and flow.
+
+==================================================
+PRE RECORD SCREEN
+==================================================
+
+Use current screen structure as inspiration, but upgrade wording.
+
+Headline:
+Prepare Your Voice Sample
+
+Subtext:
+A clear sample helps create natural, accurate personalized meditations.
+
+QUALITY GUIDANCE:
+
+- Choose a quiet environment
+- Speak naturally and steadily
+- Avoid interruptions
+- A calm tone improves results
+
+TECHNOLOGY TRUST BLOCK:
+
+Title:
+Advanced Voice Personalization
+
+Copy:
+Your sample is securely processed to create your personalized meditation voice.
+
+PRIVACY BLOCK:
+
+Title:
+Your Privacy Matters
+
+Copy:
+Your sample is used only for voice creation and related account functionality.
+
+Buttons:
+
+Primary:
+I’m Ready
+
+Secondary:
+Do This Later
+
+==================================================
+POST RECORD FLOW
+==================================================
+
+After current recording completes:
+
+Generate one short sample first.
+
+Headline:
+Review Your Voice Sample
+
+Buttons:
+- Continue
+- Record Again
+
+No pressure language.
+No urgency language.
+
+==================================================
+WORDING RULES
+==================================================
+
+Remove any copy encouraging frequent regeneration.
+
+Do not mention refresh cycles inside onboarding.
+If needed later, place subtle informational notes only in settings/profile.
+
+==================================================
+DESIGN
+==================================================
+
+Keep current navy / gold premium style.
+
+==================================================
+TECHNICAL
+==================================================
+
+Reuse all existing recording logic unchanged.
+Only update surrounding flow, copy, and sample approval steps.
+
+AFTER IMPLEMENTATION RETURN:
+
+1. Screens updated
+2. Copy updated
+3. Confirmation recording UI was untouched
+4. Any conversion/trust improvements made
