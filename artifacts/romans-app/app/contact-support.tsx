@@ -29,7 +29,6 @@
 
 import { Feather } from "@expo/vector-icons";
 import Constants from "expo-constants";
-import { useRouter } from "expo-router";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Platform,
@@ -47,6 +46,7 @@ import { GoldButton } from "@/components/ui/GoldButton";
 import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
+import { useSafeBack } from "@/hooks/useSafeBack";
 import { apiSubmitSupport, isApiHttpError } from "@/services/api";
 
 // Conservative ceiling that mirrors the server's zod cap; the field
@@ -79,7 +79,7 @@ function getAppVersion(): string {
 
 export default function ContactSupportScreen() {
   const colors = useColors();
-  const router = useRouter();
+  const { goBack } = useSafeBack();
   const { user, token } = useAuth();
 
   // Pre-fill from the signed-in user when possible. Both fields stay
@@ -204,11 +204,10 @@ export default function ContactSupportScreen() {
   };
 
   // Safe close: when this screen is opened cold (deep link, push,
-  // fresh launch) there's nothing on the back stack, so fall back
-  // to the Library tab instead of leaving the user with a no-op.
+  // fresh launch) there's nothing on the back stack, so the shared
+  // `goBack` helper falls back to the Library tab.
   const close = () => {
-    if (router.canGoBack()) router.back();
-    else router.replace("/");
+    goBack();
   };
 
   // Pre-computed whether the form has any visible content — used to

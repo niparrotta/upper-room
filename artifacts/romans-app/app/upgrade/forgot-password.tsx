@@ -10,7 +10,6 @@
  */
 
 import { Feather } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import {
   Pressable,
@@ -25,11 +24,12 @@ import { FormField } from "@/components/ui/FormField";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { GoldButton } from "@/components/ui/GoldButton";
 import { useColors } from "@/hooks/useColors";
+import { useSafeBack } from "@/hooks/useSafeBack";
 import { apiForgotPassword } from "@/services/api";
 
 export default function ForgotPasswordScreen() {
   const colors = useColors();
-  const router = useRouter();
+  const { goBack } = useSafeBack();
 
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
@@ -37,13 +37,12 @@ export default function ForgotPasswordScreen() {
   const [submitted, setSubmitted] = useState(false);
 
   // Both "Back" affordances (the header chevron and the post-submit
-  // "Back to sign in" button) route through this so the same safe
-  // pattern is applied. When this screen is opened cold (deep link,
-  // password-reset email tap) the modal stack is empty, so fall back
-  // to the Library tab instead of leaving the user stuck.
+  // "Back to sign in" button) route through this. When this screen is
+  // opened cold (deep link, password-reset email tap) the modal stack
+  // is empty, so the shared `goBack` helper falls back to the Library
+  // tab instead of leaving the user stuck.
   const handleBack = () => {
-    if (router.canGoBack()) router.back();
-    else router.replace("/");
+    goBack();
   };
 
   const submit = async () => {

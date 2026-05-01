@@ -37,10 +37,12 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { GoldButton } from "@/components/ui/GoldButton";
 import { shadows } from "@/constants/theme";
 import { useColors } from "@/hooks/useColors";
+import { useSafeBack } from "@/hooks/useSafeBack";
 
 export default function UpgradePrepareScreen() {
   const colors = useColors();
   const router = useRouter();
+  const { dismissTo } = useSafeBack();
 
   // Forward `mode=voice-only` through to record. Anything else is
   // dropped so a tampered URL can't sneak unexpected params into the
@@ -65,10 +67,10 @@ export default function UpgradePrepareScreen() {
     try {
       void Haptics.selectionAsync();
     } catch {}
-    if (router.canDismiss()) {
-      router.dismissAll();
-    }
-    router.navigate(isVoiceOnly ? "/(tabs)/profile" : "/");
+    // Tear down the whole upgrade modal stack and land on the right
+    // tab. Premium voice-only re-record came from Profile; the free
+    // upgrade flow came from (or naturally belongs back on) the Library.
+    dismissTo(isVoiceOnly ? "/(tabs)/profile" : "/");
   };
 
   return (

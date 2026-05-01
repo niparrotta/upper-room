@@ -43,6 +43,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
+import { useSafeBack } from "@/hooks/useSafeBack";
 import { isOwnerEmail } from "@/services/access";
 import {
   apiAdminAnalyticsSummary,
@@ -58,16 +59,16 @@ import {
 export default function UsersAdminScreen() {
   const colors = useColors();
   const router = useRouter();
+  const { goBack } = useSafeBack();
   const { token, user, ready } = useAuth();
 
   const isOwner = isOwnerEmail(user?.email);
 
   // Safe close: when this screen is opened cold (deep link, fresh
-  // launch, OAuth redirect) there's nothing to go back to, so we
-  // fall back to the Library tab instead of stranding the user.
+  // launch, OAuth redirect) there's nothing to go back to, so the
+  // shared `goBack` helper lands us on the Library tab.
   const handleClose = () => {
-    if (router.canGoBack()) router.back();
-    else router.replace("/");
+    goBack();
   };
 
   // ─── Lookup state ────────────────────────────────────────────────

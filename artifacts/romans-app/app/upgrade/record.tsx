@@ -25,6 +25,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useMeditation } from "@/context/MeditationContext";
 import { useUpgrade } from "@/context/UpgradeContext";
 import { useColors } from "@/hooks/useColors";
+import { useSafeBack } from "@/hooks/useSafeBack";
 import { isPremiumUser } from "@/services/access";
 import { hasUsedFreeGeneration } from "@/services/api";
 
@@ -130,14 +131,15 @@ type RecState = "idle" | "preparing" | "recording" | "recorded";
 export default function UpgradeRecordScreen() {
   const colors = useColors();
   const router = useRouter();
+  const { goBack } = useSafeBack();
   const { user } = useAuth();
 
   // Safe back: if the user lands on this screen cold (deep link,
   // fresh launch onto /upgrade/record) the back stack is empty and
-  // the chevron would be a no-op, so fall back to the Library tab.
+  // the chevron would be a no-op, so the shared `goBack` helper
+  // falls back to the Library tab.
   const handleBack = () => {
-    if (router.canGoBack()) router.back();
-    else router.replace("/");
+    goBack();
   };
   const {
     chosenMeditationId,

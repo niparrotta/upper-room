@@ -1,7 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { GoldButton } from "@/components/ui/GoldButton";
 import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import React, { useMemo, useState } from "react";
@@ -31,6 +31,7 @@ import {
   useMeditation,
 } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
+import { useSafeBack } from "@/hooks/useSafeBack";
 import { AnalyticsEvents, track, trackEvent } from "@/services/analytics";
 import { isMeditationLockedForUser } from "@/services/meditationAccess";
 
@@ -44,7 +45,7 @@ const VALID_MOODS: MeditationCategory[] = [
 export default function MoodPlaylistScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const router = useRouter();
+  const { goBack } = useSafeBack();
   const { id } = useLocalSearchParams<{ id: string }>();
 
   // Validate the mood param — drop back to Library if it's bogus.
@@ -151,8 +152,7 @@ export default function MoodPlaylistScreen() {
 
   const handleBack = () => {
     Haptics.selectionAsync();
-    if (router.canGoBack()) router.back();
-    else router.replace("/");
+    goBack();
   };
 
   const handlePlay = () => {

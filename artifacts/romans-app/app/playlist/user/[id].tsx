@@ -38,6 +38,7 @@ import {
 } from "@/context/MeditationContext";
 import { usePlaylists } from "@/context/PlaylistsContext";
 import { useColors } from "@/hooks/useColors";
+import { useSafeBack } from "@/hooks/useSafeBack";
 import { AnalyticsEvents, track, trackEvent } from "@/services/analytics";
 import { isMeditationLockedForUser } from "@/services/meditationAccess";
 
@@ -49,6 +50,7 @@ export default function UserPlaylistScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const { goBack } = useSafeBack();
   const { id } = useLocalSearchParams<{ id: string }>();
 
   const {
@@ -129,9 +131,8 @@ export default function UserPlaylistScreen() {
 
   const handleBack = useCallback(() => {
     Haptics.selectionAsync();
-    if (router.canGoBack()) router.back();
-    else router.replace("/");
-  }, [router]);
+    goBack();
+  }, [goBack]);
 
   // Hooks that depend on `playlist` need stable references even on the
   // not-found render path, so we declare them before any early return.
@@ -172,9 +173,8 @@ export default function UserPlaylistScreen() {
   const runDelete = useCallback(async () => {
     if (!playlist) return;
     await deletePlaylist(playlist.id);
-    if (router.canGoBack()) router.back();
-    else router.replace("/");
-  }, [playlist, deletePlaylist, router]);
+    goBack();
+  }, [playlist, deletePlaylist, goBack]);
 
   const confirmDelete = useCallback(() => {
     if (!playlist) return;

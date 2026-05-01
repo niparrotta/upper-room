@@ -19,11 +19,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CUSTOM_PLAYLIST_GRADIENTS } from "@/constants/moods";
 import { usePlaylists } from "@/context/PlaylistsContext";
 import { useColors } from "@/hooks/useColors";
+import { useSafeBack } from "@/hooks/useSafeBack";
 
 export default function NewPlaylistScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const { goBack } = useSafeBack();
   const { playlists, createPlaylist } = usePlaylists();
 
   const [name, setName] = useState("");
@@ -42,8 +44,7 @@ export default function NewPlaylistScreen() {
 
   const handleBack = () => {
     Haptics.selectionAsync();
-    if (router.canGoBack()) router.back();
-    else router.replace("/");
+    goBack();
   };
 
   const handleCreate = async () => {

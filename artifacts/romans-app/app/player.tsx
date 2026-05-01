@@ -4,7 +4,6 @@ import { LinearGradient } from "expo-linear-gradient";
 import { BottomSheetSurface } from "@/components/ui/BottomSheetSurface";
 import { GoldButton } from "@/components/ui/GoldButton";
 import { PremiumBackground } from "@/components/ui/PremiumBackground";
-import { useRouter } from "expo-router";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   LayoutChangeEvent,
@@ -24,6 +23,7 @@ import {
   useMeditation,
 } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
+import { useSafeBack } from "@/hooks/useSafeBack";
 
 /**
  * Full screen player route
@@ -37,7 +37,7 @@ import { useColors } from "@/hooks/useColors";
 export default function PlayerScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const router = useRouter();
+  const { goBack } = useSafeBack();
 
   const {
     currentTrack,
@@ -251,11 +251,7 @@ export default function PlayerScreen() {
 
   const handleClose = () => {
     Haptics.selectionAsync().catch(() => {});
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace("/");
-    }
+    goBack();
   };
 
   // Empty state — no track loaded.

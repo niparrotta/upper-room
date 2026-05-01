@@ -19,6 +19,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { useUpgrade } from "@/context/UpgradeContext";
 import { useColors } from "@/hooks/useColors";
+import { useSafeBack } from "@/hooks/useSafeBack";
 import { isPremiumUser } from "@/services/access";
 import {
   hasUsedFreeGeneration,
@@ -30,6 +31,7 @@ import {
 export default function UpgradeAuthScreen() {
   const colors = useColors();
   const router = useRouter();
+  const { goBack, dismissModal } = useSafeBack();
   const { signUp, signIn, completePendingSignIn } = useAuth();
   const { hasStoredPreference, ensureVoicePreference } = useOnboarding();
   const { reset: resetUpgrade } = useUpgrade();
@@ -78,30 +80,12 @@ export default function UpgradeAuthScreen() {
   const [pendingMessage, setPendingMessage] = useState<string | null>(null);
 
   /**
-   * Close the whole modal stack and stay wherever the user came from
-   * (Profile, Library, etc). Used by the standalone entry points and
-   * by the post-sign-in `dismiss` branch. When neither dismiss nor
-   * history is available — e.g. the user was deep-linked / cold-launched
-   * straight onto this screen — fall back to the Library tab so they're
-   * never stranded.
-   */
-  const dismissModal = () => {
-    if (router.canDismiss()) {
-      router.dismissAll();
-    } else if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace("/");
-    }
-  };
-
-  /**
-   * Step back one screen inside the upgrade flow (auth → picker). Same
-   * cold-launch fallback to the Library tab when there's no history.
+   * Step back one screen inside the upgrade flow (auth → picker). Uses
+   * the shared `goBack` helper so the cold-launch fallback to the
+   * Library tab matches every other back affordance in the app.
    */
   const goBackOneStep = () => {
-    if (router.canGoBack()) router.back();
-    else router.replace("/");
+    goBack();
   };
 
   /**

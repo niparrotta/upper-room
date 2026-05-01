@@ -54,6 +54,7 @@ import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import { useAuth } from "@/context/AuthContext";
 import { useMeditation } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
+import { useSafeBack } from "@/hooks/useSafeBack";
 import { isOwnerEmail } from "@/services/access";
 import {
   apiAdminCreateMeditation,
@@ -127,15 +128,15 @@ function detectImageMime(uri: string, fallback: string | null): string {
 export default function MeditationsAdminScreen() {
   const colors = useColors();
   const router = useRouter();
+  const { goBack } = useSafeBack();
   const { token, user, ready } = useAuth();
   const { refreshMeditations } = useMeditation();
 
   // Safe close: this screen can be reached cold (deep link, fresh
-  // launch), so fall back to the Library tab when there's no
-  // history rather than leaving the user stuck.
+  // launch), so the shared `goBack` helper falls back to the
+  // Library tab when there's no history.
   const handleClose = () => {
-    if (router.canGoBack()) router.back();
-    else router.replace("/");
+    goBack();
   };
 
   const [items, setItems] = useState<AdminMeditation[]>([]);

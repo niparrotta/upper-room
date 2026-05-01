@@ -15,7 +15,6 @@
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
-import { useRouter } from "expo-router";
 import React, { useCallback, useMemo, useState } from "react";
 import {
   Pressable,
@@ -40,6 +39,7 @@ import {
   useMeditation,
 } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
+import { useSafeBack } from "@/hooks/useSafeBack";
 
 const HERO_GRADIENT: readonly [string, string] = [
   "rgba(212,176,113,0.28)",
@@ -49,7 +49,7 @@ const HERO_GRADIENT: readonly [string, string] = [
 export default function FavoritesScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const router = useRouter();
+  const { goBack } = useSafeBack();
   const { favoriteIds } = useFavorites();
   const {
     timedDurationMin,
@@ -81,9 +81,8 @@ export default function FavoritesScreen() {
 
   const handleBack = useCallback(() => {
     Haptics.selectionAsync().catch(() => {});
-    if (router.canGoBack()) router.back();
-    else router.replace("/");
-  }, [router]);
+    goBack();
+  }, [goBack]);
 
   const handleSmartSession = useCallback(() => {
     if (favoriteIds.length === 0) return;

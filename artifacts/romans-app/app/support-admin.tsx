@@ -36,6 +36,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
+import { useSafeBack } from "@/hooks/useSafeBack";
 import { isOwnerEmail } from "@/services/access";
 import {
   apiAdminListSupport,
@@ -58,6 +59,7 @@ function formatTimestamp(iso: string): string {
 export default function SupportAdminScreen() {
   const colors = useColors();
   const router = useRouter();
+  const { goBack } = useSafeBack();
   const { token, user, ready } = useAuth();
 
   const isOwner = isOwnerEmail(user?.email);
@@ -105,11 +107,10 @@ export default function SupportAdminScreen() {
   }, [ready, isOwner, load]);
 
   // Safe close: when this screen is opened cold (deep link, fresh
-  // launch) there's nothing on the back stack, so fall back to the
-  // Library tab instead of stranding the user here.
+  // launch) there's nothing on the back stack, so the shared
+  // `goBack` helper falls back to the Library tab.
   const close = () => {
-    if (router.canGoBack()) router.back();
-    else router.replace("/");
+    goBack();
   };
 
   // Suppress the protected body until we're sure the viewer is the

@@ -59,6 +59,7 @@ import { shadows } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import { useUpgrade } from "@/context/UpgradeContext";
 import { useColors } from "@/hooks/useColors";
+import { useSafeBack } from "@/hooks/useSafeBack";
 import {
   apiCloneVoice,
   apiDeleteVoiceById,
@@ -82,6 +83,7 @@ const PREVIEW_FILENAME = "voice_preview.mp3";
 export default function UpgradeReviewSampleScreen() {
   const colors = useColors();
   const router = useRouter();
+  const { dismissTo } = useSafeBack();
   const { token, refresh, user } = useAuth();
   const {
     chosenMeditationId,
@@ -313,8 +315,10 @@ export default function UpgradeReviewSampleScreen() {
       void Haptics.selectionAsync();
     } catch {}
     void unloadSound();
-    if (router.canDismiss()) router.dismissAll();
-    router.navigate(isVoiceOnly ? "/(tabs)/profile" : "/");
+    // Tear down the upgrade modal stack and land on the right tab —
+    // Profile for the voice-only re-record, Library for the free
+    // upgrade flow.
+    dismissTo(isVoiceOnly ? "/(tabs)/profile" : "/");
   };
 
   const isWorking =

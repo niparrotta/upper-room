@@ -18,6 +18,7 @@ import { MEDITATIONS, useMeditation } from "@/context/MeditationContext";
 import { useUpgrade } from "@/context/UpgradeContext";
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
+import { useSafeBack } from "@/hooks/useSafeBack";
 import { isPremiumUser } from "@/services/access";
 import {
   AnalyticsEvents,
@@ -47,6 +48,7 @@ function pickStringParam(
 export default function UpgradePickMeditationScreen() {
   const colors = useColors();
   const router = useRouter();
+  const { goBack } = useSafeBack();
   const { setChosenMeditationId, setOriginatingContext } = useUpgrade();
   const { user, token } = useAuth();
   const { playMeditation } = useMeditation();
@@ -161,14 +163,13 @@ export default function UpgradePickMeditationScreen() {
   // Single safe close for the locked screen and the picker screen.
   // When the user lands on this screen cold (deep link, push
   // notification, fresh launch onto /upgrade) there's nothing on the
-  // back stack, so fall back to the Library tab instead of leaving
-  // Close as a no-op. Task #598 retired the inline "create in my
-  // voice" intro card, so the close handler no longer needs to
-  // un-reveal an inline picker — every entry point now hands off to
-  // the dedicated /upgrade/intro screen.
+  // back stack, so the shared `goBack` helper falls back to the
+  // Library tab instead of leaving Close as a no-op. Task #598
+  // retired the inline "create in my voice" intro card, so the close
+  // handler no longer needs to un-reveal an inline picker — every
+  // entry point now hands off to the dedicated /upgrade/intro screen.
   const handleClose = () => {
-    if (router.canGoBack()) router.back();
-    else router.replace("/");
+    goBack();
   };
 
   const handlePlayLocked = () => {

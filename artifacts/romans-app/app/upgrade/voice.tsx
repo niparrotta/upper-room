@@ -39,6 +39,7 @@ import { GlassCard } from "@/components/ui/GlassCard";
 import { shadows } from "@/constants/theme";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { useColors } from "@/hooks/useColors";
+import { useSafeBack } from "@/hooks/useSafeBack";
 import type { DefaultVoice } from "@/services/bundledAudio";
 
 type NextDest = "dismiss" | "upgrade" | "record";
@@ -55,6 +56,7 @@ function parseNext(raw: string | string[] | undefined): NextDest {
 export default function PostSignInVoicePickerScreen() {
   const colors = useColors();
   const router = useRouter();
+  const { dismissModal } = useSafeBack();
   const { setVoicePreference } = useOnboarding();
   const params = useLocalSearchParams<{ next?: string }>();
   const next = parseNext(params.next);
@@ -76,16 +78,11 @@ export default function PostSignInVoicePickerScreen() {
       router.replace("/upgrade/intro");
     } else {
       // `dismiss` — close the whole modal stack and stay wherever the
-      // user came from (Profile, Library, etc). When neither dismiss
-      // nor history is available (e.g. cold launch onto this screen),
-      // fall back to the Library tab so the user is never stuck.
-      if (router.canDismiss()) {
-        router.dismissAll();
-      } else if (router.canGoBack()) {
-        router.back();
-      } else {
-        router.replace("/");
-      }
+      // user came from (Profile, Library, etc). The shared
+      // `dismissModal` helper falls back to a single back step and
+      // finally to the Library tab when there's no modal stack or
+      // history (e.g. cold launch onto this screen).
+      dismissModal();
     }
   };
 

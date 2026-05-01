@@ -44,6 +44,7 @@ import type { PurchasesPackage } from "react-native-purchases";
 
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
+import { useSafeBack } from "@/hooks/useSafeBack";
 import { shadows } from "@/constants/theme";
 import {
   LEGAL_PRIVACY_URL,
@@ -72,6 +73,7 @@ const PREMIUM_FEATURES: { icon: keyof typeof Feather.glyphMap; text: string }[] 
 export default function PaywallScreen() {
   const colors = useColors();
   const router = useRouter();
+  const { goBack } = useSafeBack();
   const insets = useSafeAreaInsets();
   const { refresh } = useAuth();
   const {
@@ -118,11 +120,9 @@ export default function PaywallScreen() {
   const dismissToNext = () => {
     if (nextRoute) {
       router.replace(nextRoute as never);
-    } else if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace("/");
+      return;
     }
+    goBack();
   };
 
   /**
