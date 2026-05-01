@@ -1,28 +1,21 @@
 /**
  * Onboarding Screen 1 — Welcome.
  *
- * First of a 3-screen first-launch flow: Welcome → Why This Works →
- * Your Daily Practice → /upgrade (voice setup). Gated by the same
- * `firstLaunchPermissionsCompleted` flag the old single permissions
- * screen used; the flag is set on Screen 3 once the user reaches
- * "Continue to Voice Setup".
+ * First of a 6-screen first-launch flow:
+ *   Welcome → Why → Practice → Mic pre-permission →
+ *   Notification pre-permission → Final choice
  *
- * Permission strategy:
- *   The old single-screen flow fired both the notifications and
- *   microphone OS prompts up front. The new spiritual flow weaves
- *   those prompts in contextually:
- *     • notifications fires here, on "Let's Begin" (lower stakes,
- *       lets the user opt in early without interrupting later screens);
- *     • microphone fires on Screen 3, right before navigating into
- *       the recording flow (the comment in the legacy permissions.tsx
- *       warned that firing mic *during* the record screen breaks the
- *       recording state machine — same risk applies, same mitigation).
- *   Both are wrapped so a failure (or user denial) never blocks the
- *   navigation; the OS retains its decision and we proceed.
+ * This screen is pure content: a calm welcome with the Romans 12:2
+ * verse and a primary CTA that simply advances to the "Why" screen.
+ *
+ * NOTE: the OS notification prompt is no longer fired here. It now
+ * lives on the dedicated Notification pre-permission screen
+ * (`/onboarding/notification-permission`) so users see context
+ * before the OS popup. The `firstLaunchPermissionsCompleted` flag is
+ * flipped on the final-choice screen instead of here.
  */
 
 import * as Haptics from "expo-haptics";
-import * as Notifications from "expo-notifications";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
@@ -34,12 +27,6 @@ import {
   onboardingLayout,
 } from "@/components/onboarding/OnboardingShared";
 import { useColors } from "@/hooks/useColors";
-// `scheduleNextSmartReminder` is a scheduler primitive (queues an OS
-// notification) and stays in `notifications.ts`; the preference read
-// flows through `userPreferences` so onboarding doesn't drift from
-// the rest of the app — see Task #516.
-import { scheduleNextSmartReminder } from "@/services/notifications";
-import { getPushRemindersPreference } from "@/services/userPreferences";
 
 export default function OnboardingWelcomeScreen() {
   const colors = useColors();
@@ -53,34 +40,6 @@ export default function OnboardingWelcomeScreen() {
       try {
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
       } catch {}
-      // Notifications prompt — only fire when the OS hasn't already
-      // decided. Whether granted or denied we proceed to Screen 2.
-      //
-      // Task #485: when the user grants the permission here (and
-      // hasn't explicitly opted out previously) kick off the smart
-      // reminder scheduler immediately so the next reminder is
-      // queued for the new install — without waiting for the next
-      // foreground transition or sign-in. The user is typically not
-      // signed in yet at this point, so `hasOwnVoice: false` is the
-      // correct personalization pool for the first reminder; the
-      // schedule will be re-evaluated on sign-in (`_layout.tsx`)
-      // once the auth context knows the real `customVoiceId`.
-      try {
-        const existing = await Notifications.getPermissionsAsync();
-        let status = existing.status;
-        if (status !== "granted" && status !== "denied") {
-          const result = await Notifications.requestPermissionsAsync();
-          status = result.status;
-        }
-        if (status === "granted") {
-          const pref = await getPushRemindersPreference();
-          if (pref !== "off") {
-            void scheduleNextSmartReminder({ hasOwnVoice: false });
-          }
-        }
-      } catch (err) {
-        console.warn("[OnboardingWelcome] notifications request failed:", err);
-      }
       router.push("/onboarding/why");
     } finally {
       setBusy(false);

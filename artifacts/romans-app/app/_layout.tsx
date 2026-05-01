@@ -195,17 +195,23 @@ function GatedNav() {
     if (!onboardingReady || !authReady) return;
     const inOnboarding = segments[0] === "onboarding";
     // On the very first launch of a fresh install (mobile only), route
-    // the user into the 3-screen first-launch flow:
+    // the user into the 6-screen first-launch flow:
     //   /onboarding/welcome → /onboarding/why → /onboarding/practice
-    // The final screen marks `firstLaunchPermissionsCompleted` true
-    // and forwards the user into `/` (the Library tab) so they can
-    // explore the app first. Voice setup is no longer part of first
-    // launch — it stays reachable on demand from Profile and the
-    // Library upsell card. The OS notification + microphone prompts
-    // are still pre-prompted from inside the practice screen so that
-    // *if* the user later opts into voice setup, the recording screen
-    // never has to ask mid-session (which breaks the recorder state
-    // machine). Web is intentionally skipped — browsers don't support
+    //   → /onboarding/voice-permission → /onboarding/notification-permission
+    //   → /onboarding/get-started
+    // The terminal screen (`get-started`) marks
+    // `firstLaunchPermissionsCompleted` true regardless of which CTA
+    // the user picks, then forwards the user into either `/` (Library)
+    // or `/upgrade` (voice setup). Voice setup is still optional —
+    // it's also reachable on demand from Profile and the Library
+    // upsell card.
+    //
+    // The OS mic + notification popups are no longer fired from
+    // Welcome / Practice. They live on the dedicated pre-permission
+    // screens (Steps 4 + 5) which use the soft-ask pattern: explain
+    // first, then only fire the OS prompt when the user opts in.
+    //
+    // Web is intentionally skipped — browsers don't support
     // pre-prompting and the existing in-page getUserMedia flow handles
     // inline.
     //
@@ -222,13 +228,13 @@ function GatedNav() {
     if (needsOnboarding && !inOnboarding) {
       router.replace("/onboarding/welcome");
     }
-    // No `bounce-out` branch on purpose. The 3-screen flow ends with
-    // `practice.tsx` marking the flag true and then explicitly
-    // navigating to `/` (the Library tab). A bounce-out branch here
-    // would race with that navigation: state can flip to true a render
-    // before `segments` reflects the new route, which would clobber
-    // the explicit forward navigation. Each onboarding screen owns
-    // its own forward navigation.
+    // No `bounce-out` branch on purpose. The 6-screen flow ends with
+    // `get-started.tsx` marking the flag true and then explicitly
+    // navigating to either `/` (Library) or `/upgrade` (voice setup).
+    // A bounce-out branch here would race with that navigation: state
+    // can flip to true a render before `segments` reflects the new
+    // route, which would clobber the explicit forward navigation.
+    // Each onboarding screen owns its own forward navigation.
   }, [
     onboardingReady,
     authReady,

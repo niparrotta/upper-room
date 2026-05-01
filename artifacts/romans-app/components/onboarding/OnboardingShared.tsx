@@ -1,8 +1,9 @@
 /**
  * Shared visual primitives for the first-launch onboarding flow
- * (Welcome → Why This Works → Your Daily Practice).
+ * (Welcome → Why → Practice → Mic pre-permission → Notification
+ * pre-permission → Final choice).
  *
- * Centralised so all three screens share one set of tokens (max
+ * Centralised so all six screens share one set of tokens (max
  * content width, paddings, dot styling, CTA chrome) and feel like a
  * single cohesive flow. Wording and behaviour live in the screen
  * files; this module only owns appearance.
@@ -10,7 +11,9 @@
 
 import React from "react";
 import {
+  Pressable,
   StyleSheet,
+  Text,
   View,
   ViewStyle,
 } from "react-native";
@@ -21,15 +24,17 @@ import { useColors } from "@/hooks/useColors";
 export const ONBOARDING_MAX_CONTENT_WIDTH = 420;
 export const ONBOARDING_HORIZONTAL_PADDING = 28;
 
+const TOTAL_STEPS = 6;
+
 interface ProgressDotsProps {
-  step: 1 | 2 | 3;
+  step: 1 | 2 | 3 | 4 | 5 | 6;
 }
 
 export function ProgressDots({ step }: ProgressDotsProps) {
   const colors = useColors();
   return (
     <View style={dotStyles.row}>
-      {[1, 2, 3].map((n) => {
+      {Array.from({ length: TOTAL_STEPS }, (_, i) => i + 1).map((n) => {
         const active = n === step;
         return (
           <View
@@ -96,11 +101,87 @@ const ctaStyles = StyleSheet.create({
   },
 });
 
+interface OnboardingSecondaryCTAProps {
+  label: string;
+  onPress: () => void | Promise<void>;
+  disabled?: boolean;
+  style?: ViewStyle;
+  accessibilityLabel?: string;
+  accessibilityHint?: string;
+}
+
+/**
+ * Calm ghost/text button used as the "Not Now" / "Create My Voice
+ * Now" secondary action on the new pre-permission and final-choice
+ * screens. Kept visually quiet on purpose so the gold CTA above it
+ * remains the dominant affordance, while still feeling premium
+ * (uppercase eyebrow type, soft cream tint, generous tap target).
+ */
+export function OnboardingSecondaryCTA({
+  label,
+  onPress,
+  disabled = false,
+  style,
+  accessibilityLabel,
+  accessibilityHint,
+}: OnboardingSecondaryCTAProps) {
+  const colors = useColors();
+  return (
+    <View style={[secondaryCtaStyles.outer, style]}>
+      <Pressable
+        onPress={onPress}
+        disabled={disabled}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel ?? label}
+        accessibilityHint={accessibilityHint}
+        accessibilityState={{ disabled }}
+        style={({ pressed }) => [
+          secondaryCtaStyles.pressable,
+          {
+            opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
+          },
+        ]}
+        hitSlop={12}
+      >
+        <Text
+          style={[
+            secondaryCtaStyles.label,
+            {
+              color: colors.creamMuted,
+              fontFamily: "Inter_500Medium",
+            },
+          ]}
+        >
+          {label}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
+const secondaryCtaStyles = StyleSheet.create({
+  outer: {
+    width: "100%",
+    marginTop: 14,
+    alignItems: "center",
+  },
+  pressable: {
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+  },
+  label: {
+    fontSize: 13,
+    letterSpacing: 1.4,
+    textTransform: "uppercase",
+    textAlign: "center",
+  },
+});
+
 /**
  * Shared scroll content wrapper styles. Each screen composes these
  * with its own body styles so the outer rhythm (horizontal padding,
  * top/bottom padding, max content width via `contentColumn`) stays
- * consistent across all three screens.
+ * consistent across all six screens.
  */
 export const onboardingLayout = StyleSheet.create({
   safe: { flex: 1, backgroundColor: "transparent" },

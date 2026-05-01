@@ -1,24 +1,17 @@
 /**
  * Onboarding Screen 3 — Your Daily Practice.
  *
- * Final screen of the 3-screen first-launch flow. On "Start Listening":
- *   1. fires the OS microphone prompt (only when undecided) so the
- *      first prompt happens *before* the recording screen, not during
- *      it (the recording state machine breaks otherwise — see the
- *      comment that lived on the legacy permissions screen). We still
- *      pre-prompt here even though the user is no longer routed
- *      straight into voice setup, so that *if* they later opt into it
- *      from Profile or the Library upsell the recorder still works
- *      without an inline prompt mid-flow;
- *   2. persists `firstLaunchPermissionsCompleted` so this onboarding
- *      flow never appears again on this install;
- *   3. routes to `/` (Library tab) so brand-new users land directly
- *      in the main app and can explore before opting into voice setup.
- *      Voice setup is still reachable on demand from Profile and the
- *      Library upsell card.
+ * Third screen in the 6-screen first-launch flow. Pure content +
+ * advance: it now hands off to the dedicated Microphone pre-permission
+ * screen (Step 4) instead of firing the OS mic prompt itself or
+ * marking onboarding complete.
+ *
+ * The "Start Listening" label is intentionally retained — the user is
+ * still on the path toward listening; the next three screens (mic
+ * pre-permission → notification pre-permission → final choice) are
+ * brief context steps before they reach the Library.
  */
 
-import { Audio as ExpoAudio } from "expo-av";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
@@ -30,13 +23,11 @@ import {
   ProgressDots,
   onboardingLayout,
 } from "@/components/onboarding/OnboardingShared";
-import { useOnboarding } from "@/context/OnboardingContext";
 import { useColors } from "@/hooks/useColors";
 
 export default function OnboardingPracticeScreen() {
   const colors = useColors();
   const router = useRouter();
-  const { markFirstLaunchPermissionsCompleted } = useOnboarding();
   const [busy, setBusy] = useState(false);
 
   const onContinue = async () => {
@@ -46,24 +37,7 @@ export default function OnboardingPracticeScreen() {
       try {
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
       } catch {}
-      // Pre-prompt the microphone here so the recording screen never
-      // has to fire it mid-flow. Whether granted or denied we proceed.
-      try {
-        const existing = await ExpoAudio.getPermissionsAsync();
-        if (existing.status !== "granted" && existing.status !== "denied") {
-          await ExpoAudio.requestPermissionsAsync();
-        }
-      } catch (err) {
-        console.warn("[OnboardingPractice] microphone request failed:", err);
-      }
-      // Persist BEFORE navigating: the routing effect in
-      // `app/_layout.tsx` will otherwise force us back into onboarding
-      // because `firstLaunchPermissionsCompleted` is still false.
-      await markFirstLaunchPermissionsCompleted();
-      // Land brand-new users directly in the Library tab. Voice setup
-      // is still fully reachable from Profile and the Library upsell
-      // card — we just no longer force it as part of first launch.
-      router.replace("/");
+      router.push("/onboarding/voice-permission");
     } finally {
       setBusy(false);
     }
