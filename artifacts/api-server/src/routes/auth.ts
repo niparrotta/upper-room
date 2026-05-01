@@ -819,9 +819,11 @@ router.patch("/me", requireAuth, async (req, res) => {
  * public user so the client can swap its in-memory copy without a
  * follow-up `/me` round-trip.
  *
- * FUTURE: when an email service provider is wired in, publish a
- * consent-changed event here (after the DB write succeeds) so the
- * provider's audience list stays in lockstep with the user's choice.
+ * The actual marketing / product-update sends are owner-triggered
+ * (Task #515) via `routes/adminMarketingEmails.ts`, which pulls the
+ * audience by joining on these flags and snapshots
+ * `*UpdatedAt` into the `email_send_log` row at send time so a
+ * single log entry proves both consent + delivery.
  */
 router.patch("/me/preferences", requireAuth, async (req, res) => {
   if (!req.user) {

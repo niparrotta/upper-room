@@ -23,3 +23,4 @@ export * from "./passwordResets";
 export * from "./meditations";
 export * from "./supportRequests";
 export * from "./analyticsEvents";
+export * from "./emailSendLog";

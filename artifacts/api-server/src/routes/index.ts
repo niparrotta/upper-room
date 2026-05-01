@@ -5,6 +5,7 @@ import authRouter from "./auth";
 import notificationsRouter from "./notifications";
 import adminMeditationsRouter from "./adminMeditations";
 import adminUsersRouter from "./adminUsers";
+import adminMarketingEmailsRouter from "./adminMarketingEmails";
 import supportRouter from "./support";
 import analyticsRouter from "./analytics";
 import adminAnalyticsRouter from "./adminAnalytics";
@@ -17,6 +18,7 @@ router.use("/meditations", meditationsRouter);
 router.use("/notifications", notificationsRouter);
 router.use("/admin/meditations", adminMeditationsRouter);
 router.use("/admin/users", adminUsersRouter);
+router.use("/admin/marketing-emails", adminMarketingEmailsRouter);
 router.use("/analytics", analyticsRouter);
 router.use("/admin/analytics", adminAnalyticsRouter);
 // Support handles both the public POST /support intake and the

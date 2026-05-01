@@ -1,0 +1,318 @@
+/**
+ * Owner-only marketing & product-update email campaign routes (Task #515).
+ * ─────────────────────────────────────────────────────────────────────
+ * Three endpoints, all gated on `isOwnerEmail` like the other admin
+ * routes:
+ *
+ *   GET  /admin/marketing-emails/recipients?type=marketing|product
+ *     Preview the list of users who would receive a campaign of the
+ *     given type. Returns email + when they opted in. Useful for the
+ *     operator to sanity-check the audience size before sending.
+ *
+ *   POST /admin/marketing-emails/send
+ *     Send a campaign to every opted-in user. Body:
+ *       { type: "marketing" | "product",
+ *         subject, headline, body,
+ *         ctaLabel?, ctaUrl?,        // product only
+ *         dryRun?: boolean }
+ *     With `dryRun: true` we walk the audience, render the email per
+ *     user, and write `skipped` rows to `email_send_log` (reason
+ *     `dry_run`) — but do NOT hand anything to Resend. Without
+ *     `dryRun` (the default) we send for real and log the result.
+ *
+ *   GET  /admin/marketing-emails/log?limit=50
+ *     The most recent send-log rows in reverse-chronological order
+ *     so the operator can audit what went out and what was rejected.
+ *
+ * Why owner-only and not a scheduled job? The encouragement / product
+ * notes in this app are hand-crafted; a cron-fired auto-blast would
+ * almost certainly say something untrue or off-brand. The owner
+ * triggers each send by hand from Owner Tools, the route does the
+ * audience selection + per-user logging.
+ */
+
+import { Router } from "express";
+import {
+  db,
+  emailSendLogTable,
+  usersTable,
+  type EmailSendLog,
+  type User,
+} from "@workspace/db";
+import { desc, eq } from "drizzle-orm";
+import { z } from "zod";
+
+import { requireAuth } from "../middlewares/requireAuth";
+import { isOwnerEmail } from "../lib/access";
+import { sendEmail } from "../lib/email";
+import {
+  EMAIL_KIND,
+  buildMarketingEncouragementEmail,
+  buildProductUpdateEmail,
+  type BuiltEmail,
+  type EmailKind,
+} from "../lib/marketingEmails";
+
+const router = Router();
+
+function ensureOwner(user: User | undefined): user is User {
+  return Boolean(user && isOwnerEmail(user.email));
+}
+
+// ─── Schemas ──────────────────────────────────────────────────────────────
+
+const recipientsQuerySchema = z.object({
+  type: z.enum(["marketing", "product"]),
+});
+
+const sendBodySchema = z
+  .object({
+    type: z.enum(["marketing", "product"]),
+    subject: z.string().trim().min(1, "Subject is required").max(200),
+    headline: z.string().trim().min(1, "Headline is required").max(200),
+    body: z.string().trim().min(1, "Body is required").max(10_000),
+    ctaLabel: z.string().trim().min(1).max(60).optional(),
+    ctaUrl: z.string().trim().url("ctaUrl must be a URL").optional(),
+    dryRun: z.boolean().optional().default(false),
+  })
+  .refine(
+    (v) =>
+      // ctaLabel only meaningful with a ctaUrl, and ctaUrl is only
+      // wired into the product template — reject silently-confusing
+      // combinations up front.
+      !(v.type === "marketing" && (v.ctaUrl || v.ctaLabel)),
+    {
+      message:
+        "marketing emails do not support a CTA — drop ctaUrl / ctaLabel",
+      path: ["ctaUrl"],
+    },
+  );
+
+const logQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+});
+
+// ─── Audience selection ───────────────────────────────────────────────────
+
+/**
+ * Every user who has the matching consent column set to `true`. The
+ * matching `*UpdatedAt` column is always populated by the PATCH
+ * preferences route at the same moment the boolean flips, so we can
+ * pull both in one pass and snapshot the consent moment into the
+ * send-log row without a follow-up query.
+ *
+ * The defensive `ts ?` filter below catches any historical row where
+ * the boolean was set without a timestamp (shouldn't happen via the
+ * PATCH route, but cheap insurance).
+ */
+async function loadAudience(type: "marketing" | "product"): Promise<
+  Array<{ user: User; consentChangedAt: Date }>
+> {
+  const consentCol =
+    type === "marketing"
+      ? usersTable.marketingEmailConsent
+      : usersTable.productEmailConsent;
+
+  const rows = await db
+    .select()
+    .from(usersTable)
+    .where(eq(consentCol, true));
+
+  return rows
+    .map((u) => {
+      const ts =
+        type === "marketing"
+          ? u.marketingEmailConsentUpdatedAt
+          : u.productEmailConsentUpdatedAt;
+      return ts ? { user: u, consentChangedAt: ts } : null;
+    })
+    .filter((row): row is { user: User; consentChangedAt: Date } =>
+      row !== null,
+    );
+}
+
+// ─── Routes ───────────────────────────────────────────────────────────────
+
+router.get("/recipients", requireAuth, async (req, res) => {
+  if (!ensureOwner(req.user)) {
+    res.status(403).json({ error: "forbidden", message: "Owner only" });
+    return;
+  }
+  const parsed = recipientsQuerySchema.safeParse(req.query);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: "validation_failed",
+      message:
+        parsed.error.issues[0]?.message ?? "Invalid recipients query",
+    });
+    return;
+  }
+  try {
+    const audience = await loadAudience(parsed.data.type);
+    res.json({
+      type: parsed.data.type,
+      total: audience.length,
+      recipients: audience.map(({ user, consentChangedAt }) => ({
+        userId: user.id,
+        email: user.email,
+        consentChangedAt: consentChangedAt.toISOString(),
+      })),
+    });
+  } catch (err) {
+    req.log.error({ err }, "marketing recipients error");
+    res.status(500).json({
+      error: "internal_error",
+      message: "Could not load recipients",
+    });
+  }
+});
+
+router.post("/send", requireAuth, async (req, res) => {
+  if (!ensureOwner(req.user)) {
+    res.status(403).json({ error: "forbidden", message: "Owner only" });
+    return;
+  }
+  const parsed = sendBodySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: "validation_failed",
+      message: parsed.error.issues[0]?.message ?? "Invalid send payload",
+    });
+    return;
+  }
+  const { type, subject, headline, body, ctaLabel, ctaUrl, dryRun } =
+    parsed.data;
+
+  try {
+    const audience = await loadAudience(type);
+
+    const kind: EmailKind =
+      type === "marketing"
+        ? EMAIL_KIND.marketingEncouragement
+        : EMAIL_KIND.productUpdate;
+
+    let delivered = 0;
+    let skipped = 0;
+    let failed = 0;
+
+    for (const { user, consentChangedAt } of audience) {
+      const built: BuiltEmail =
+        type === "marketing"
+          ? buildMarketingEncouragementEmail({ subject, headline, body })
+          : buildProductUpdateEmail({
+              subject,
+              headline,
+              body,
+              ctaLabel,
+              ctaUrl,
+            });
+
+      let status: "delivered" | "skipped" | "failed" = "skipped";
+      let reason: string | null = null;
+
+      if (dryRun) {
+        status = "skipped";
+        reason = "dry_run";
+        skipped += 1;
+      } else {
+        const result = await sendEmail(req.log, {
+          to: user.email,
+          subject: built.subject,
+          html: built.html,
+          text: built.text,
+        });
+        if (result.delivered) {
+          status = "delivered";
+          delivered += 1;
+        } else if (result.reason === "not_configured") {
+          status = "skipped";
+          reason = result.reason ?? null;
+          skipped += 1;
+        } else {
+          status = "failed";
+          reason = result.reason ?? "unknown";
+          failed += 1;
+        }
+      }
+
+      // One row per (user, send attempt). Always insert — even on
+      // `failed` / `skipped` — so the audit trail captures intent,
+      // not just successful deliveries.
+      await db.insert(emailSendLogTable).values({
+        userId: user.id,
+        email: user.email,
+        kind,
+        subject: built.subject,
+        status,
+        reason,
+        consentChangedAt,
+      });
+    }
+
+    req.log.info(
+      { type, dryRun, delivered, skipped, failed, total: audience.length },
+      "[marketing] campaign send complete",
+    );
+
+    res.json({
+      type,
+      dryRun,
+      total: audience.length,
+      delivered,
+      skipped,
+      failed,
+    });
+  } catch (err) {
+    req.log.error({ err }, "marketing send error");
+    res.status(500).json({
+      error: "internal_error",
+      message: "Could not send the campaign",
+    });
+  }
+});
+
+router.get("/log", requireAuth, async (req, res) => {
+  if (!ensureOwner(req.user)) {
+    res.status(403).json({ error: "forbidden", message: "Owner only" });
+    return;
+  }
+  const parsed = logQuerySchema.safeParse(req.query);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: "validation_failed",
+      message: parsed.error.issues[0]?.message ?? "Invalid log query",
+    });
+    return;
+  }
+  try {
+    const rows = await db
+      .select()
+      .from(emailSendLogTable)
+      .orderBy(desc(emailSendLogTable.sentAt))
+      .limit(parsed.data.limit);
+    res.json({
+      total: rows.length,
+      entries: rows.map((r: EmailSendLog) => ({
+        id: r.id,
+        userId: r.userId,
+        email: r.email,
+        kind: r.kind,
+        subject: r.subject,
+        status: r.status,
+        reason: r.reason,
+        consentChangedAt: r.consentChangedAt
+          ? r.consentChangedAt.toISOString()
+          : null,
+        sentAt: r.sentAt.toISOString(),
+      })),
+    });
+  } catch (err) {
+    req.log.error({ err }, "marketing log error");
+    res.status(500).json({
+      error: "internal_error",
+      message: "Could not load the send log",
+    });
+  }
+});
+
+export default router;
