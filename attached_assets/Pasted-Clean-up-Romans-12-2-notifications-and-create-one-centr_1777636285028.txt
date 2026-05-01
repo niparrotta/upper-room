@@ -1,0 +1,69 @@
+Clean up Romans 12:2 notifications and create one central notification system.
+
+IMPORTANT:
+Do not break playback, subscriptions, voice generation, Library, Today page, Profile, streaks, rewards, or navigation.
+Do not add email sending yet.
+Do not require email credentials yet.
+
+GOAL:
+Create one clean source of truth for all reminder notifications so the app can support push notifications now and email reminders later.
+
+NOTIFICATION SYSTEM:
+Create one centralized notification service or module that controls:
+- daily reminder preferences
+- reminder time
+- push notification scheduling
+- notification copy
+- future email reminder support
+
+PUSH NOTIFICATIONS NOW:
+Support daily push reminder notifications.
+
+Default reminder copy:
+Title: Time for renewal
+Body: Take 10 minutes to renew your mind today.
+
+Allow user to:
+- turn daily reminders on or off
+- choose reminder time
+- update reminder time
+- disable reminders safely
+
+PROFILE PAGE:
+Add a Notifications / Reminders section.
+
+Show:
+- Daily reminder toggle
+- Reminder time selector
+- Push notifications status
+
+EMAIL LATER:
+Add placeholder structure only:
+- emailRemindersEnabled: false
+- emailReminderAddress field if user email already exists
+- Do not send emails
+- Do not connect SMTP, SendGrid, Resend, Mailgun, or any email provider yet
+- Add clear internal comments showing where email reminders can plug in later
+
+CENTER OF TRUTH:
+All notification copy should live in one place.
+All scheduling logic should live in one place.
+Avoid duplicate notification logic across screens.
+
+SMART HABIT LOGIC:
+If possible, reminder should encourage completion only if user has not completed today.
+If that is too complex, keep daily reminder simple and safe.
+
+DESIGN:
+Match the current navy and gold premium style.
+Keep the settings clean and minimal.
+
+TECHNICAL:
+Use existing notification library already in the project if present.
+Do not add a new notification dependency unless absolutely required.
+Handle permissions gracefully.
+If user denies permission, show simple helpful text.
+No unnecessary database changes.
+No breaking changes.
+
+Deliver production ready implementation.
