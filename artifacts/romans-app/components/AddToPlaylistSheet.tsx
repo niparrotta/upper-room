@@ -94,7 +94,7 @@ export function AddToPlaylistSheet({ visible, meditationId, onClose }: Props) {
     <Modal
       visible={visible}
       transparent
-      animationType="slide"
+      animationType="fade"
       onRequestClose={handleClose}
     >
       {/* Wrap in KeyboardAvoidingView so the inline "Name your playlist"

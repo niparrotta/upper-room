@@ -46,7 +46,7 @@ export function ReminderPromptSheet({ visible, onEnable, onLater }: Props) {
     <Modal
       visible={visible}
       transparent
-      animationType="slide"
+      animationType="fade"
       onRequestClose={onLater}
     >
       <Pressable style={styles.backdrop} onPress={onLater}>

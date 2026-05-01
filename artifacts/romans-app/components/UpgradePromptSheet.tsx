@@ -162,7 +162,7 @@ export function UpgradePromptSheet({
     <Modal
       visible={visible}
       transparent
-      animationType="slide"
+      animationType="fade"
       onRequestClose={handleBackdropDismiss}
     >
       {/* Backdrop tap dismisses — same affordance as the other sheets.
