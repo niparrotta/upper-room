@@ -1454,6 +1454,54 @@ export async function apiAdminMarketingSend(
   return readJson<MarketingSendResponse>(res);
 }
 
+export interface MarketingSendTestPayload {
+  type: MarketingEmailType;
+  subject: string;
+  headline: string;
+  body: string;
+  /** Product-update only — the route rejects these on `marketing` sends. */
+  ctaLabel?: string;
+  ctaUrl?: string;
+}
+
+export interface MarketingSendTestResponse {
+  /** The owner's own email — the only address the test send targets. */
+  to: string;
+  subject: string;
+  delivered: boolean;
+  /** Populated when the send was a no-op or rejected (e.g.
+   *  "not_configured" when Resend isn't wired up locally). */
+  reason: string | null;
+}
+
+/**
+ * Deliver a copy of the campaign to the owner's own email only —
+ * lets the operator eyeball what subscribers will see in their
+ * inbox before pulling the trigger on a real broadcast. Does NOT
+ * write to the audit log; preview-to-self is operator workflow,
+ * not a campaign delivery.
+ */
+export async function apiAdminMarketingSendTest(
+  token: string,
+  payload: MarketingSendTestPayload,
+): Promise<MarketingSendTestResponse> {
+  const res = await apiFetch(
+    `${BASE_URL}/api/admin/marketing-emails/send-test`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    },
+  );
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not send the preview email");
+  }
+  return readJson<MarketingSendTestResponse>(res);
+}
+
 export async function apiAdminMarketingLog(
   token: string,
   limit = 50,

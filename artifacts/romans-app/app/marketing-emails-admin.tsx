@@ -39,9 +39,11 @@ import React, {
 import {
   ActivityIndicator,
   Alert,
+  Modal,
   Platform,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Switch,
   Text,
@@ -58,11 +60,13 @@ import {
   apiAdminMarketingLog,
   apiAdminMarketingRecipients,
   apiAdminMarketingSend,
+  apiAdminMarketingSendTest,
   type MarketingEmailKind,
   type MarketingEmailType,
   type MarketingLogEntry,
   type MarketingLogStatus,
   type MarketingSendResponse,
+  type MarketingSendTestResponse,
 } from "@/services/api";
 
 // ─── Type-picker config ──────────────────────────────────────────────────
@@ -105,6 +109,40 @@ function formatTimestamp(iso: string): string {
   } catch {
     return iso;
   }
+}
+
+// ─── Preview parity helpers ──────────────────────────────────────────────
+// These mirror the defaults + paragraph splitting baked into the
+// server template builders in `lib/marketingEmails.ts`. Keeping them
+// in lock-step matters because the in-app preview pane re-renders the
+// same fields from local state to avoid an extra round-trip — drift
+// here would mean the preview lies about what subscribers will see.
+const DEFAULT_SUBJECT: Record<MarketingEmailType, string> = {
+  marketing: "A note from Romans 12:2",
+  product: "Romans 12:2: what's new",
+};
+const DEFAULT_HEADLINE: Record<MarketingEmailType, string> = {
+  marketing: "Thinking of you",
+  product: "What's new",
+};
+const DEFAULT_CTA_LABEL = "Open the app";
+
+const UNSUBSCRIBE_NOTE: Record<MarketingEmailType, string> = {
+  marketing:
+    'You\'re receiving this because you opted in to "Encouragement & updates" inside the Romans 12:2 app. ' +
+    "You can turn these off any time on the Profile screen.",
+  product:
+    'You\'re receiving this because you opted in to "Account & app updates" inside the Romans 12:2 app. ' +
+    "You can turn these off any time on the Profile screen.",
+};
+
+/** Same blank-line split the server applies before wrapping each
+ *  chunk in a `<p>` tag for the rendered HTML email. */
+function splitParagraphs(body: string): string[] {
+  return body
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean);
 }
 
 function statusTone(
@@ -152,6 +190,14 @@ export default function MarketingEmailsAdminScreen() {
   const [logLoading, setLogLoading] = useState(false);
   const [logRefreshing, setLogRefreshing] = useState(false);
   const [logError, setLogError] = useState<string | null>(null);
+
+  // ─── Preview state ───────────────────────────────────────────────
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [testSending, setTestSending] = useState(false);
+  const [testResult, setTestResult] = useState<MarketingSendTestResponse | null>(
+    null,
+  );
+  const [testError, setTestError] = useState<string | null>(null);
 
   // Bounce non-owners as a defence-in-depth measure. The Profile entry
   // row already gates owner-only, but a deep link could land someone
@@ -287,6 +333,81 @@ export default function MarketingEmailsAdminScreen() {
       setCtaUrl("");
     }
   };
+
+  // ─── Preview derivation ──────────────────────────────────────────
+  // Mirrors the server template builders so the inline preview shows
+  // exactly what subscribers will see — same default subject /
+  // headline fallbacks, same paragraph splitting, same CTA gating.
+  const previewSubject = trimmedSubject || DEFAULT_SUBJECT[type];
+  const previewHeadline = trimmedHeadline || DEFAULT_HEADLINE[type];
+  const previewParagraphs = useMemo(
+    () => splitParagraphs(trimmedBody),
+    [trimmedBody],
+  );
+  const previewCta =
+    isProduct && trimmedCtaUrl
+      ? {
+          label: (trimmedCtaLabel || DEFAULT_CTA_LABEL).slice(0, CTA_LABEL_MAX),
+          url: trimmedCtaUrl,
+        }
+      : null;
+  const previewEyebrow =
+    type === "marketing" ? "Romans 12:2" : "Romans 12:2 — update";
+  const previewUnsubscribeNote = UNSUBSCRIBE_NOTE[type];
+
+  // ─── Preview / test-send handlers ────────────────────────────────
+  const handleOpenPreview = () => {
+    if (validationError) return;
+    Haptics.selectionAsync().catch(() => {});
+    setTestError(null);
+    setTestResult(null);
+    setPreviewOpen(true);
+  };
+
+  const performSendTest = useCallback(async () => {
+    if (!token) return;
+    if (validationError) return;
+    setTestSending(true);
+    setTestError(null);
+    setTestResult(null);
+    try {
+      const res = await apiAdminMarketingSendTest(token, {
+        type,
+        subject: trimmedSubject,
+        headline: trimmedHeadline,
+        body: trimmedBody,
+        ctaLabel: isProduct && trimmedCtaLabel ? trimmedCtaLabel : undefined,
+        ctaUrl: isProduct && trimmedCtaUrl ? trimmedCtaUrl : undefined,
+      });
+      setTestResult(res);
+      Haptics.notificationAsync(
+        res.delivered
+          ? Haptics.NotificationFeedbackType.Success
+          : Haptics.NotificationFeedbackType.Warning,
+      ).catch(() => {});
+    } catch (err) {
+      setTestError(
+        err instanceof Error
+          ? err.message
+          : "Could not send the preview email.",
+      );
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(
+        () => {},
+      );
+    } finally {
+      setTestSending(false);
+    }
+  }, [
+    token,
+    validationError,
+    type,
+    trimmedSubject,
+    trimmedHeadline,
+    trimmedBody,
+    isProduct,
+    trimmedCtaLabel,
+    trimmedCtaUrl,
+  ]);
 
   // ─── Send ────────────────────────────────────────────────────────
   const performSend = useCallback(async () => {
@@ -766,6 +887,35 @@ export default function MarketingEmailsAdminScreen() {
             ) : null}
 
             <Pressable
+              onPress={handleOpenPreview}
+              disabled={Boolean(validationError) || sending}
+              accessibilityRole="button"
+              accessibilityLabel="Preview email"
+              style={({ pressed }) => [
+                styles.previewBtn,
+                {
+                  borderColor: validationError
+                    ? "rgba(212,175,55,0.20)"
+                    : "rgba(212,175,55,0.55)",
+                  backgroundColor: pressed
+                    ? "rgba(212,175,55,0.10)"
+                    : "transparent",
+                  opacity: validationError || sending ? 0.5 : 1,
+                },
+              ]}
+            >
+              <Feather name="eye" size={15} color={colors.gold} />
+              <Text
+                style={[
+                  styles.previewBtnText,
+                  { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                Preview email
+              </Text>
+            </Pressable>
+
+            <Pressable
               onPress={handleSendPressed}
               disabled={!canSend}
               accessibilityRole="button"
@@ -1044,6 +1194,379 @@ export default function MarketingEmailsAdminScreen() {
             )}
           </View>
         </KeyboardAwareScrollViewCompat>
+
+        <Modal
+          visible={previewOpen}
+          animationType="slide"
+          presentationStyle="pageSheet"
+          onRequestClose={() => setPreviewOpen(false)}
+        >
+          <View
+            style={[styles.previewModalHost, { backgroundColor: colors.deepNavy }]}
+          >
+            <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
+              <View style={styles.header}>
+                <Pressable
+                  onPress={() => setPreviewOpen(false)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close preview"
+                  hitSlop={12}
+                  style={({ pressed }) => [
+                    styles.headerBtn,
+                    { opacity: pressed ? 0.6 : 1 },
+                  ]}
+                >
+                  <Feather name="x" size={20} color={colors.cream} />
+                </Pressable>
+                <View style={styles.headerTitleWrap}>
+                  <Text
+                    style={[
+                      styles.headerTitle,
+                      { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                    ]}
+                  >
+                    Email preview
+                  </Text>
+                  <Text
+                    style={[
+                      styles.headerSubtitle,
+                      {
+                        color: colors.creamMuted,
+                        fontFamily: "Inter_400Regular",
+                      },
+                    ]}
+                  >
+                    What subscribers will see in their inbox
+                  </Text>
+                </View>
+                <View style={styles.headerBtn} />
+              </View>
+
+              <ScrollView
+                contentContainerStyle={styles.previewScroll}
+                keyboardShouldPersistTaps="handled"
+              >
+                {/* Inbox-meta block — From / Subject lines as they'd
+                    appear in a mail client header. */}
+                <View
+                  style={[
+                    styles.previewMeta,
+                    {
+                      backgroundColor: "rgba(255,255,255,0.04)",
+                      borderColor: "rgba(212,175,55,0.30)",
+                    },
+                  ]}
+                >
+                  <View style={styles.previewMetaRow}>
+                    <Text
+                      style={[
+                        styles.previewMetaLabel,
+                        {
+                          color: colors.creamMuted,
+                          fontFamily: "Inter_500Medium",
+                        },
+                      ]}
+                    >
+                      From
+                    </Text>
+                    <Text
+                      style={[
+                        styles.previewMetaValue,
+                        { color: colors.cream, fontFamily: "Inter_500Medium" },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      Romans 12:2
+                    </Text>
+                  </View>
+                  <View style={styles.previewMetaRow}>
+                    <Text
+                      style={[
+                        styles.previewMetaLabel,
+                        {
+                          color: colors.creamMuted,
+                          fontFamily: "Inter_500Medium",
+                        },
+                      ]}
+                    >
+                      To
+                    </Text>
+                    <Text
+                      style={[
+                        styles.previewMetaValue,
+                        { color: colors.cream, fontFamily: "Inter_500Medium" },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {user?.email ?? "you@example.com"}
+                    </Text>
+                  </View>
+                  <View style={styles.previewMetaRow}>
+                    <Text
+                      style={[
+                        styles.previewMetaLabel,
+                        {
+                          color: colors.creamMuted,
+                          fontFamily: "Inter_500Medium",
+                        },
+                      ]}
+                    >
+                      Subject
+                    </Text>
+                    <Text
+                      style={[
+                        styles.previewMetaSubject,
+                        { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                      ]}
+                    >
+                      {previewSubject}
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Email-card render — mirrors the deep-navy / gold
+                    palette of `brandShellHtml` in `marketingEmails.ts`. */}
+                <View
+                  style={[
+                    styles.previewEmailCard,
+                    {
+                      backgroundColor: "#0F1428",
+                      borderColor: "rgba(212,175,55,0.18)",
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.previewEyebrow,
+                      { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+                    ]}
+                  >
+                    {previewEyebrow.toUpperCase()}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.previewHeadline,
+                      { color: "#F5EFE0", fontFamily: "Inter_600SemiBold" },
+                    ]}
+                  >
+                    {previewHeadline}
+                  </Text>
+                  {previewParagraphs.length === 0 ? (
+                    <Text
+                      style={[
+                        styles.previewParagraph,
+                        {
+                          color: "rgba(245,239,224,0.45)",
+                          fontFamily: "Inter_400Regular",
+                          fontStyle: "italic",
+                        },
+                      ]}
+                    >
+                      Add a body to see it rendered here.
+                    </Text>
+                  ) : (
+                    previewParagraphs.map((p, idx) => (
+                      <Text
+                        key={`p-${idx}`}
+                        style={[
+                          styles.previewParagraph,
+                          {
+                            color: "rgba(245,239,224,0.85)",
+                            fontFamily: "Inter_400Regular",
+                          },
+                        ]}
+                      >
+                        {p}
+                      </Text>
+                    ))
+                  )}
+
+                  {previewCta ? (
+                    <View style={styles.previewCtaWrap}>
+                      <View
+                        style={[
+                          styles.previewCtaBtn,
+                          { backgroundColor: "#D4AF37" },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.previewCtaText,
+                            {
+                              color: "#0A0E1A",
+                              fontFamily: "Inter_600SemiBold",
+                            },
+                          ]}
+                        >
+                          {previewCta.label}
+                        </Text>
+                      </View>
+                      <Text
+                        style={[
+                          styles.previewCtaUrl,
+                          {
+                            color: "rgba(245,239,224,0.55)",
+                            fontFamily: "Inter_400Regular",
+                          },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        → {previewCta.url}
+                      </Text>
+                    </View>
+                  ) : null}
+
+                  <View
+                    style={[
+                      styles.previewFooter,
+                      { borderTopColor: "rgba(212,175,55,0.12)" },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.previewFooterText,
+                        {
+                          color: "rgba(245,239,224,0.45)",
+                          fontFamily: "Inter_400Regular",
+                        },
+                      ]}
+                    >
+                      {previewUnsubscribeNote}
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Send-to-self panel */}
+                <View
+                  style={[
+                    styles.previewSendBlock,
+                    {
+                      backgroundColor: "rgba(255,255,255,0.04)",
+                      borderColor: "rgba(212,175,55,0.30)",
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.previewSendTitle,
+                      { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                    ]}
+                  >
+                    Send a test to yourself
+                  </Text>
+                  <Text
+                    style={[
+                      styles.previewSendHint,
+                      {
+                        color: colors.creamMuted,
+                        fontFamily: "Inter_400Regular",
+                      },
+                    ]}
+                  >
+                    Delivers a real copy of this email to{" "}
+                    <Text style={{ color: colors.cream }}>
+                      {user?.email ?? "your account"}
+                    </Text>
+                    {" "}only. Subscribers receive nothing, and we don't write to
+                    the audit log.
+                  </Text>
+
+                  <Pressable
+                    onPress={() => void performSendTest()}
+                    disabled={testSending || Boolean(validationError)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Send preview to me"
+                    style={({ pressed }) => [
+                      styles.cta,
+                      {
+                        backgroundColor:
+                          testSending || validationError
+                            ? "rgba(212,175,55,0.25)"
+                            : colors.gold,
+                        opacity:
+                          pressed && !testSending && !validationError
+                            ? 0.85
+                            : 1,
+                      },
+                    ]}
+                  >
+                    {testSending ? (
+                      <ActivityIndicator size="small" color={colors.deepNavy} />
+                    ) : (
+                      <Feather name="mail" size={15} color={colors.deepNavy} />
+                    )}
+                    <Text
+                      style={[
+                        styles.ctaText,
+                        {
+                          color: colors.deepNavy,
+                          fontFamily: "Inter_600SemiBold",
+                        },
+                      ]}
+                    >
+                      {testSending ? "Sending preview…" : "Send preview to me"}
+                    </Text>
+                  </Pressable>
+
+                  {testError ? (
+                    <Text
+                      style={[
+                        styles.errorText,
+                        {
+                          color: colors.destructive,
+                          fontFamily: "Inter_500Medium",
+                        },
+                      ]}
+                    >
+                      {testError}
+                    </Text>
+                  ) : null}
+
+                  {testResult ? (
+                    <View
+                      style={[
+                        styles.previewTestResult,
+                        {
+                          backgroundColor: testResult.delivered
+                            ? "rgba(123,211,137,0.10)"
+                            : "rgba(232,204,153,0.10)",
+                          borderColor: testResult.delivered
+                            ? "rgba(123,211,137,0.40)"
+                            : "rgba(232,204,153,0.40)",
+                        },
+                      ]}
+                    >
+                      <Feather
+                        name={
+                          testResult.delivered
+                            ? "check-circle"
+                            : "alert-circle"
+                        }
+                        size={16}
+                        color={testResult.delivered ? "#7BD389" : "#E8CC99"}
+                      />
+                      <Text
+                        style={[
+                          styles.previewTestResultText,
+                          {
+                            color: colors.cream,
+                            fontFamily: "Inter_500Medium",
+                          },
+                        ]}
+                      >
+                        {testResult.delivered
+                          ? `Sent to ${testResult.to}. Check your inbox.`
+                          : `Couldn't deliver${
+                              testResult.reason ? ` · ${testResult.reason}` : ""
+                            }. Check your email config and try again.`}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              </ScrollView>
+            </SafeAreaView>
+          </View>
+        </Modal>
       </SafeAreaView>
     </View>
   );
@@ -1268,4 +1791,88 @@ const styles = StyleSheet.create({
   logEmail: { fontSize: 13, lineHeight: 18 },
   logSubject: { fontSize: 12, lineHeight: 17 },
   logTimestamp: { fontSize: 11, letterSpacing: 0.2, marginTop: 2 },
+
+  // ─── Preview button + modal ───────────────────────────────────────
+  previewBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginTop: 10,
+  },
+  previewBtnText: { fontSize: 14, letterSpacing: 0.2 },
+
+  previewModalHost: { flex: 1 },
+  previewScroll: {
+    paddingHorizontal: 16,
+    paddingBottom: 48,
+    paddingTop: 4,
+    gap: 16,
+  },
+  previewMeta: {
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 6,
+  },
+  previewMetaRow: { flexDirection: "row", gap: 12, alignItems: "flex-start" },
+  previewMetaLabel: {
+    fontSize: 11,
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
+    width: 56,
+    paddingTop: 2,
+  },
+  previewMetaValue: { fontSize: 13, lineHeight: 18, flex: 1 },
+  previewMetaSubject: { fontSize: 14, lineHeight: 20, flex: 1 },
+
+  previewEmailCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 24,
+    gap: 16,
+  },
+  previewEyebrow: {
+    fontSize: 12,
+    letterSpacing: 2,
+    textTransform: "uppercase",
+  },
+  previewHeadline: { fontSize: 22, lineHeight: 30 },
+  previewParagraph: { fontSize: 15, lineHeight: 22 },
+  previewCtaWrap: { alignItems: "center", gap: 6, marginTop: 4 },
+  previewCtaBtn: {
+    paddingVertical: 14,
+    paddingHorizontal: 28,
+    borderRadius: 12,
+  },
+  previewCtaText: { fontSize: 15, letterSpacing: 0.2 },
+  previewCtaUrl: { fontSize: 11, letterSpacing: 0.2 },
+  previewFooter: {
+    paddingTop: 16,
+    borderTopWidth: 1,
+  },
+  previewFooterText: { fontSize: 12, lineHeight: 18 },
+
+  previewSendBlock: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 16,
+    gap: 8,
+  },
+  previewSendTitle: { fontSize: 14, letterSpacing: 0.2 },
+  previewSendHint: { fontSize: 13, lineHeight: 19 },
+  previewTestResult: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginTop: 8,
+  },
+  previewTestResultText: { fontSize: 13, lineHeight: 18, flex: 1 },
 });

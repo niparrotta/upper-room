@@ -24,6 +24,16 @@
  *     The most recent send-log rows in reverse-chronological order
  *     so the operator can audit what went out and what was rejected.
  *
+ *   POST /admin/marketing-emails/send-test
+ *     Render the campaign with the same template builders used by the
+ *     real send and deliver it to the owner's own email address only
+ *     (the email on `req.user`, regardless of consent flags). Useful
+ *     to eyeball what the message will actually look like in an inbox
+ *     before committing to a real broadcast. We deliberately do NOT
+ *     write to `email_send_log` here — preview-to-self is an operator
+ *     workflow, not a campaign delivery, and polluting the audit trail
+ *     would make "what did we send to subscribers?" harder to answer.
+ *
  * Why owner-only and not a scheduled job? The encouragement / product
  * notes in this app are hand-crafted; a cron-fired auto-blast would
  * almost certainly say something untrue or off-brand. The owner
@@ -65,6 +75,33 @@ const recipientsQuerySchema = z.object({
   type: z.enum(["marketing", "product"]),
 });
 
+/**
+ * Composer fields shared by `/send` and `/send-test`. Kept in one
+ * schema so a change to validation (max lengths, CTA gating, etc.)
+ * applies to both routes automatically.
+ */
+const composerFieldsSchema = z
+  .object({
+    type: z.enum(["marketing", "product"]),
+    subject: z.string().trim().min(1, "Subject is required").max(200),
+    headline: z.string().trim().min(1, "Headline is required").max(200),
+    body: z.string().trim().min(1, "Body is required").max(10_000),
+    ctaLabel: z.string().trim().min(1).max(60).optional(),
+    ctaUrl: z.string().trim().url("ctaUrl must be a URL").optional(),
+  })
+  .refine(
+    (v) =>
+      // ctaLabel only meaningful with a ctaUrl, and ctaUrl is only
+      // wired into the product template — reject silently-confusing
+      // combinations up front.
+      !(v.type === "marketing" && (v.ctaUrl || v.ctaLabel)),
+    {
+      message:
+        "marketing emails do not support a CTA — drop ctaUrl / ctaLabel",
+      path: ["ctaUrl"],
+    },
+  );
+
 const sendBodySchema = z
   .object({
     type: z.enum(["marketing", "product"]),
@@ -76,11 +113,7 @@ const sendBodySchema = z
     dryRun: z.boolean().optional().default(false),
   })
   .refine(
-    (v) =>
-      // ctaLabel only meaningful with a ctaUrl, and ctaUrl is only
-      // wired into the product template — reject silently-confusing
-      // combinations up front.
-      !(v.type === "marketing" && (v.ctaUrl || v.ctaLabel)),
+    (v) => !(v.type === "marketing" && (v.ctaUrl || v.ctaLabel)),
     {
       message:
         "marketing emails do not support a CTA — drop ctaUrl / ctaLabel",
@@ -129,6 +162,36 @@ async function loadAudience(type: "marketing" | "product"): Promise<
     .filter((row): row is { user: User; consentChangedAt: Date } =>
       row !== null,
     );
+}
+
+/**
+ * Single rendering entry point shared by `/send` (one render per
+ * audience member) and `/send-test` (one render scoped to the owner).
+ * Keeps the type → template-builder mapping in one place so a future
+ * additional campaign type only has to be wired in here.
+ */
+function renderCampaign(opts: {
+  type: "marketing" | "product";
+  subject: string;
+  headline: string;
+  body: string;
+  ctaLabel?: string;
+  ctaUrl?: string;
+}): BuiltEmail {
+  if (opts.type === "marketing") {
+    return buildMarketingEncouragementEmail({
+      subject: opts.subject,
+      headline: opts.headline,
+      body: opts.body,
+    });
+  }
+  return buildProductUpdateEmail({
+    subject: opts.subject,
+    headline: opts.headline,
+    body: opts.body,
+    ctaLabel: opts.ctaLabel,
+    ctaUrl: opts.ctaUrl,
+  });
 }
 
 // ─── Routes ───────────────────────────────────────────────────────────────
@@ -196,16 +259,14 @@ router.post("/send", requireAuth, async (req, res) => {
     let failed = 0;
 
     for (const { user, consentChangedAt } of audience) {
-      const built: BuiltEmail =
-        type === "marketing"
-          ? buildMarketingEncouragementEmail({ subject, headline, body })
-          : buildProductUpdateEmail({
-              subject,
-              headline,
-              body,
-              ctaLabel,
-              ctaUrl,
-            });
+      const built: BuiltEmail = renderCampaign({
+        type,
+        subject,
+        headline,
+        body,
+        ctaLabel,
+        ctaUrl,
+      });
 
       let status: "delivered" | "skipped" | "failed" = "skipped";
       let reason: string | null = null;
@@ -267,6 +328,65 @@ router.post("/send", requireAuth, async (req, res) => {
     res.status(500).json({
       error: "internal_error",
       message: "Could not send the campaign",
+    });
+  }
+});
+
+/**
+ * Operator-only "send a copy to me" preview. Uses the exact same
+ * template builder + Resend hop the real campaign would use, but
+ * delivers to the owner's own email instead of walking the consent
+ * audience. We do NOT touch `email_send_log` here — that table is
+ * the audit trail of what subscribers received, and a preview-to-
+ * self is operator workflow, not a campaign delivery.
+ */
+router.post("/send-test", requireAuth, async (req, res) => {
+  if (!ensureOwner(req.user)) {
+    res.status(403).json({ error: "forbidden", message: "Owner only" });
+    return;
+  }
+  const parsed = composerFieldsSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: "validation_failed",
+      message:
+        parsed.error.issues[0]?.message ?? "Invalid send-test payload",
+    });
+    return;
+  }
+  const { type, subject, headline, body, ctaLabel, ctaUrl } = parsed.data;
+  const to = req.user.email;
+
+  try {
+    const built = renderCampaign({
+      type,
+      subject,
+      headline,
+      body,
+      ctaLabel,
+      ctaUrl,
+    });
+    const result = await sendEmail(req.log, {
+      to,
+      subject: built.subject,
+      html: built.html,
+      text: built.text,
+    });
+    req.log.info(
+      { type, to, delivered: result.delivered, reason: result.reason },
+      "[marketing] preview send-test complete",
+    );
+    res.json({
+      to,
+      subject: built.subject,
+      delivered: result.delivered,
+      reason: result.reason ?? null,
+    });
+  } catch (err) {
+    req.log.error({ err }, "marketing send-test error");
+    res.status(500).json({
+      error: "internal_error",
+      message: "Could not send the preview email",
     });
   }
 });
