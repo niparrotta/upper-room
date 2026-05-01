@@ -152,7 +152,13 @@ export type AnalyticsEvent =
   | "meditation_started"
   | "meditation_completed"
   | "user_signed_up"
-  | "subscription_started";
+  | "subscription_started"
+  // Voice-sample review funnel (task #545 / #548). Tracked server-side
+  // so the accept-vs-rerecord funnel is queryable in the
+  // `analytics_events` table; sliced by the `flow` property.
+  | "voice_sample_reviewed"
+  | "voice_sample_accepted"
+  | "voice_sample_rerecorded";
 
 /**
  * Send one server-side analytics event. Never throws, never returns

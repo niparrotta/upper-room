@@ -27,6 +27,12 @@ const ALLOWED_EVENTS = [
   "meditation_completed",
   "user_signed_up",
   "subscription_started",
+  // Voice-sample review funnel (task #545 / #548). Each event carries
+  // a `flow` property — "free_upgrade" or "voice_only" — so the
+  // accept-vs-rerecord funnel can be sliced by entry path.
+  "voice_sample_reviewed",
+  "voice_sample_accepted",
+  "voice_sample_rerecorded",
 ] as const;
 
 type AllowedEvent = (typeof ALLOWED_EVENTS)[number];

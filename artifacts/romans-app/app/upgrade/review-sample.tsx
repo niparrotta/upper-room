@@ -63,7 +63,7 @@ import {
 } from "@/services/api";
 import {
   AnalyticsEvents,
-  track,
+  trackEvent,
   type VoiceSampleFlow,
 } from "@/services/analytics";
 
@@ -217,8 +217,9 @@ export default function UpgradeReviewSampleScreen() {
       // preview clip. Paired with VOICE_SAMPLE_ACCEPTED /
       // VOICE_SAMPLE_RERECORDED downstream. `startedRef` already
       // ensures `run()` only fires once per mount, so this won't
-      // double-count.
-      track(AnalyticsEvents.VOICE_SAMPLE_REVIEWED, { flow });
+      // double-count. Sent server-side (analytics_events table) so
+      // the funnel is queryable from a dashboard.
+      void trackEvent(token, AnalyticsEvents.VOICE_SAMPLE_REVIEWED, { flow });
     } catch (err) {
       console.error("[upgrade/review-sample] failed:", err);
       setError(sanitizeErrorMessage(err));
@@ -246,14 +247,15 @@ export default function UpgradeReviewSampleScreen() {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     } catch {}
     // Conversion event for the review funnel. Fired before nav so
-    // it isn't lost if the screen unmounts before the sink flushes.
-    track(AnalyticsEvents.VOICE_SAMPLE_ACCEPTED, { flow });
+    // it isn't lost if the screen unmounts before the request goes
+    // out. trackEvent is fire-and-forget — never await.
+    void trackEvent(token, AnalyticsEvents.VOICE_SAMPLE_ACCEPTED, { flow });
     void unloadSound();
     // The downstream screen reads clonedVoiceId from upgrade context
     // and skips its own clone-voice call. Use replace so a back
     // gesture from the destination skips this preview screen.
     router.replace(isVoiceOnly ? "/upgrade/save-voice" : "/upgrade/generate");
-  }, [flow, isVoiceOnly, router]);
+  }, [flow, isVoiceOnly, router, token]);
 
   const handleRecordAgain = useCallback(async () => {
     try {
@@ -261,8 +263,8 @@ export default function UpgradeReviewSampleScreen() {
     } catch {}
     // Reject event for the review funnel. Fired up-front (before the
     // best-effort orphan cleanup) so the metric still lands even if
-    // the cleanup network call hangs.
-    track(AnalyticsEvents.VOICE_SAMPLE_RERECORDED, { flow });
+    // the cleanup network call hangs. Fire-and-forget — never await.
+    void trackEvent(token, AnalyticsEvents.VOICE_SAMPLE_RERECORDED, { flow });
     await unloadSound();
     // Best-effort orphan cleanup. Failures (network, ElevenLabs
     // hiccup, voice already gone) are logged and swallowed so the
