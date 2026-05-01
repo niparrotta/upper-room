@@ -121,7 +121,7 @@ export default function OnboardingPracticeScreen() {
           </View>
 
           <OnboardingCTA
-            label="Start Listening"
+            label="Continue"
             busy={busy}
             onPress={onContinue}
           />
