@@ -151,7 +151,7 @@ export default function MoodPlaylistScreen() {
       : `${items.length} ${items.length === 1 ? "meditation" : "meditations"}`;
 
   const handleBack = () => {
-    Haptics.selectionAsync();
+    // Selection haptic is fired by useSafeBack.goBack() (task #610).
     goBack();
   };
 

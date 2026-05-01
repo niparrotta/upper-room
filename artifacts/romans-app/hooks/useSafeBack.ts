@@ -1,4 +1,6 @@
 import { useCallback } from "react";
+import { Platform } from "react-native";
+import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 
 /**
@@ -9,6 +11,23 @@ import { useRouter } from "expo-router";
 const DEFAULT_FALLBACK = "/";
 
 /**
+ * Single, consistent selection haptic fired by every back/close
+ * affordance routed through these helpers. Centralised here so the
+ * tap feel of every back/close button in the app stays in lockstep —
+ * any future change (softer haptic, opt-in for accessibility, etc.)
+ * happens in exactly one place instead of in every screen's own
+ * `handleBack` / `handleClose`.
+ *
+ * Web is a deliberate no-op: there's no haptic engine in the browser
+ * and `expo-haptics` will reject on web, which would just produce
+ * useless console noise.
+ */
+function fireBackHaptic() {
+  if (Platform.OS === "web") return;
+  Haptics.selectionAsync().catch(() => {});
+}
+
+/**
  * Shared back/close helpers used by every screen that needs a safe
  * "go back" or "dismiss" affordance.
  *
@@ -16,6 +35,10 @@ const DEFAULT_FALLBACK = "/";
  * replace("/") fallback chain that used to live in player.tsx,
  * paywall.tsx, the playlist screens, the admin screens,
  * contact-support.tsx and the upgrade flow.
+ *
+ * Each helper also fires the standard back/close selection haptic via
+ * `fireBackHaptic` so callers don't need their own
+ * `Haptics.selectionAsync()` line — see task #610.
  *
  * Three variants are exposed:
  *
@@ -39,6 +62,7 @@ export function useSafeBack() {
 
   const goBack = useCallback(
     (fallback: string = DEFAULT_FALLBACK) => {
+      fireBackHaptic();
       if (router.canGoBack()) {
         router.back();
       } else {
@@ -50,6 +74,7 @@ export function useSafeBack() {
 
   const dismissModal = useCallback(
     (fallback: string = DEFAULT_FALLBACK) => {
+      fireBackHaptic();
       if (router.canDismiss()) {
         router.dismissAll();
       } else if (router.canGoBack()) {
@@ -63,6 +88,7 @@ export function useSafeBack() {
 
   const dismissTo = useCallback(
     (target: string) => {
+      fireBackHaptic();
       if (router.canDismiss()) {
         router.dismissAll();
       }

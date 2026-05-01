@@ -80,7 +80,7 @@ export default function FavoritesScreen() {
   );
 
   const handleBack = useCallback(() => {
-    Haptics.selectionAsync().catch(() => {});
+    // Selection haptic is fired by useSafeBack.goBack() (task #610).
     goBack();
   }, [goBack]);
 

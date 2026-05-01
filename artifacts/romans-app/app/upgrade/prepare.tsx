@@ -64,9 +64,9 @@ export default function UpgradePrepareScreen() {
   };
 
   const handleBackOut = () => {
-    try {
-      void Haptics.selectionAsync();
-    } catch {}
+    // Selection haptic is fired by useSafeBack.dismissTo() (task #610)
+    // so the close affordance shares a single, consistent tap feel
+    // with every other back/close button in the app.
     // Tear down the whole upgrade modal stack and land on the right
     // tab. Premium voice-only re-record came from Profile; the free
     // upgrade flow came from (or naturally belongs back on) the Library.

@@ -250,7 +250,9 @@ export default function PlayerScreen() {
   const botPad = Platform.OS === "web" ? 32 : insets.bottom + 24;
 
   const handleClose = () => {
-    Haptics.selectionAsync().catch(() => {});
+    // Selection haptic is fired by useSafeBack.goBack() (task #610) so
+    // the close affordance shares a single, consistent tap feel with
+    // every other back/close button in the app.
     goBack();
   };
 

@@ -311,9 +311,7 @@ export default function UpgradeReviewSampleScreen() {
   ]);
 
   const handleClose = () => {
-    try {
-      void Haptics.selectionAsync();
-    } catch {}
+    // Selection haptic is fired by useSafeBack.dismissTo() (task #610).
     void unloadSound();
     // Tear down the upgrade modal stack and land on the right tab —
     // Profile for the voice-only re-record, Library for the free

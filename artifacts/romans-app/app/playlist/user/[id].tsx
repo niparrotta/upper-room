@@ -130,7 +130,7 @@ export default function UserPlaylistScreen() {
   }, [playlist]);
 
   const handleBack = useCallback(() => {
-    Haptics.selectionAsync();
+    // Selection haptic is fired by useSafeBack.goBack() (task #610).
     goBack();
   }, [goBack]);
 
