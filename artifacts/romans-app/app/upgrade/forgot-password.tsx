@@ -16,12 +16,13 @@ import {
   Pressable,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollViewCompat";
+import { FormField } from "@/components/ui/FormField";
+import { GlassCard } from "@/components/ui/GlassCard";
 import { GoldButton } from "@/components/ui/GoldButton";
 import { useColors } from "@/hooks/useColors";
 import { apiForgotPassword } from "@/services/api";
@@ -101,35 +102,16 @@ export default function ForgotPasswordScreen() {
             <GoldButton label="Back to sign in" onPress={() => router.back()} />
           </View>
         ) : (
-          <>
-            <View style={styles.formGroup}>
-              <Text
-                style={[
-                  styles.label,
-                  { color: colors.creamMuted, fontFamily: "Inter_600SemiBold" },
-                ]}
-              >
-                Email
-              </Text>
-              <TextInput
-                value={email}
-                onChangeText={setEmail}
-                keyboardType="email-address"
-                autoCapitalize="none"
-                autoCorrect={false}
-                placeholder="you@example.com"
-                placeholderTextColor={colors.mutedForeground}
-                style={[
-                  styles.input,
-                  {
-                    color: colors.cream,
-                    backgroundColor: "rgba(255,255,255,0.04)",
-                    borderColor: "rgba(212,176,113,0.28)",
-                    fontFamily: "Inter_500Medium",
-                  },
-                ]}
-              />
-            </View>
+          <GlassCard padded lifted>
+            <FormField
+              label="Email"
+              value={email}
+              onChangeText={setEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder="you@example.com"
+            />
 
             {error ? (
               <Text
@@ -142,15 +124,14 @@ export default function ForgotPasswordScreen() {
               </Text>
             ) : null}
 
-            <View style={styles.ctaWrap}>
-              <GoldButton
-                label="Send reset link"
-                onPress={submit}
-                busy={busy}
-                disabled={busy}
-              />
-            </View>
-          </>
+            <GoldButton
+              label="Send reset link"
+              onPress={submit}
+              busy={busy}
+              disabled={busy}
+              style={{ marginTop: 4 }}
+            />
+          </GlassCard>
         )}
       </KeyboardAwareScrollViewCompat>
     </SafeAreaView>
@@ -169,15 +150,6 @@ const styles = StyleSheet.create({
   backText: { fontSize: 14 },
   title: { fontSize: 28, lineHeight: 34, letterSpacing: -0.3, marginBottom: 12 },
   subtitle: { fontSize: 15, lineHeight: 22, marginBottom: 24 },
-  formGroup: { marginBottom: 16 },
-  label: { fontSize: 12, letterSpacing: 1.2, marginBottom: 8 },
-  input: {
-    borderRadius: 12,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    fontSize: 16,
-    borderWidth: 1,
-  },
   error: { fontSize: 14, marginBottom: 12 },
   ctaWrap: { marginTop: 12 },
 });

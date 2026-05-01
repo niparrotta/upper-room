@@ -7,12 +7,13 @@ import {
   Pressable,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollViewCompat";
+import { FormField } from "@/components/ui/FormField";
+import { GlassCard } from "@/components/ui/GlassCard";
 import { GoldButton } from "@/components/ui/GoldButton";
 import { useAuth } from "@/context/AuthContext";
 import { useOnboarding } from "@/context/OnboardingContext";
@@ -326,165 +327,87 @@ export default function UpgradeAuthScreen() {
         )}
 
         {pendingDevices ? null : (
-          <>
-        {/* Sign-in / sign-up form below — only shown when not picking a device. */}
+          // Sign-in / sign-up form — only shown when not picking a device.
+          <GlassCard padded lifted>
+            {mode === "signup" ? (
+              <FormField
+                label="Name"
+                value={name}
+                onChangeText={setName}
+                autoCapitalize="words"
+                autoCorrect={false}
+                placeholder="What should we call you?"
+              />
+            ) : null}
 
-        {mode === "signup" ? (
-          <View style={styles.formGroup}>
-            <Text
-              style={[
-                styles.label,
-                { color: colors.creamMuted, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              Name
-            </Text>
-            <TextInput
-              value={name}
-              onChangeText={setName}
-              autoCapitalize="words"
+            <FormField
+              label="Email"
+              value={email}
+              onChangeText={setEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
               autoCorrect={false}
-              placeholder="What should we call you?"
-              placeholderTextColor={colors.mutedForeground}
-              style={[
-                styles.input,
-                {
-                  color: colors.cream,
-                  backgroundColor: "rgba(255,255,255,0.04)",
-                  borderColor: "rgba(212,176,113,0.28)",
-                  fontFamily: "Inter_500Medium",
-                },
-              ]}
+              placeholder="you@example.com"
             />
-          </View>
-        ) : null}
 
-        <View style={styles.formGroup}>
-          <Text
-            style={[
-              styles.label,
-              { color: colors.creamMuted, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            Email
-          </Text>
-          <TextInput
-            value={email}
-            onChangeText={setEmail}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoCorrect={false}
-            placeholder="you@example.com"
-            placeholderTextColor={colors.mutedForeground}
-            style={[
-              styles.input,
-              {
-                color: colors.cream,
-                backgroundColor: "rgba(255,255,255,0.04)",
-                borderColor: "rgba(212,176,113,0.28)",
-                fontFamily: "Inter_500Medium",
-              },
-            ]}
-          />
-        </View>
-
-        <View style={styles.formGroup}>
-          <Text
-            style={[
-              styles.label,
-              { color: colors.creamMuted, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            Password
-          </Text>
-          <TextInput
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-            placeholder="At least 6 characters"
-            placeholderTextColor={colors.mutedForeground}
-            style={[
-              styles.input,
-              {
-                color: colors.cream,
-                backgroundColor: "rgba(255,255,255,0.04)",
-                borderColor: "rgba(212,176,113,0.28)",
-                fontFamily: "Inter_500Medium",
-              },
-            ]}
-          />
-        </View>
-
-        {mode === "signup" ? (
-          <View style={styles.formGroup}>
-            <Text
-              style={[
-                styles.label,
-                { color: colors.creamMuted, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              Confirm password
-            </Text>
-            <TextInput
-              value={confirmPassword}
-              onChangeText={setConfirmPassword}
+            <FormField
+              label="Password"
+              value={password}
+              onChangeText={setPassword}
               secureTextEntry
-              placeholder="Re-enter password"
-              placeholderTextColor={colors.mutedForeground}
-              style={[
-                styles.input,
-                {
-                  color: colors.cream,
-                  backgroundColor: "rgba(255,255,255,0.04)",
-                  borderColor: "rgba(212,176,113,0.28)",
-                  fontFamily: "Inter_500Medium",
-                },
-              ]}
+              placeholder="At least 6 characters"
             />
-          </View>
-        ) : (
-          // Forgot-password is only meaningful on the sign-in tab — a
-          // user partway through sign-up doesn't have an account
-          // whose password we could reset (Task #292).
-          <Pressable
-            onPress={() => router.push("/upgrade/forgot-password")}
-            hitSlop={8}
-            style={({ pressed }) => [
-              styles.forgotRow,
-              { opacity: pressed ? 0.7 : 1 },
-            ]}
-          >
-            <Text
-              style={[
-                styles.forgotText,
-                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              Forgot password?
-            </Text>
-          </Pressable>
-        )}
 
-        {error ? (
-          <Text
-            style={[
-              styles.error,
-              { color: colors.destructive, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            {error}
-          </Text>
-        ) : null}
+            {mode === "signup" ? (
+              <FormField
+                label="Confirm password"
+                value={confirmPassword}
+                onChangeText={setConfirmPassword}
+                secureTextEntry
+                placeholder="Re-enter password"
+              />
+            ) : (
+              // Forgot-password is only meaningful on the sign-in tab — a
+              // user partway through sign-up doesn't have an account
+              // whose password we could reset (Task #292).
+              <Pressable
+                onPress={() => router.push("/upgrade/forgot-password")}
+                hitSlop={8}
+                style={({ pressed }) => [
+                  styles.forgotRow,
+                  { opacity: pressed ? 0.7 : 1 },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.forgotText,
+                    { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+                  ]}
+                >
+                  Forgot password?
+                </Text>
+              </Pressable>
+            )}
 
-        <View style={styles.ctaWrap}>
-          <GoldButton
-            label={mode === "signup" ? "Create account" : "Sign in"}
-            onPress={submit}
-            busy={busy}
-            disabled={busy}
-          />
-        </View>
-          </>
+            {error ? (
+              <Text
+                style={[
+                  styles.error,
+                  { color: colors.destructive, fontFamily: "Inter_400Regular" },
+                ]}
+              >
+                {error}
+              </Text>
+            ) : null}
+
+            <GoldButton
+              label={mode === "signup" ? "Create account" : "Sign in"}
+              onPress={submit}
+              busy={busy}
+              disabled={busy}
+              style={{ marginTop: 4 }}
+            />
+          </GlassCard>
         )}
       </KeyboardAwareScrollViewCompat>
     </SafeAreaView>
@@ -690,15 +613,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   tabText: { fontSize: 14 },
-  formGroup: { marginBottom: 16 },
-  label: { fontSize: 12, letterSpacing: 1.2, marginBottom: 8 },
-  input: {
-    borderRadius: 12,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    fontSize: 16,
-    borderWidth: 1,
-  },
   forgotRow: {
     alignSelf: "flex-start",
     paddingVertical: 4,
@@ -707,7 +621,6 @@ const styles = StyleSheet.create({
   },
   forgotText: { fontSize: 13, letterSpacing: 0.2 },
   error: { fontSize: 14, marginBottom: 12 },
-  ctaWrap: { marginTop: 12 },
   pickerContainer: { gap: 10, marginTop: 4 },
   pickerHeading: { fontSize: 18, lineHeight: 24, marginBottom: 4 },
   pickerSubtitle: { fontSize: 14, lineHeight: 20, marginBottom: 8 },

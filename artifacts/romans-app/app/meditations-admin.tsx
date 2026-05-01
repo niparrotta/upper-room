@@ -49,6 +49,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { PremiumBackground } from "@/components/ui/PremiumBackground";
+
 import { useAuth } from "@/context/AuthContext";
 import { useMeditation } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
@@ -526,6 +528,7 @@ export default function MeditationsAdminScreen() {
       <SafeAreaView
         style={[styles.container, { backgroundColor: colors.deepNavy }]}
       >
+        <PremiumBackground showPhoto={false} glowStrength="calm" />
         <ActivityIndicator color={colors.gold} style={{ marginTop: 32 }} />
       </SafeAreaView>
     );
@@ -536,6 +539,7 @@ export default function MeditationsAdminScreen() {
       style={[styles.container, { backgroundColor: colors.deepNavy }]}
       edges={["top", "left", "right"]}
     >
+      <PremiumBackground showPhoto={false} glowStrength="calm" />
       <View style={styles.header}>
         <Pressable
           onPress={() => router.back()}

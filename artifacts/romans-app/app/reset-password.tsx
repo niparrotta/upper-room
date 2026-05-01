@@ -14,10 +14,11 @@
 import { Feather } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollViewCompat";
+import { FormField } from "@/components/ui/FormField";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { GoldButton } from "@/components/ui/GoldButton";
 import { PremiumBackground } from "@/components/ui/PremiumBackground";
@@ -182,65 +183,21 @@ export default function ResetPasswordScreen() {
               </Text>
 
               <GlassCard padded lifted>
-                <View style={styles.formGroup}>
-                  <Text
-                    style={[
-                      styles.label,
-                      {
-                        color: colors.creamMuted,
-                        fontFamily: "Inter_600SemiBold",
-                      },
-                    ]}
-                  >
-                    New password
-                  </Text>
-                  <TextInput
-                    value={password}
-                    onChangeText={setPassword}
-                    secureTextEntry
-                    placeholder="At least 6 characters"
-                    placeholderTextColor={colors.mutedForeground}
-                    style={[
-                      styles.input,
-                      {
-                        color: colors.cream,
-                        backgroundColor: "rgba(255,255,255,0.04)",
-                        borderColor: "rgba(212,176,113,0.28)",
-                        fontFamily: "Inter_500Medium",
-                      },
-                    ]}
-                  />
-                </View>
+                <FormField
+                  label="New password"
+                  value={password}
+                  onChangeText={setPassword}
+                  secureTextEntry
+                  placeholder="At least 6 characters"
+                />
 
-                <View style={styles.formGroup}>
-                  <Text
-                    style={[
-                      styles.label,
-                      {
-                        color: colors.creamMuted,
-                        fontFamily: "Inter_600SemiBold",
-                      },
-                    ]}
-                  >
-                    Confirm password
-                  </Text>
-                  <TextInput
-                    value={confirm}
-                    onChangeText={setConfirm}
-                    secureTextEntry
-                    placeholder="Re-enter new password"
-                    placeholderTextColor={colors.mutedForeground}
-                    style={[
-                      styles.input,
-                      {
-                        color: colors.cream,
-                        backgroundColor: "rgba(255,255,255,0.04)",
-                        borderColor: "rgba(212,176,113,0.28)",
-                        fontFamily: "Inter_500Medium",
-                      },
-                    ]}
-                  />
-                </View>
+                <FormField
+                  label="Confirm password"
+                  value={confirm}
+                  onChangeText={setConfirm}
+                  secureTextEntry
+                  placeholder="Re-enter new password"
+                />
 
                 {error ? (
                   <Text
@@ -297,15 +254,6 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   subtitle: { fontSize: 15, lineHeight: 22, marginBottom: 24 },
-  formGroup: { marginBottom: 16 },
-  label: { fontSize: 12, letterSpacing: 1.2, marginBottom: 8 },
-  input: {
-    borderRadius: 12,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    fontSize: 16,
-    borderWidth: 1,
-  },
   error: { fontSize: 14, marginBottom: 12 },
   linkRow: { paddingVertical: 16, alignItems: "center" },
   linkText: { fontSize: 14 },

@@ -33,6 +33,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
 import { isOwnerEmail } from "@/services/access";
@@ -107,6 +108,7 @@ export default function SupportAdminScreen() {
 
   return (
     <View style={[styles.host, { backgroundColor: colors.deepNavy }]}>
+      <PremiumBackground showPhoto={false} glowStrength="calm" />
       <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
         <View style={styles.header}>
           <Pressable

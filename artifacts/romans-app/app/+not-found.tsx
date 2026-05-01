@@ -1,12 +1,14 @@
-import { Link, Stack } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { StyleSheet, Text, View } from "react-native";
 
 import { GlassCard } from "@/components/ui/GlassCard";
+import { GoldButton } from "@/components/ui/GoldButton";
 import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import { useColors } from "@/hooks/useColors";
 
 export default function NotFoundScreen() {
   const colors = useColors();
+  const router = useRouter();
 
   return (
     <>
@@ -31,16 +33,21 @@ export default function NotFoundScreen() {
             >
               This screen doesn&apos;t exist.
             </Text>
-            <Link href="/" style={styles.link}>
-              <Text
-                style={[
-                  styles.linkText,
-                  { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-                ]}
-              >
-                Go to home screen!
-              </Text>
-            </Link>
+            <Text
+              style={[
+                styles.subtitle,
+                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+              ]}
+            >
+              The page you&apos;re looking for moved or never existed. Head
+              back home to continue.
+            </Text>
+            <GoldButton
+              label="Go to home screen"
+              onPress={() => router.replace("/")}
+              icon="home"
+              style={styles.cta}
+            />
           </GlassCard>
         </View>
       </View>
@@ -73,12 +80,12 @@ const styles = StyleSheet.create({
     lineHeight: 30,
     letterSpacing: -0.3,
   },
-  link: {
-    marginTop: 16,
-    paddingVertical: 6,
-  },
-  linkText: {
+  subtitle: {
     fontSize: 14,
-    letterSpacing: 0.2,
+    lineHeight: 20,
+    marginTop: 4,
+  },
+  cta: {
+    marginTop: 16,
   },
 });
