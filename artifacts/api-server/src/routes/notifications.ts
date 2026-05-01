@@ -120,4 +120,13 @@ router.post("/test", requireAuth, async (req, res) => {
   }
 });
 
+// EMAIL: plug in here — when the email-reminder channel ships
+// (Task #511 scaffolds the client-side preference but does not send
+// any email today), add a route such as `POST /api/notifications/
+// email-test` that resolves the recipient from `req.user.email`
+// (mirroring the client-side `getEmailReminderAddress` helper) and
+// dispatches via the email provider of choice. No new dependencies
+// or schema changes are needed today; this comment exists so the
+// integration point is obvious when the work resumes.
+
 export default router;

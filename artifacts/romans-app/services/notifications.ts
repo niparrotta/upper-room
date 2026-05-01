@@ -51,6 +51,17 @@ const KEY_PROMPT_SHOWN = "romans_reminder_prompt_shown";
  *  doesn't repeat the same line back-to-back. */
 const KEY_LAST_COPY_KEY = "romans_reminder_last_copy_key";
 
+/** Persists the user's preferred reminder window (Task #511).
+ *  Defaults to `morning` when unset; the scheduler always honors
+ *  this value, randomizing the minute inside the chosen window. */
+const KEY_REMINDER_WINDOW = "romans_reminder_window";
+
+/** Persists the email-reminder preference scaffold (Task #511).
+ *  Defaults to `false`. No email is ever sent today — this key
+ *  exists so a future "Email me too" toggle can be wired up
+ *  without another storage migration. */
+const KEY_EMAIL_REMINDERS_ENABLED = "romans_email_reminders_enabled";
+
 let foregroundHandlerSet = false;
 
 function ensureForegroundHandler() {
@@ -327,45 +338,43 @@ function randomTimeInWindow(
 
 /**
  * Compute the next eligible reminder fire time + window, given the
- * current device-local time and whether the user has already listened
- * today.
+ * current device-local time, whether the user has already listened
+ * today, and the user's preferred window.
  *
+ *   • Always schedule into the user's preferred window.
  *   • If the user has NOT listened today and `now` is before the
- *     end of today's last window, schedule for the next remaining
- *     window today.
- *   • Otherwise schedule for tomorrow's morning window.
+ *     end of the preferred window today, schedule today.
+ *   • Otherwise (already listened, or past today's preferred window)
+ *     schedule for tomorrow's preferred window.
  */
 function computeNextWindow(
   now: Date,
   alreadyListenedToday: boolean,
+  preferredWindow: ReminderWindow,
 ): { fireAt: Date; window: ReminderWindow } {
   const hour = now.getHours();
-  if (!alreadyListenedToday) {
-    for (const w of WINDOW_ORDER) {
-      const { end } = WINDOWS[w];
-      if (hour < end) {
-        const fireAt = randomTimeInWindow(now, w);
-        // If the random minute landed in the past (e.g. now=08:30,
-        // window=morning [7,10), random=08:10), bump to a fresh
-        // random minute strictly after `now`.
-        if (fireAt.getTime() <= now.getTime()) {
-          const minRemaining = (WINDOWS[w].end - hour) * 60;
-          const minutesAhead = Math.max(
-            1,
-            Math.floor(Math.random() * Math.max(1, minRemaining)),
-          );
-          fireAt.setTime(now.getTime() + minutesAhead * 60 * 1000);
-        }
-        return { fireAt, window: w };
-      }
+  const { end } = WINDOWS[preferredWindow];
+  if (!alreadyListenedToday && hour < end) {
+    const fireAt = randomTimeInWindow(now, preferredWindow);
+    // If the random minute landed in the past (e.g. now=08:30,
+    // window=morning [7,10), random=08:10), bump to a fresh
+    // random minute strictly after `now`.
+    if (fireAt.getTime() <= now.getTime()) {
+      const minRemaining = (end - hour) * 60;
+      const minutesAhead = Math.max(
+        1,
+        Math.floor(Math.random() * Math.max(1, minRemaining)),
+      );
+      fireAt.setTime(now.getTime() + minutesAhead * 60 * 1000);
     }
+    return { fireAt, window: preferredWindow };
   }
-  // Either already listened today, or past tonight's window.
-  // Schedule for tomorrow morning.
+  // Either already listened today, or past today's preferred window.
+  // Schedule for tomorrow at the preferred window.
   const tomorrow = new Date(now);
   tomorrow.setDate(tomorrow.getDate() + 1);
-  const fireAt = randomTimeInWindow(tomorrow, "morning");
-  return { fireAt, window: "morning" };
+  const fireAt = randomTimeInWindow(tomorrow, preferredWindow);
+  return { fireAt, window: preferredWindow };
 }
 
 /** Cancel every pending local notification owned by the smart-reminder
@@ -442,6 +451,92 @@ export async function setRemindersEnabled(enabled: boolean): Promise<void> {
   } catch {
     // best effort
   }
+}
+
+/**
+ * Reminder-window preference (Task #511).
+ *
+ *   • `getReminderWindow()` — returns the persisted window, defaulting
+ *     to `"morning"` when unset or unreadable.
+ *   • `setReminderWindow(window)` — persists the new value AND triggers
+ *     an immediate cancel-and-reschedule so the next reminder lands in
+ *     the freshly chosen window. Pass `hasOwnVoice` so the
+ *     personalization pool stays correct after the change.
+ */
+export async function getReminderWindow(): Promise<ReminderWindow> {
+  try {
+    const v = await AsyncStorage.getItem(KEY_REMINDER_WINDOW);
+    if (v === "morning" || v === "afternoon" || v === "night") return v;
+    return "morning";
+  } catch {
+    return "morning";
+  }
+}
+
+export async function setReminderWindow(
+  window: ReminderWindow,
+  opts?: { hasOwnVoice?: boolean },
+): Promise<void> {
+  try {
+    await AsyncStorage.setItem(KEY_REMINDER_WINDOW, window);
+  } catch {
+    // best effort
+  }
+  // Immediate reschedule so the user sees the change land without
+  // waiting for the next foreground transition. If the user is opted
+  // out (or OS permission is denied) `scheduleNextSmartReminder`
+  // safely no-ops after cancelling any stale pending reminder.
+  await scheduleNextSmartReminder({
+    hasOwnVoice: Boolean(opts?.hasOwnVoice),
+  });
+}
+
+/**
+ * Email-reminder preference scaffold (Task #511).
+ *
+ * No email is sent today. These helpers exist so a future channel can
+ * be wired up without another storage migration. The Profile UI does
+ * not yet expose a toggle for this — see the `// EMAIL: plug in here`
+ * markers below for the three integration points (preference UI,
+ * scheduler dispatch, server-side send).
+ */
+export async function getEmailRemindersEnabled(): Promise<boolean> {
+  try {
+    return (await AsyncStorage.getItem(KEY_EMAIL_REMINDERS_ENABLED)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export async function setEmailRemindersEnabled(
+  enabled: boolean,
+): Promise<void> {
+  try {
+    await AsyncStorage.setItem(
+      KEY_EMAIL_REMINDERS_ENABLED,
+      enabled ? "1" : "0",
+    );
+  } catch {
+    // best effort
+  }
+}
+
+/**
+ * Resolve the email address future email reminders would target.
+ * Currently just returns the signed-in user's existing email — we do
+ * not collect a separate "send reminders to" address. Returns `null`
+ * for signed-out users or users without an email on file.
+ *
+ * EMAIL: plug in here — when the email channel is wired up, the
+ * server-side send path should fall back to this helper to resolve the
+ * recipient.
+ */
+export function getEmailReminderAddress(
+  user: { email?: string | null } | null | undefined,
+): string | null {
+  const email = user?.email;
+  if (typeof email !== "string" || email.length === 0) return null;
+  return email;
 }
 
 /** Whether the calm in-app permission prompt has been shown to (and
@@ -541,7 +636,12 @@ export async function scheduleNextSmartReminder(opts: {
 
     const now = new Date();
     const listenedToday = await hasListenedToday(now);
-    const { fireAt, window } = computeNextWindow(now, listenedToday);
+    const preferredWindow = await getReminderWindow();
+    const { fireAt, window } = computeNextWindow(
+      now,
+      listenedToday,
+      preferredWindow,
+    );
     const missed = await consecutiveMissedDays(now);
     // Brand new user (never listened) → standard time-of-day copy.
     // Returning user with 3+ missed days → reactivation pool.
@@ -585,6 +685,12 @@ export async function scheduleNextSmartReminder(opts: {
         ...(Platform.OS === "android" ? { channelId: "default" } : {}),
       } as Notifications.TimeIntervalTriggerInput,
     });
+
+    // EMAIL: plug in here — when the email channel is wired up, dispatch
+    // a parallel email to the signed-in user's `getEmailReminderAddress`
+    // for the same `copy` payload, gated on `getEmailRemindersEnabled()`.
+    // Today this is intentionally a no-op so the local notification
+    // pipeline stays the only side effect.
 
     try {
       await AsyncStorage.setItem(KEY_LAST_COPY_KEY, key);

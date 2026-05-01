@@ -70,11 +70,15 @@ import {
   enableSmartReminders,
   getNotificationPermissionStatus,
   getReminderPromptShown,
+  getReminderWindow,
   getRemindersPreference,
   markReminderPromptShown,
+  setReminderWindow,
 } from "@/services/notifications";
 import {
   PROFILE_REMINDERS_COPY,
+  REMINDER_WINDOW_LABELS,
+  type ReminderWindow,
 } from "@/services/notificationsCopy";
 
 // LayoutAnimation needs to be opted in on Android so the collapsible Plan
@@ -1094,15 +1098,28 @@ export default function ProfileScreen() {
   const [remindersOn, setRemindersOn] = useState(false);
   const [remindersBusy, setRemindersBusy] = useState(false);
   const [promptVisible, setPromptVisible] = useState(false);
+  // Reminder-window selector + OS push permission status (Task #511).
+  // Both are loaded once on mount alongside the existing preference
+  // read; the window selector is also re-saved + reschedules on every
+  // pick. `pushStatus` reads the live OS tri-state ("granted" /
+  // "denied" / "undetermined") so the Profile row can stay honest
+  // about whether a notification would actually fire.
+  const [reminderWindow, setReminderWindowState] =
+    useState<ReminderWindow>("morning");
+  const [windowBusy, setWindowBusy] = useState(false);
+  const [pushStatus, setPushStatus] = useState<
+    "granted" | "denied" | "undetermined"
+  >("undetermined");
   const hasOwnVoice = Boolean(user?.customVoiceId);
 
   useEffect(() => {
     if (Platform.OS === "web") return;
     let cancelled = false;
     (async () => {
-      const [pref, status] = await Promise.all([
+      const [pref, status, window] = await Promise.all([
         getRemindersPreference(),
         getNotificationPermissionStatus(),
+        getReminderWindow(),
       ]);
       if (cancelled) return;
       // Show ON when the user is on the default-on path (`unset`) or
@@ -1112,6 +1129,14 @@ export default function ProfileScreen() {
       const effectiveOn =
         (pref === "unset" || pref === "on") && status === "granted";
       setRemindersOn(effectiveOn);
+      setReminderWindowState(window);
+      setPushStatus(
+        status === "granted"
+          ? "granted"
+          : status === "denied"
+            ? "denied"
+            : "undetermined",
+      );
     })();
     return () => {
       cancelled = true;
@@ -1157,6 +1182,13 @@ export default function ProfileScreen() {
     try {
       const status = await enableSmartReminders({ hasOwnVoice });
       setRemindersOn(status === "granted");
+      setPushStatus(
+        status === "granted"
+          ? "granted"
+          : status === "denied"
+            ? "denied"
+            : "undetermined",
+      );
     } finally {
       setRemindersBusy(false);
     }
@@ -1176,6 +1208,13 @@ export default function ProfileScreen() {
         if (next) {
           await markReminderPromptShown();
           const status = await enableSmartReminders({ hasOwnVoice });
+          setPushStatus(
+            status === "granted"
+              ? "granted"
+              : status === "denied"
+                ? "denied"
+                : "undetermined",
+          );
           if (status === "granted") {
             setRemindersOn(true);
           } else {
@@ -1207,6 +1246,40 @@ export default function ProfileScreen() {
     },
     [hasOwnVoice, remindersBusy],
   );
+
+  // Window selector handler. Persists the new pick and immediately
+  // reschedules so the next reminder lands in the chosen window
+  // without waiting for the next foreground transition. Optimistic
+  // UI: state flips first so the row never feels laggy; on failure
+  // we re-read from storage to converge.
+  const handleSelectWindow = useCallback(
+    async (next: ReminderWindow) => {
+      if (windowBusy) return;
+      if (next === reminderWindow) return;
+      Haptics.selectionAsync();
+      const previous = reminderWindow;
+      setReminderWindowState(next);
+      setWindowBusy(true);
+      try {
+        await setReminderWindow(next, { hasOwnVoice });
+      } catch {
+        setReminderWindowState(previous);
+      } finally {
+        setWindowBusy(false);
+      }
+    },
+    [hasOwnVoice, reminderWindow, windowBusy],
+  );
+
+  // Open the OS Settings app so a user with denied notification
+  // permission can flip it back on. iOS / Android handle this
+  // identically via `Linking.openSettings`. We deliberately swallow
+  // errors — the worst case is a no-op, which is fine for a Settings
+  // shortcut.
+  const handleOpenNotificationSettings = useCallback(() => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    Linking.openSettings().catch(() => {});
+  }, []);
 
   const isOwner = isOwnerEmail(user?.email);
   const openMeditationsAdmin = () => {
@@ -2303,12 +2376,13 @@ export default function ProfileScreen() {
             </>
             ) : null}
 
-            {/* Daily reminders (Task #371). Calm, opt-in toggle that
-                schedules one local notification per day in a smart
-                window (morning/afternoon/night), skipping days the
-                user has already listened. The OS permission sheet
-                fires only when the user flips the toggle ON for the
-                first time — never speculatively. */}
+            {/* Notifications & Reminders (Task #511). The original
+                opt-in toggle (Task #371 / default-on rollout #485)
+                still leads the section; below it sit the new
+                reminder-window selector and the OS push-permission
+                status row. Web stays a no-op — neither local
+                notifications nor `Linking.openSettings` make sense
+                there. */}
             {Platform.OS !== "web" ? (
               <>
                 <SectionHeader
@@ -2371,6 +2445,213 @@ export default function ProfileScreen() {
                       accessibilityLabel="Toggle daily reminders"
                     />
                   </View>
+
+                  {/* Reminder window selector. Three calm rows that
+                      reflect the WINDOWS table in services/notifications.ts.
+                      Picking a row persists the choice and immediately
+                      reschedules — see `handleSelectWindow`. */}
+                  <View style={styles.reminderDivider} />
+                  <View style={styles.reminderSubsection}>
+                    <Text
+                      style={[
+                        styles.cardTitle,
+                        {
+                          color: colors.cream,
+                          fontFamily: "Inter_600SemiBold",
+                        },
+                      ]}
+                    >
+                      {PROFILE_REMINDERS_COPY.windowSectionTitle}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.cardBody,
+                        {
+                          color: colors.creamMuted,
+                          fontFamily: "Inter_400Regular",
+                        },
+                      ]}
+                    >
+                      {PROFILE_REMINDERS_COPY.windowSectionBody}
+                    </Text>
+                    <View style={styles.windowOptions}>
+                      {(
+                        ["morning", "afternoon", "night"] as ReminderWindow[]
+                      ).map((w) => {
+                        const active = reminderWindow === w;
+                        const label = REMINDER_WINDOW_LABELS[w];
+                        return (
+                          <Pressable
+                            key={w}
+                            onPress={() => handleSelectWindow(w)}
+                            disabled={windowBusy}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: active }}
+                            accessibilityLabel={`Set reminder time to ${label.title} ${label.range}`}
+                            style={({ pressed }) => [
+                              styles.windowOption,
+                              {
+                                backgroundColor: active
+                                  ? "rgba(212,175,55,0.18)"
+                                  : "rgba(255,255,255,0.04)",
+                                borderColor: active
+                                  ? colors.gold
+                                  : "rgba(255,255,255,0.18)",
+                                opacity: pressed ? 0.85 : 1,
+                              },
+                            ]}
+                          >
+                            <View style={styles.windowOptionText}>
+                              <Text
+                                style={[
+                                  styles.windowOptionTitle,
+                                  {
+                                    color: colors.cream,
+                                    fontFamily: active
+                                      ? "Inter_600SemiBold"
+                                      : "Inter_500Medium",
+                                  },
+                                ]}
+                              >
+                                {label.title}
+                              </Text>
+                              <Text
+                                style={[
+                                  styles.windowOptionRange,
+                                  {
+                                    color: colors.creamMuted,
+                                    fontFamily: "Inter_400Regular",
+                                  },
+                                ]}
+                              >
+                                {label.range}
+                              </Text>
+                            </View>
+                            {active ? (
+                              <Feather
+                                name="check"
+                                size={16}
+                                color={colors.gold}
+                              />
+                            ) : null}
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+
+                  {/* OS push-permission status row. Reads the live
+                      tri-state so users can see at a glance whether a
+                      reminder would actually fire — and tap "Open
+                      Settings" to flip the OS-level switch back on
+                      when it's been denied. */}
+                  <View style={styles.reminderDivider} />
+                  <View style={styles.reminderSubsection}>
+                    <View style={styles.reminderRow}>
+                      <View style={styles.reminderRowText}>
+                        <Text
+                          style={[
+                            styles.cardTitle,
+                            {
+                              color: colors.cream,
+                              fontFamily: "Inter_600SemiBold",
+                            },
+                          ]}
+                        >
+                          {PROFILE_REMINDERS_COPY.pushSectionTitle}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.cardBody,
+                            {
+                              color: colors.creamMuted,
+                              fontFamily: "Inter_400Regular",
+                            },
+                          ]}
+                        >
+                          {pushStatus === "granted"
+                            ? PROFILE_REMINDERS_COPY.pushHelperAllowed
+                            : pushStatus === "denied"
+                              ? PROFILE_REMINDERS_COPY.pushHelperNotAllowed
+                              : PROFILE_REMINDERS_COPY.pushHelperNotAsked}
+                        </Text>
+                      </View>
+                      <View
+                        style={[
+                          styles.pushStatusPill,
+                          {
+                            backgroundColor:
+                              pushStatus === "granted"
+                                ? "rgba(212,175,55,0.18)"
+                                : "rgba(255,255,255,0.06)",
+                            borderColor:
+                              pushStatus === "granted"
+                                ? colors.gold
+                                : "rgba(255,255,255,0.18)",
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.pushStatusPillText,
+                            {
+                              color:
+                                pushStatus === "granted"
+                                  ? colors.gold
+                                  : colors.creamMuted,
+                              fontFamily: "Inter_600SemiBold",
+                            },
+                          ]}
+                        >
+                          {pushStatus === "granted"
+                            ? PROFILE_REMINDERS_COPY.pushStatusAllowed
+                            : pushStatus === "denied"
+                              ? PROFILE_REMINDERS_COPY.pushStatusNotAllowed
+                              : PROFILE_REMINDERS_COPY.pushStatusNotAsked}
+                        </Text>
+                      </View>
+                    </View>
+                    {pushStatus === "denied" ? (
+                      <Pressable
+                        onPress={handleOpenNotificationSettings}
+                        accessibilityRole="button"
+                        accessibilityLabel="Open notification settings"
+                        style={({ pressed }) => [
+                          styles.btnSecondary,
+                          {
+                            backgroundColor: "rgba(255,255,255,0.04)",
+                            borderColor: "rgba(255,255,255,0.18)",
+                            borderWidth: 1,
+                            opacity: pressed ? 0.85 : 1,
+                          },
+                        ]}
+                      >
+                        <Feather
+                          name="settings"
+                          size={14}
+                          color={colors.cream}
+                        />
+                        <Text
+                          style={[
+                            styles.btnSecondaryText,
+                            {
+                              color: colors.cream,
+                              fontFamily: "Inter_600SemiBold",
+                            },
+                          ]}
+                        >
+                          {PROFILE_REMINDERS_COPY.pushOpenSettings}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+
+                  {/* EMAIL: plug in here — when the email channel is
+                      wired up, render an additional toggle row below
+                      that calls `setEmailRemindersEnabled` and reads
+                      `getEmailRemindersEnabled()`. The recipient
+                      address is resolved server-side from the signed-in
+                      user's email (see `getEmailReminderAddress`). */}
                 </View>
               </>
             ) : null}
@@ -3360,6 +3641,37 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   reminderRowText: { flex: 1, gap: 4 },
+  // Subdued separator between the toggle / window-picker /
+  // permission-status subsections inside the single Reminders card,
+  // so each subsection reads as its own block without splitting them
+  // into separate cards (Task #511).
+  reminderDivider: {
+    height: 1,
+    backgroundColor: "rgba(255,255,255,0.08)",
+    marginVertical: 4,
+  },
+  reminderSubsection: { gap: 10 },
+  windowOptions: { gap: 8 },
+  windowOption: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  windowOptionText: { flex: 1, gap: 2 },
+  windowOptionTitle: { fontSize: 14, letterSpacing: -0.1 },
+  windowOptionRange: { fontSize: 12, lineHeight: 16 },
+  pushStatusPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  pushStatusPillText: { fontSize: 11, letterSpacing: 0.2 },
   voiceCard: {
     flex: 1,
     padding: 14,

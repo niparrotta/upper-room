@@ -37,6 +37,22 @@ export interface PickMessageInput {
   lastUsedKey?: string | null;
 }
 
+/**
+ * Baseline default copy. Always eligible (alongside the window-aware
+ * and reactivation variants) so the selector can occasionally land on
+ * a calm, generic line — and so the very first reminder for a brand
+ * new user always has something safe to fall back on.
+ */
+export const BASELINE_COPY: NotificationCopy = {
+  title: "Time for renewal",
+  body: "Take 10 minutes to renew your mind today.",
+};
+
+/** Stable key for the baseline copy. Surfaced via `pickMessage` so
+ *  callers can persist it as `lastUsedKey` and avoid back-to-back
+ *  repeats of the same baseline line. */
+export const BASELINE_COPY_KEY = "baseline.0";
+
 export interface PickMessageResult {
   copy: NotificationCopy;
   /** Stable identifier for the chosen line. Persist this and pass it
@@ -210,6 +226,12 @@ function buildCandidates(input: PickMessageInput): KeyedCopy[] {
       out.push({ ...c, key: `${poolName}.no.${i}` });
     });
   }
+  // Always make the baseline default available alongside the
+  // window-aware variants so the selector can occasionally land on
+  // it. Surfaced under a stable, pool-independent key so the
+  // "don't repeat the same line back-to-back" guard works across
+  // window changes too.
+  out.push({ ...BASELINE_COPY, key: BASELINE_COPY_KEY });
   return out;
 }
 
@@ -224,13 +246,10 @@ export function pickMessage(input: PickMessageInput): PickMessageResult {
   const candidates = buildCandidates(input);
   if (candidates.length === 0) {
     // Defensive — should never happen because every pool has at
-    // least 3 base lines. Fall back to a calm generic line so a
-    // future copy-pool edit can't crash the scheduler.
-    const fallback: NotificationCopy = {
-      title: "Renew your mind",
-      body: "A few minutes of peace is waiting for you.",
-    };
-    return { copy: fallback, key: "fallback.0" };
+    // least 3 base lines + the always-included baseline default.
+    // Fall back to the baseline so a future copy-pool edit can't
+    // crash the scheduler.
+    return { copy: BASELINE_COPY, key: BASELINE_COPY_KEY };
   }
   const pool =
     candidates.length > 1 && input.lastUsedKey
@@ -253,9 +272,35 @@ export const PROMPT_COPY = {
 } as const;
 
 export const PROFILE_REMINDERS_COPY = {
-  sectionTitle: "Daily reminders",
+  sectionTitle: "Notifications & Reminders",
   sectionBody:
     "Daily reminders help you return to peace when life gets noisy.",
   toggleLabelOn: "Reminders on",
   toggleLabelOff: "Reminders off",
+  windowSectionTitle: "Reminder time",
+  windowSectionBody:
+    "Pick when you'd like your daily reminder to arrive.",
+  pushSectionTitle: "Push notifications",
+  pushStatusAllowed: "Allowed",
+  pushStatusNotAllowed: "Not allowed",
+  pushStatusNotAsked: "Not yet asked",
+  pushHelperAllowed:
+    "Romans 12:2 can send you peaceful reminders.",
+  pushHelperNotAllowed:
+    "Notifications are turned off for Romans 12:2 in your device settings.",
+  pushHelperNotAsked:
+    "We'll ask the next time you turn reminders on.",
+  pushOpenSettings: "Open Settings",
 } as const;
+
+/** Human-readable labels for the three reminder windows. Mirrors the
+ *  `ReminderWindow` union exported above so the Profile UI can render
+ *  the picker without re-stating the hour ranges. */
+export const REMINDER_WINDOW_LABELS: Record<
+  ReminderWindow,
+  { title: string; range: string }
+> = {
+  morning: { title: "Morning", range: "7–10am" },
+  afternoon: { title: "Afternoon", range: "12–5pm" },
+  night: { title: "Night", range: "8–11pm" },
+};
