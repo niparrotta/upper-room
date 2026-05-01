@@ -6,7 +6,6 @@ import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import React from "react";
 import {
   ActivityIndicator,
-  Image,
   LayoutAnimation,
   Platform,
   Pressable,

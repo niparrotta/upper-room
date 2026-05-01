@@ -5,7 +5,6 @@ import { useRouter } from "expo-router";
 import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import React, { useState } from "react";
 import {
-  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,

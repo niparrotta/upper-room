@@ -5,7 +5,6 @@ import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import { useRouter } from "expo-router";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Image,
   LayoutChangeEvent,
   Modal,
   Platform,

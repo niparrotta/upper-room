@@ -21,7 +21,6 @@
 
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
-import { LinearGradient } from "expo-linear-gradient";
 import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -29,7 +28,6 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
-  Image,
   Modal,
   Platform,
   Pressable,

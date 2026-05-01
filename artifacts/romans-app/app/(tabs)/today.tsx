@@ -24,7 +24,6 @@ import React from "react";
 import {
   Animated,
   Easing,
-  Image,
   Platform,
   Pressable,
   ScrollView,

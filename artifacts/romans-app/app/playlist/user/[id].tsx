@@ -6,7 +6,6 @@ import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import React, { useCallback, useMemo, useState } from "react";
 import {
   Alert,
-  Image,
   Platform,
   Pressable,
   ScrollView,

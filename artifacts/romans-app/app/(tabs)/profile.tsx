@@ -10,7 +10,6 @@
 
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
-import { LinearGradient } from "expo-linear-gradient";
 import {
   useFocusEffect,
   useLocalSearchParams,
@@ -20,7 +19,6 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Image,
   LayoutAnimation,
   Linking,
   Platform,
