@@ -12,21 +12,15 @@
  */
 
 import { Feather } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  Image,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollViewCompat";
+import { GlassCard } from "@/components/ui/GlassCard";
+import { GoldButton } from "@/components/ui/GoldButton";
+import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
 import { apiResetPassword, isApiHttpError } from "@/services/api";
@@ -94,19 +88,7 @@ export default function ResetPasswordScreen() {
 
   return (
     <View style={styles.host}>
-      <Image
-        source={require("@/assets/images/meditation_bg.png")}
-        style={StyleSheet.absoluteFillObject}
-        resizeMode="cover"
-      />
-      <LinearGradient
-        colors={[
-          "rgba(10,14,26,0.78)",
-          "rgba(10,14,26,0.92)",
-          "rgba(10,14,26,0.98)",
-        ]}
-        style={StyleSheet.absoluteFillObject}
-      />
+      <PremiumBackground />
       <SafeAreaView style={styles.safe}>
         <KeyboardAwareScrollViewCompat
           contentContainerStyle={styles.scroll}
@@ -150,47 +132,31 @@ export default function ResetPasswordScreen() {
                 {linkInvalid ??
                   "The link may have expired, already been used, or been altered. Request a new one to continue."}
               </Text>
-              <Pressable
-                onPress={() => router.replace("/upgrade/forgot-password")}
-                style={({ pressed }) => [
-                  styles.cta,
-                  {
-                    backgroundColor: colors.gold,
-                    opacity: pressed ? 0.85 : 1,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.ctaText,
-                    {
-                      color: colors.deepNavy,
-                      fontFamily: "Inter_600SemiBold",
-                    },
+              <GlassCard padded lifted>
+                <GoldButton
+                  label="Request a new link"
+                  onPress={() => router.replace("/upgrade/forgot-password")}
+                />
+                <Pressable
+                  onPress={() => router.replace("/")}
+                  style={({ pressed }) => [
+                    styles.linkRow,
+                    { opacity: pressed ? 0.7 : 1 },
                   ]}
                 >
-                  Request a new link
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => router.replace("/")}
-                style={({ pressed }) => [
-                  styles.linkRow,
-                  { opacity: pressed ? 0.7 : 1 },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.linkText,
-                    {
-                      color: colors.creamMuted,
-                      fontFamily: "Inter_500Medium",
-                    },
-                  ]}
-                >
-                  Back to home
-                </Text>
-              </Pressable>
+                  <Text
+                    style={[
+                      styles.linkText,
+                      {
+                        color: colors.creamMuted,
+                        fontFamily: "Inter_500Medium",
+                      },
+                    ]}
+                  >
+                    Back to home
+                  </Text>
+                </Pressable>
+              </GlassCard>
             </View>
           ) : (
             <View>
@@ -211,111 +177,92 @@ export default function ResetPasswordScreen() {
                   },
                 ]}
               >
-                Enter a new password (at least 6 characters). You'll be
-                signed in automatically once it's set.
+                Enter a new password (at least 6 characters). You'll be signed
+                in automatically once it's set.
               </Text>
 
-              <View style={styles.formGroup}>
-                <Text
-                  style={[
-                    styles.label,
-                    {
-                      color: colors.creamMuted,
-                      fontFamily: "Inter_600SemiBold",
-                    },
-                  ]}
-                >
-                  New password
-                </Text>
-                <TextInput
-                  value={password}
-                  onChangeText={setPassword}
-                  secureTextEntry
-                  placeholder="At least 6 characters"
-                  placeholderTextColor={colors.mutedForeground}
-                  style={[
-                    styles.input,
-                    {
-                      color: colors.cream,
-                      backgroundColor: "rgba(255,255,255,0.04)",
-                      borderColor: "rgba(212,175,55,0.28)",
-                      fontFamily: "Inter_500Medium",
-                    },
-                  ]}
-                />
-              </View>
-
-              <View style={styles.formGroup}>
-                <Text
-                  style={[
-                    styles.label,
-                    {
-                      color: colors.creamMuted,
-                      fontFamily: "Inter_600SemiBold",
-                    },
-                  ]}
-                >
-                  Confirm password
-                </Text>
-                <TextInput
-                  value={confirm}
-                  onChangeText={setConfirm}
-                  secureTextEntry
-                  placeholder="Re-enter new password"
-                  placeholderTextColor={colors.mutedForeground}
-                  style={[
-                    styles.input,
-                    {
-                      color: colors.cream,
-                      backgroundColor: "rgba(255,255,255,0.04)",
-                      borderColor: "rgba(212,175,55,0.28)",
-                      fontFamily: "Inter_500Medium",
-                    },
-                  ]}
-                />
-              </View>
-
-              {error ? (
-                <Text
-                  style={[
-                    styles.error,
-                    {
-                      color: colors.destructive,
-                      fontFamily: "Inter_400Regular",
-                    },
-                  ]}
-                >
-                  {error}
-                </Text>
-              ) : null}
-
-              <Pressable
-                onPress={submit}
-                disabled={busy}
-                style={({ pressed }) => [
-                  styles.cta,
-                  {
-                    backgroundColor: colors.gold,
-                    opacity: busy ? 0.6 : pressed ? 0.85 : 1,
-                  },
-                ]}
-              >
-                {busy ? (
-                  <ActivityIndicator color={colors.deepNavy} />
-                ) : (
+              <GlassCard padded lifted>
+                <View style={styles.formGroup}>
                   <Text
                     style={[
-                      styles.ctaText,
+                      styles.label,
                       {
-                        color: colors.deepNavy,
+                        color: colors.creamMuted,
                         fontFamily: "Inter_600SemiBold",
                       },
                     ]}
                   >
-                    Set new password
+                    New password
                   </Text>
-                )}
-              </Pressable>
+                  <TextInput
+                    value={password}
+                    onChangeText={setPassword}
+                    secureTextEntry
+                    placeholder="At least 6 characters"
+                    placeholderTextColor={colors.mutedForeground}
+                    style={[
+                      styles.input,
+                      {
+                        color: colors.cream,
+                        backgroundColor: "rgba(255,255,255,0.04)",
+                        borderColor: "rgba(212,175,55,0.28)",
+                        fontFamily: "Inter_500Medium",
+                      },
+                    ]}
+                  />
+                </View>
+
+                <View style={styles.formGroup}>
+                  <Text
+                    style={[
+                      styles.label,
+                      {
+                        color: colors.creamMuted,
+                        fontFamily: "Inter_600SemiBold",
+                      },
+                    ]}
+                  >
+                    Confirm password
+                  </Text>
+                  <TextInput
+                    value={confirm}
+                    onChangeText={setConfirm}
+                    secureTextEntry
+                    placeholder="Re-enter new password"
+                    placeholderTextColor={colors.mutedForeground}
+                    style={[
+                      styles.input,
+                      {
+                        color: colors.cream,
+                        backgroundColor: "rgba(255,255,255,0.04)",
+                        borderColor: "rgba(212,175,55,0.28)",
+                        fontFamily: "Inter_500Medium",
+                      },
+                    ]}
+                  />
+                </View>
+
+                {error ? (
+                  <Text
+                    style={[
+                      styles.error,
+                      {
+                        color: colors.destructive,
+                        fontFamily: "Inter_400Regular",
+                      },
+                    ]}
+                  >
+                    {error}
+                  </Text>
+                ) : null}
+
+                <GoldButton
+                  label="Set new password"
+                  onPress={submit}
+                  busy={busy}
+                  style={{ marginTop: 12 }}
+                />
+              </GlassCard>
             </View>
           )}
         </KeyboardAwareScrollViewCompat>
@@ -343,7 +290,12 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginBottom: 16,
   },
-  title: { fontSize: 28, lineHeight: 34, letterSpacing: -0.3, marginBottom: 12 },
+  title: {
+    fontSize: 28,
+    lineHeight: 34,
+    letterSpacing: -0.3,
+    marginBottom: 12,
+  },
   subtitle: { fontSize: 15, lineHeight: 22, marginBottom: 24 },
   formGroup: { marginBottom: 16 },
   label: { fontSize: 12, letterSpacing: 1.2, marginBottom: 8 },
@@ -355,13 +307,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   error: { fontSize: 14, marginBottom: 12 },
-  cta: {
-    paddingVertical: 16,
-    borderRadius: 14,
-    alignItems: "center",
-    marginTop: 12,
-  },
-  ctaText: { fontSize: 16, letterSpacing: 0.2 },
   linkRow: { paddingVertical: 16, alignItems: "center" },
   linkText: { fontSize: 14 },
 });

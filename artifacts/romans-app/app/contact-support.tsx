@@ -29,12 +29,9 @@
 
 import { Feather } from "@expo/vector-icons";
 import Constants from "expo-constants";
-import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  ActivityIndicator,
-  Image,
   Platform,
   Pressable,
   StyleSheet,
@@ -45,6 +42,9 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollViewCompat";
+import { GlassCard } from "@/components/ui/GlassCard";
+import { GoldButton } from "@/components/ui/GoldButton";
+import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
 import { apiSubmitSupport, isApiHttpError } from "@/services/api";
@@ -218,15 +218,7 @@ export default function ContactSupportScreen() {
 
   return (
     <View style={styles.host}>
-      <Image
-        source={require("@/assets/images/meditation_bg.png")}
-        style={StyleSheet.absoluteFillObject}
-        resizeMode="cover"
-      />
-      <LinearGradient
-        colors={["rgba(11,17,32,0.55)", "rgba(11,17,32,0.92)"]}
-        style={StyleSheet.absoluteFillObject}
-      />
+      <PremiumBackground />
       <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
         <View style={styles.header}>
           <Pressable
@@ -267,15 +259,7 @@ export default function ContactSupportScreen() {
           keyboardShouldPersistTaps="handled"
         >
           {submitted ? (
-            <View
-              style={[
-                styles.card,
-                {
-                  backgroundColor: "rgba(255,255,255,0.04)",
-                  borderColor: "rgba(212,175,55,0.40)",
-                },
-              ]}
-            >
+            <GlassCard emphasis padded lifted style={styles.cardGap}>
               <View
                 style={[
                   styles.successIcon,
@@ -304,29 +288,12 @@ export default function ContactSupportScreen() {
                 Your message has been delivered. We typically reply within a
                 couple of days at the email you provided.
               </Text>
-              <Pressable
+              <GoldButton
+                label="Send another message"
+                icon="edit-3"
                 onPress={handleSendAnother}
-                accessibilityRole="button"
                 accessibilityLabel="Send another message"
-                style={({ pressed }) => [
-                  styles.cta,
-                  {
-                    backgroundColor: "rgba(212,175,55,0.16)",
-                    borderColor: colors.gold,
-                    opacity: pressed ? 0.85 : 1,
-                  },
-                ]}
-              >
-                <Feather name="edit-3" size={16} color={colors.gold} />
-                <Text
-                  style={[
-                    styles.ctaText,
-                    { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-                  ]}
-                >
-                  Send another message
-                </Text>
-              </Pressable>
+              />
               <Pressable
                 onPress={close}
                 accessibilityRole="button"
@@ -348,17 +315,9 @@ export default function ContactSupportScreen() {
                   Done
                 </Text>
               </Pressable>
-            </View>
+            </GlassCard>
           ) : (
-            <View
-              style={[
-                styles.card,
-                {
-                  backgroundColor: "rgba(255,255,255,0.04)",
-                  borderColor: "rgba(212,175,55,0.30)",
-                },
-              ]}
-            >
+            <GlassCard padded lifted style={styles.cardGap}>
               <Text
                 style={[
                   styles.cardTitle,
@@ -373,8 +332,8 @@ export default function ContactSupportScreen() {
                   { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
                 ]}
               >
-                Questions, feedback, bugs — anything at all. We'll reply at
-                the email you leave below.
+                Questions, feedback, bugs — anything at all. We'll reply at the
+                email you leave below.
               </Text>
 
               <Text
@@ -413,7 +372,10 @@ export default function ContactSupportScreen() {
                 <Text
                   style={[
                     styles.errorText,
-                    { color: colors.destructive, fontFamily: "Inter_500Medium" },
+                    {
+                      color: colors.destructive,
+                      fontFamily: "Inter_500Medium",
+                    },
                   ]}
                 >
                   {nameError}
@@ -457,7 +419,10 @@ export default function ContactSupportScreen() {
                 <Text
                   style={[
                     styles.errorText,
-                    { color: colors.destructive, fontFamily: "Inter_500Medium" },
+                    {
+                      color: colors.destructive,
+                      fontFamily: "Inter_500Medium",
+                    },
                   ]}
                 >
                   {emailError}
@@ -511,7 +476,10 @@ export default function ContactSupportScreen() {
                 <Text
                   style={[
                     styles.errorText,
-                    { color: colors.destructive, fontFamily: "Inter_500Medium" },
+                    {
+                      color: colors.destructive,
+                      fontFamily: "Inter_500Medium",
+                    },
                   ]}
                 >
                   {messageError}
@@ -544,51 +512,18 @@ export default function ContactSupportScreen() {
                 </View>
               ) : null}
 
-              <Pressable
+              <GoldButton
+                label={submitError ? "Try again" : "Send message"}
+                icon={submitError ? "refresh-cw" : "send"}
                 onPress={handleSubmit}
-                disabled={submitting || !hasContent}
-                accessibilityRole="button"
+                busy={submitting}
+                disabled={!hasContent}
                 accessibilityLabel={
                   submitError ? "Retry sending message" : "Send message"
                 }
-                style={({ pressed }) => [
-                  styles.cta,
-                  {
-                    backgroundColor: "rgba(212,175,55,0.18)",
-                    borderColor: colors.gold,
-                    opacity:
-                      submitting || !hasContent
-                        ? 0.5
-                        : pressed
-                          ? 0.85
-                          : 1,
-                    marginTop: 16,
-                  },
-                ]}
-              >
-                {submitting ? (
-                  <ActivityIndicator size="small" color={colors.gold} />
-                ) : (
-                  <Feather
-                    name={submitError ? "refresh-cw" : "send"}
-                    size={16}
-                    color={colors.gold}
-                  />
-                )}
-                <Text
-                  style={[
-                    styles.ctaText,
-                    { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-                  ]}
-                >
-                  {submitting
-                    ? "Sending…"
-                    : submitError
-                      ? "Try again"
-                      : "Send message"}
-                </Text>
-              </Pressable>
-            </View>
+                style={{ marginTop: 16 }}
+              />
+            </GlassCard>
           )}
         </KeyboardAwareScrollViewCompat>
       </SafeAreaView>
@@ -621,12 +556,7 @@ const styles = StyleSheet.create({
     paddingTop: 4,
     gap: 16,
   },
-  card: {
-    borderRadius: 18,
-    borderWidth: 1,
-    padding: 18,
-    gap: 6,
-  },
+  cardGap: { gap: 6 },
   cardTitle: { fontSize: 19, lineHeight: 25 },
   cardBody: { fontSize: 14, lineHeight: 20, marginBottom: 4 },
   fieldLabel: {
@@ -659,16 +589,6 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   errorBoxText: { fontSize: 13, lineHeight: 18, flex: 1 },
-  cta: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    paddingVertical: 14,
-    borderRadius: 14,
-    borderWidth: 1,
-  },
-  ctaText: { fontSize: 15, letterSpacing: 0.2 },
   secondaryCta: {
     paddingVertical: 12,
     alignItems: "center",
