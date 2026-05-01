@@ -49,41 +49,42 @@ function ClassicTabLayout() {
         tabBarInactiveTintColor: colors.creamMuted,
         headerShown: false,
         tabBarLabelStyle: {
-          fontSize: 11,
-          letterSpacing: 0.4,
-          fontFamily: "Inter_500Medium",
-          marginTop: 2,
+          fontSize: 10.5,
+          letterSpacing: 0.6,
+          fontFamily: "Inter_600SemiBold",
+          marginTop: 4,
         },
         tabBarItemStyle: {
-          paddingTop: 6,
+          paddingTop: 8,
+          paddingBottom: 2,
         },
         tabBarStyle: {
           position: "absolute",
-          backgroundColor: isIOS ? "transparent" : "rgba(7,11,22,0.92)",
+          backgroundColor: isIOS ? "transparent" : "rgba(5,9,18,0.94)",
           borderTopWidth: StyleSheet.hairlineWidth,
-          borderTopColor: "rgba(212,176,113,0.22)",
+          borderTopColor: "rgba(212,176,113,0.20)",
           elevation: 0,
-          ...(isWeb ? { height: 84 } : {}),
+          ...(isWeb ? { height: 88 } : {}),
         },
         tabBarBackground: () =>
           isIOS ? (
             <View style={StyleSheet.absoluteFillObject}>
               <BlurView
-                intensity={92}
+                intensity={100}
                 tint="dark"
                 style={StyleSheet.absoluteFillObject}
               />
               <LinearGradient
                 colors={[
-                  "rgba(7,11,22,0.45)",
-                  "rgba(7,11,22,0.78)",
+                  "rgba(7,11,22,0.55)",
+                  "rgba(5,9,18,0.86)",
                 ]}
                 style={StyleSheet.absoluteFillObject}
               />
               {/* Subtle gold lift along the top edge */}
               <LinearGradient
                 colors={[
-                  "rgba(212,176,113,0.18)",
+                  "rgba(212,176,113,0.22)",
                   "rgba(212,176,113,0)",
                 ]}
                 style={styles.topGlow}
@@ -94,12 +95,12 @@ function ClassicTabLayout() {
               <View
                 style={[
                   StyleSheet.absoluteFillObject,
-                  { backgroundColor: "rgba(7,11,22,0.94)" },
+                  { backgroundColor: "rgba(5,9,18,0.96)" },
                 ]}
               />
               <LinearGradient
                 colors={[
-                  "rgba(212,176,113,0.14)",
+                  "rgba(212,176,113,0.18)",
                   "rgba(212,176,113,0)",
                 ]}
                 style={styles.topGlow}
@@ -183,16 +184,16 @@ function TabIcon({ focused, color, ios, fallback }: TabIconProps) {
         styles.iconWrap,
         focused
           ? {
-              backgroundColor: "rgba(212,176,113,0.14)",
-              borderColor: "rgba(212,176,113,0.35)",
+              backgroundColor: "rgba(212,176,113,0.16)",
+              borderColor: "rgba(212,176,113,0.45)",
             }
           : null,
       ]}
     >
       {isIOS ? (
-        <SymbolView name={ios as never} tintColor={color} size={20} />
+        <SymbolView name={ios as never} tintColor={color} size={21} />
       ) : (
-        <Feather name={fallback} size={20} color={color} />
+        <Feather name={fallback} size={21} color={color} />
       )}
     </View>
   );
@@ -230,9 +231,9 @@ const styles = StyleSheet.create({
     height: 18,
   },
   iconWrap: {
-    width: 42,
-    height: 28,
-    borderRadius: 14,
+    width: 46,
+    height: 30,
+    borderRadius: 15,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: "transparent",
     alignItems: "center",
