@@ -86,13 +86,22 @@ const TODAY_DURATION_MIN = 10;
 // `loopCategoryTimed(category)`. `TodayFocus` is shared with
 // `services/todayPreferences.ts` so the persisted value matches the
 // in-memory shape exactly.
-const FOCUS_OPTIONS: { value: TodayFocus; label: string }[] = [
-  { value: "all", label: "All Meditations" },
+//
+// Task #578 — the page now defaults to a calmer three-chip row
+// (All / Identity / Peace) and tucks the rest behind a small text
+// toggle. The selection behaviour itself is unchanged.
+const DEFAULT_FOCUS_OPTIONS: { value: TodayFocus; label: string }[] = [
+  { value: "all", label: "All" },
   { value: "Identity", label: CATEGORY_LABEL.Identity },
   { value: "Peace", label: CATEGORY_LABEL.Peace },
+];
+const EXTRA_FOCUS_OPTIONS: { value: TodayFocus; label: string }[] = [
   { value: "Anxiety", label: CATEGORY_LABEL.Anxiety },
   { value: "Healing", label: CATEGORY_LABEL.Healing },
 ];
+const EXTRA_FOCUS_VALUES = new Set<TodayFocus>(
+  EXTRA_FOCUS_OPTIONS.map((o) => o.value),
+);
 
 export default function TodayScreen() {
   const colors = useColors();
@@ -115,6 +124,12 @@ export default function TodayScreen() {
   // once at mount via `getTodayFocus()` and then written every time
   // the user picks a different chip — surviving full app restarts.
   const [focus, setFocus] = React.useState<TodayFocus>("all");
+  // Task #578 — extra focus chips (Anxiety, Healing) are tucked
+  // behind a small "More Focus Options" text toggle so the first
+  // screen stays uncluttered. If the persisted focus is one of the
+  // hidden options we expand automatically so the user can see
+  // their current selection without having to hunt for it.
+  const [showAllFocus, setShowAllFocus] = React.useState(false);
   const [renewalComplete, setRenewalComplete] = React.useState(false);
   const [streak, setStreak] = React.useState<StreakSummary>({
     currentStreak: 0,
@@ -171,7 +186,12 @@ export default function TodayScreen() {
     let cancelled = false;
     getTodayFocus()
       .then((stored) => {
-        if (!cancelled) setFocus(stored);
+        if (cancelled) return;
+        setFocus(stored);
+        // Auto-expand the extra focus row if the user had previously
+        // selected one of the hidden options — otherwise their pick
+        // would be invisible on first paint.
+        if (EXTRA_FOCUS_VALUES.has(stored)) setShowAllFocus(true);
       })
       .catch(() => {
         // Best-effort — leave the "all" default in place on read
@@ -403,15 +423,20 @@ export default function TodayScreen() {
   const botPad = baseBotPad + (currentTrack ? MINI_PLAYER_HEIGHT + 16 : 0);
 
   // Derived streak copy — handled here so the JSX stays calm.
-  const hasStreak = streak.currentStreak > 0 || streak.bestStreak > 0;
+  // The merged dashboard card (Task #578) uses the streak headline,
+  // a small completion-status line, and a body sentence that gently
+  // adapts to streak/completion state. All values still come from
+  // the same `streak` summary + `renewalComplete` flag the older
+  // layout used — no new sources.
   const streakHeadline =
     streak.currentStreak > 0
       ? `Day ${streak.currentStreak} Streak`
       : "Day 0 Streak";
-  const streakSupport =
-    streak.currentStreak > 0
-      ? `Best: ${streak.bestStreak} ${streak.bestStreak === 1 ? "day" : "days"}`
-      : "Start your journey today";
+  const dashBody = renewalComplete
+    ? "You've renewed today."
+    : streak.currentStreak > 0
+      ? "Press play once today to keep your streak going."
+      : "Press play once today to begin your streak.";
 
   return (
     <View style={[styles.container, { backgroundColor: colors.deepNavy }]}>
@@ -482,7 +507,7 @@ export default function TodayScreen() {
                 { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
               ]}
             >
-              10 minutes to reset your thoughts and return to peace
+              10 minutes to reset and return to peace.
             </Text>
           </View>
 
@@ -501,7 +526,7 @@ export default function TodayScreen() {
               accessibilityLabel={
                 isTimedActive
                   ? `Stop — Today's session in progress`
-                  : "Start Today's Renewal"
+                  : "Start 10 Minute Renewal"
               }
               accessibilityHint={
                 isTimedActive
@@ -576,10 +601,26 @@ export default function TodayScreen() {
                 ]}
                 numberOfLines={1}
               >
-                {isTimedActive ? "Stop" : "Start Today's Renewal"}
+                {isTimedActive ? "Stop" : "Start 10 Minute Renewal"}
               </Text>
             </Pressable>
           </Animated.View>
+
+          {/* Small, understated trust line directly under the CTA.
+              Hidden while a session is running so it doesn't compete
+              with the live countdown caption. */}
+          {!isTimedActive ? (
+            <Text
+              style={[
+                styles.ctaTrust,
+                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+              ]}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            >
+              Used daily by members seeking peace
+            </Text>
+          ) : null}
 
           {/* Live countdown caption — only when a timed session is
               actually running. Mirrors Library's `M:SS left — tap to
@@ -602,69 +643,78 @@ export default function TodayScreen() {
             </View>
           ) : null}
 
-          {/* Streak stat card — large premium glass surface with a
-              flame badge, the "Day {N} Streak" headline, a small
-              best/zero-state line, and a calm reward sentence at
-              the bottom. Reads from the local streak service;
-              earn paths still fire from MeditationContext. */}
+          {/* Dashboard card — Task #578 merges what used to be the
+              streak card and the daily-reminder card into a single
+              calm surface. The header row carries the flame +
+              "Day N Streak" on the left and a small completion
+              status on the right (sourced from `renewalComplete`,
+              the same flag the old reminder card used). The body
+              line softly nudges the user to press play, and a tiny
+              footer carries the existing reward sentence. All data
+              sources are unchanged. */}
           <GlassCard
             emphasis
             lifted
             cornerRadius={20}
-            borderColor="rgba(212,176,113,0.42)"
-            style={styles.streakCard}
+            borderColor={
+              renewalComplete
+                ? "rgba(80, 200, 120, 0.40)"
+                : "rgba(212,176,113,0.42)"
+            }
+            style={styles.dashCard}
             accessibilityRole="summary"
             accessibilityLabel={
-              hasStreak
-                ? `Current streak ${streak.currentStreak} days. Best ${streak.bestStreak} days.`
-                : "Start your streak today."
+              `${streakHeadline}. ${
+                renewalComplete ? "Today completed." : "Today not completed."
+              } ${dashBody}`
             }
           >
-            <View style={styles.streakRow}>
-              <View
-                style={[
-                  styles.streakBadge,
-                  {
-                    backgroundColor: hasStreak
-                      ? "rgba(212,176,113,0.18)"
-                      : "rgba(255,255,255,0.05)",
-                    borderColor: hasStreak
-                      ? "rgba(212,176,113,0.55)"
-                      : "rgba(212,176,113,0.30)",
-                  },
-                ]}
-              >
-                <Text style={styles.streakBadgeIcon}>🔥</Text>
-              </View>
-              <View style={styles.streakBody}>
+            <View style={styles.dashHeaderRow}>
+              <View style={styles.dashHeaderLeft}>
+                <Text style={styles.dashFlame}>🔥</Text>
                 <Text
                   style={[
-                    styles.streakHeadline,
-                    { color: colors.cream, fontFamily: "Inter_700Bold" },
+                    styles.dashStreakText,
+                    { color: colors.cream, fontFamily: "Inter_600SemiBold" },
                   ]}
+                  numberOfLines={1}
                 >
                   {streakHeadline}
                 </Text>
-                <Text
-                  style={[
-                    styles.streakSupport,
-                    { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
-                  ]}
-                >
-                  {streakSupport}
-                </Text>
               </View>
+              <Text
+                style={[
+                  styles.dashStatusText,
+                  {
+                    color: renewalComplete
+                      ? "rgb(80, 200, 120)"
+                      : colors.creamMuted,
+                    fontFamily: "Inter_500Medium",
+                  },
+                ]}
+                numberOfLines={1}
+              >
+                {renewalComplete ? "Today completed" : "Today not completed"}
+              </Text>
             </View>
             <View
               style={[
-                styles.streakDivider,
+                styles.dashDivider,
                 { backgroundColor: "rgba(212,176,113,0.18)" },
               ]}
             />
             <Text
               style={[
-                styles.streakReward,
-                { color: colors.gold, fontFamily: "Inter_500Medium" },
+                styles.dashBodyText,
+                { color: colors.cream, fontFamily: "Inter_400Regular" },
+              ]}
+            >
+              {dashBody}
+            </Text>
+            <Text
+              style={[
+                styles.dashFooterText,
+                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
               ]}
             >
               Consistency changes identity.
@@ -719,97 +769,30 @@ export default function TodayScreen() {
             </Animated.View>
           ) : null}
 
-          {/* Daily Reminder card — new visual surface (Task #570).
-              Sun icon on the left, "Daily Reminder" eyebrow, and a
-              calm reassurance line. Doubles as the renewal-complete
-              cue: when `hasListenedToday()` is true, the icon and
-              headline swap to the green completion state so the
-              existing cue continues to work without an extra card. */}
-          <GlassCard
-            cornerRadius={18}
-            borderColor={
-              renewalComplete
-                ? "rgba(80, 200, 120, 0.40)"
-                : "rgba(212,176,113,0.28)"
-            }
-            style={{
-              ...styles.reminderCard,
-              backgroundColor: renewalComplete
-                ? "rgba(80, 200, 120, 0.07)"
-                : "rgba(255,255,255,0.025)",
-            }}
-            accessibilityRole="text"
-            accessibilityLabel={
-              renewalComplete
-                ? "Today's renewal complete."
-                : "Daily reminder. Press play once today and protect your peace."
-            }
-          >
-            <View
-              style={[
-                styles.reminderIconWrap,
-                {
-                  backgroundColor: renewalComplete
-                    ? "rgba(80, 200, 120, 0.14)"
-                    : "rgba(212,176,113,0.12)",
-                  borderColor: renewalComplete
-                    ? "rgba(80, 200, 120, 0.45)"
-                    : "rgba(212,176,113,0.32)",
-                },
-              ]}
-            >
-              <Feather
-                name={renewalComplete ? "check-circle" : "sun"}
-                size={16}
-                color={renewalComplete ? "rgb(80, 200, 120)" : colors.gold}
-              />
-            </View>
-            <View style={styles.reminderBody}>
-              <Text
-                style={[
-                  styles.reminderEyebrow,
-                  {
-                    color: renewalComplete
-                      ? "rgb(80, 200, 120)"
-                      : colors.gold,
-                    fontFamily: "Inter_600SemiBold",
-                  },
-                ]}
-              >
-                {renewalComplete ? "RENEWED TODAY" : "DAILY REMINDER"}
-              </Text>
-              <Text
-                style={[
-                  styles.reminderText,
-                  { color: colors.cream, fontFamily: "Inter_500Medium" },
-                ]}
-              >
-                {renewalComplete
-                  ? "Today's renewal complete."
-                  : "Press play once today and protect your peace."}
-              </Text>
-            </View>
-          </GlassCard>
-
-          {/* Focus selector — single-select premium pills, defaults
-              to All Meditations. Larger touch target, refined
-              borders, and a clearly distinguished selected state
-              (gold tint + gold border + bolder type). */}
+          {/* Focus selector — Task #578 trims the default chip row
+              to three (All / Identity / Peace) so the first screen
+              feels uncluttered. The remaining options live behind a
+              small "More Focus Options" text toggle that expands
+              the row in place. Selection / persistence behaviour is
+              unchanged. */}
           <View style={styles.focusGroup}>
             <Text
               style={[
                 styles.focusLabel,
-                { color: colors.creamMuted, fontFamily: "Inter_600SemiBold" },
+                { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
               ]}
             >
-              CHOOSE YOUR FOCUS
+              Choose your focus
             </Text>
             <View
               style={styles.focusRow}
               accessibilityRole="radiogroup"
               accessibilityLabel="Today's session focus"
             >
-              {FOCUS_OPTIONS.map((opt) => {
+              {(showAllFocus
+                ? [...DEFAULT_FOCUS_OPTIONS, ...EXTRA_FOCUS_OPTIONS]
+                : DEFAULT_FOCUS_OPTIONS
+              ).map((opt) => {
                 const selected = opt.value === focus;
                 return (
                   <Pressable
@@ -846,59 +829,53 @@ export default function TodayScreen() {
                 );
               })}
             </View>
+            <Pressable
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => {});
+                setShowAllFocus((s) => !s);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={
+                showAllFocus ? "Fewer focus options" : "More focus options"
+              }
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.focusToggle,
+                { opacity: pressed ? 0.7 : 1 },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.focusToggleText,
+                  { color: colors.gold, fontFamily: "Inter_500Medium" },
+                ]}
+              >
+                {showAllFocus ? "Fewer focus options" : "More focus options"}
+              </Text>
+            </Pressable>
           </View>
 
-          {/* Community card (Task #517 + Task #570). Premium glass
-              surface with a people icon, "Renew with others"
-              headline, and a supporting line driven by the rotating
-              social-proof copy so the underlying behaviour is
-              preserved. The right-chevron is a subtle affordance —
-              nothing is wired to it on purpose; this is purely
-              visual presentation per the task spec. */}
-          <GlassCard
-            cornerRadius={18}
-            borderColor="rgba(212,176,113,0.28)"
-            style={styles.communityCard}
+          {/* Community row (Task #578) — demoted from a full glass
+              card to a quiet, single-line link far down the page.
+              The rotating social-proof picker still runs on focus so
+              the underlying source of truth is preserved (it powers
+              the accessibility label). Visually this is now just a
+              calm "Renew with others →" cue — no large surface, no
+              competing prompt. */}
+          <View
+            style={styles.communityRow}
             accessibilityRole="text"
             accessibilityLabel={`Renew with others. ${communityCopy.text}`}
           >
-            <View
+            <Text
               style={[
-                styles.reminderIconWrap,
-                {
-                  backgroundColor: "rgba(212,176,113,0.12)",
-                  borderColor: "rgba(212,176,113,0.32)",
-                },
+                styles.communityRowText,
+                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
               ]}
             >
-              <Feather name="users" size={16} color={colors.gold} />
-            </View>
-            <View style={styles.communityBody}>
-              <Text
-                style={[
-                  styles.communityHeadline,
-                  { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-                ]}
-              >
-                Renew with others
-              </Text>
-              <Text
-                style={[
-                  styles.communitySupport,
-                  { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-                ]}
-                numberOfLines={2}
-              >
-                {communityCopy.text}
-              </Text>
-            </View>
-            <Feather
-              name="chevron-right"
-              size={18}
-              color={colors.creamMuted}
-              style={styles.communityChevron}
-            />
-          </GlassCard>
+              Renew with others →
+            </Text>
+          </View>
         </Animated.View>
       </ScrollView>
     </View>
@@ -923,7 +900,7 @@ const styles = StyleSheet.create({
 
   header: {
     marginTop: 4,
-    marginBottom: 28,
+    marginBottom: 44,
     gap: 8,
   },
   eyebrow: {
@@ -946,11 +923,13 @@ const styles = StyleSheet.create({
   },
 
   // ── Primary CTA ────────────────────────────────────────────────
+  // Task #578 — slightly taller, richer shadow, more breathing room.
+  // The CTA is meant to read as the page's main event.
   ctaBtn: {
-    minHeight: 68,
-    borderRadius: 26,
-    paddingVertical: 20,
-    paddingHorizontal: 22,
+    minHeight: 76,
+    borderRadius: 28,
+    paddingVertical: 24,
+    paddingHorizontal: 24,
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
@@ -959,10 +938,10 @@ const styles = StyleSheet.create({
   ctaBtnIdle: {
     borderColor: "rgba(255,255,255,0.30)",
     shadowColor: "#D4B071",
-    shadowOffset: { width: 0, height: 14 },
-    shadowOpacity: 0.45,
-    shadowRadius: 26,
-    elevation: 10,
+    shadowOffset: { width: 0, height: 18 },
+    shadowOpacity: 0.55,
+    shadowRadius: 32,
+    elevation: 14,
   },
   ctaBtnActive: {
     borderColor: "rgba(212,176,113,0.40)",
@@ -973,10 +952,18 @@ const styles = StyleSheet.create({
     elevation: 5,
   },
   ctaBtnText: {
-    fontSize: 17,
-    lineHeight: 22,
-    letterSpacing: 0.5,
+    fontSize: 18,
+    lineHeight: 23,
+    letterSpacing: 0.4,
     textAlign: "center",
+  },
+  ctaTrust: {
+    marginTop: 14,
+    fontSize: 12,
+    lineHeight: 16,
+    letterSpacing: 0.2,
+    textAlign: "center",
+    opacity: 0.85,
   },
   ctaInnerHighlight: {
     position: "absolute",
@@ -1015,55 +1002,56 @@ const styles = StyleSheet.create({
     letterSpacing: 0.1,
   },
 
-  // ── Streak stat card ───────────────────────────────────────────
-  streakCard: {
-    marginTop: 22,
-    paddingHorizontal: 18,
-    paddingVertical: 18,
+  // ── Dashboard card (merged streak + reminder, Task #578) ───────
+  dashCard: {
+    marginTop: 36,
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 16,
   },
-  streakRow: {
+  dashHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 14,
+    justifyContent: "space-between",
+    gap: 12,
   },
-  streakBadge: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    borderWidth: 1,
+  dashHeaderLeft: {
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
+    gap: 8,
+    flexShrink: 1,
   },
-  streakBadgeIcon: {
-    fontSize: 22,
-    lineHeight: 26,
+  dashFlame: {
+    fontSize: 18,
+    lineHeight: 22,
   },
-  streakBody: {
-    flex: 1,
+  dashStreakText: {
+    fontSize: 16,
+    lineHeight: 22,
+    letterSpacing: -0.1,
+    flexShrink: 1,
   },
-  streakHeadline: {
-    fontSize: 19,
-    lineHeight: 24,
-    letterSpacing: -0.2,
-  },
-  streakSupport: {
+  dashStatusText: {
     fontSize: 12,
     lineHeight: 16,
-    letterSpacing: 0.4,
-    marginTop: 3,
-    textTransform: "uppercase",
+    letterSpacing: 0.1,
   },
-  streakDivider: {
+  dashDivider: {
     height: StyleSheet.hairlineWidth,
-    marginTop: 16,
-    marginBottom: 12,
+    marginTop: 14,
+    marginBottom: 14,
   },
-  streakReward: {
+  dashBodyText: {
+    fontSize: 14.5,
+    lineHeight: 20,
+    letterSpacing: 0.05,
+  },
+  dashFooterText: {
     fontSize: 12,
     lineHeight: 16,
-    letterSpacing: 0.6,
-    textAlign: "center",
-    textTransform: "uppercase",
+    letterSpacing: 0.15,
+    marginTop: 8,
+    opacity: 0.85,
   },
 
   // ── Celebration banner ─────────────────────────────────────────
@@ -1092,50 +1080,15 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
 
-  // ── Daily Reminder card ────────────────────────────────────────
-  reminderCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    marginTop: 12,
-    borderWidth: 1,
-  },
-  reminderIconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  reminderBody: {
-    flex: 1,
-    gap: 2,
-  },
-  reminderEyebrow: {
-    fontSize: 10,
-    lineHeight: 13,
-    letterSpacing: 1.4,
-    textTransform: "uppercase",
-  },
-  reminderText: {
-    fontSize: 14,
-    lineHeight: 19,
-    letterSpacing: 0.1,
-    marginTop: 2,
-  },
-
   // ── Focus chips ────────────────────────────────────────────────
   focusGroup: {
-    marginTop: 28,
-    gap: 12,
+    marginTop: 40,
+    gap: 14,
   },
   focusLabel: {
-    fontSize: 11,
-    letterSpacing: 1.6,
-    textTransform: "uppercase",
+    fontSize: 13,
+    lineHeight: 18,
+    letterSpacing: 0.1,
   },
   focusRow: {
     flexDirection: "row",
@@ -1161,33 +1114,26 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     letterSpacing: 0.2,
   },
-
-  // ── Community card ─────────────────────────────────────────────
-  communityCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    marginTop: 28,
-    borderWidth: 1,
-  },
-  communityBody: {
-    flex: 1,
-    gap: 2,
-  },
-  communityHeadline: {
-    fontSize: 15,
-    lineHeight: 20,
-    letterSpacing: -0.1,
-  },
-  communitySupport: {
-    fontSize: 12.5,
-    lineHeight: 17,
-    letterSpacing: 0.1,
+  focusToggle: {
+    alignSelf: "flex-start",
+    paddingVertical: 4,
     marginTop: 2,
   },
-  communityChevron: {
-    opacity: 0.7,
+  focusToggleText: {
+    fontSize: 13,
+    lineHeight: 18,
+    letterSpacing: 0.1,
+  },
+
+  // ── Community row (Task #578 — demoted from a full card) ───────
+  communityRow: {
+    marginTop: 56,
+    paddingVertical: 6,
+    alignItems: "center",
+  },
+  communityRowText: {
+    fontSize: 13,
+    lineHeight: 18,
+    letterSpacing: 0.2,
   },
 });
