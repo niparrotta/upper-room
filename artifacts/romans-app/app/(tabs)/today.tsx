@@ -43,6 +43,10 @@ import {
   type StreakSummary,
 } from "@/services/streakTracker";
 import {
+  pickCommunityCardCopy,
+  type CommunityCardCopy,
+} from "@/services/socialProof";
+import {
   getTodayFocus,
   setTodayFocus as persistTodayFocus,
   type TodayFocus,
@@ -111,6 +115,14 @@ export default function TodayScreen() {
   });
   const [celebration, setCelebration] =
     React.useState<PendingCelebration | null>(null);
+  // Community proof line (Task #517). Picked once on mount, then
+  // re-picked each time the tab gains focus so it softly rotates
+  // day-to-day without re-rendering on every state change. The
+  // picker itself is deterministic by local date, so opening Today
+  // multiple times in one day shows the same line.
+  const [communityCopy, setCommunityCopy] = React.useState<CommunityCardCopy>(
+    () => pickCommunityCardCopy(),
+  );
 
   // Calm fade-in / fade-out for the success banner. Native driver
   // throughout — opacity + transform only — so the rest of the page
@@ -172,6 +184,17 @@ export default function TodayScreen() {
       const cleanup = refreshRenewalState();
       return cleanup;
     }, [refreshRenewalState]),
+  );
+
+  // Re-pick the community line on every tab focus so it rotates
+  // calmly across days. The picker is deterministic by local date,
+  // so multiple focuses on the same day return the same line — no
+  // flicker. No `aggregateData` is passed, so numeric variants stay
+  // out of the rotation by default (Task #517).
+  useFocusEffect(
+    React.useCallback(() => {
+      setCommunityCopy(pickCommunityCardCopy());
+    }, []),
   );
 
   // Detect natural session end: when timedRemainingMs transitions
@@ -641,6 +664,37 @@ export default function TodayScreen() {
             })}
           </View>
         </View>
+
+        {/* Community proof card (Task #517). Calm gold-on-navy line
+            that lives below the focus selector and above the bottom
+            padding. Mirrors the streak / cue card chrome (faint
+            gold border, low-opacity gold background, Inter
+            typography) so it reads as part of the same family
+            without competing with the celebration banner. The line
+            is picked by `services/socialProof.ts` and rotates
+            day-to-day via the focus effect above — no animation,
+            no LiveRegion, no banners. */}
+        <View
+          style={[
+            styles.communityCard,
+            {
+              backgroundColor: "rgba(212,175,55,0.07)",
+              borderColor: "rgba(212,175,55,0.32)",
+            },
+          ]}
+          accessibilityRole="text"
+          accessibilityLabel={communityCopy.text}
+        >
+          <Feather name="users" size={14} color={colors.gold} />
+          <Text
+            style={[
+              styles.communityCardText,
+              { color: colors.cream, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            {communityCopy.text}
+          </Text>
+        </View>
       </ScrollView>
     </View>
   );
@@ -823,6 +877,28 @@ const styles = StyleSheet.create({
   },
   focusChipText: {
     fontSize: 13,
+    letterSpacing: 0.1,
+  },
+
+  // Community proof card (Task #517). Mirrors the streak / cue card
+  // border-radius family so it nests cleanly with the rest of the
+  // navy + gold stack. Sits below the focus selector with a generous
+  // top margin so it reads as a calm coda to the page rather than a
+  // continuation of the chip row.
+  communityCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginTop: 28,
+  },
+  communityCardText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
     letterSpacing: 0.1,
   },
 });

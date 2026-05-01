@@ -18,6 +18,7 @@ import {
   track,
   type UpgradePromptSource,
 } from "@/services/analytics";
+import { pickTrustLine } from "@/services/socialProof";
 
 type Props = {
   visible: boolean;
@@ -69,6 +70,17 @@ export function UpgradePromptSheet({
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+
+  // Light social proof trust line (Task #517). Same module the
+  // paywall pulls from so editing the copy in one place updates
+  // both surfaces. Pinned for the lifetime of the mount via
+  // `useMemo` so the line never flickers between renders triggered
+  // by the parent (e.g. the same sheet is reopened with a different
+  // meditation).
+  const trustLine = React.useMemo(
+    () => pickTrustLine({ context: "upgrade_prompt" }),
+    [],
+  );
 
   // Build the analytics payload once per render so every event from this
   // sheet carries the same identifying fields. `track()` ignores
@@ -186,6 +198,20 @@ export function UpgradePromptSheet({
               : "Upgrade to Premium for access to all 60 meditations in your own voice."}
           </Text>
 
+          {/* Light social proof trust line (Task #517). Sits under
+              the description so the soft sell carries through both
+              the paywall and the prompt that opens it. Same
+              `creamMuted` Inter treatment — no badges, no icons. */}
+          <Text
+            style={[
+              styles.trustLine,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+            accessibilityRole="text"
+          >
+            {trustLine.text}
+          </Text>
+
           <Pressable
             onPress={handleUpgrade}
             accessibilityRole="button"
@@ -280,6 +306,13 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
     marginTop: 2,
+    marginBottom: 8,
+  },
+  trustLine: {
+    fontSize: 13,
+    lineHeight: 18,
+    letterSpacing: 0.1,
+    marginTop: -2,
     marginBottom: 8,
   },
   cta: {

@@ -17,6 +17,8 @@
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
+import { addWeeklyMinutes } from "./listeningTracker";
+
 const STORAGE_KEY = "romans_streak_v1";
 
 /** Minutes of real listening that earn a streak when reached on one day. */
@@ -376,6 +378,11 @@ export async function addListeningMinutes(
       totalListeningMinutes: s.totalListeningMinutes + minutes,
     };
     await writeState(next);
+    // Mirror the same delta into the weekly rollup (Task #517) so the
+    // Profile insight has a real "this week vs. last week" signal to
+    // read. `addWeeklyMinutes` swallows storage errors internally —
+    // any failure there must not break the streak path or playback.
+    await addWeeklyMinutes(minutes, now);
     // Cross the threshold? Earn (idempotent if already earned).
     if (
       prevTotal < MINUTES_FOR_DAILY_EARN &&

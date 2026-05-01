@@ -56,6 +56,7 @@ import {
   isRevenueCatTestMode,
   useSubscription,
 } from "@/lib/revenuecat";
+import { pickTrustLine } from "@/services/socialProof";
 
 const PREMIUM_FEATURES: { icon: keyof typeof Feather.glyphMap; text: string }[] =
   [
@@ -282,6 +283,13 @@ export default function PaywallScreen() {
     [offeringsError],
   );
   const diagnostics = useMemo(() => getRevenueCatDiagnostics(), []);
+
+  // Light social proof trust line (Task #517). Pinned for the
+  // lifetime of this mount via `useMemo` so the line never flickers
+  // between renders triggered by purchase / restore / error state.
+  // The picker is also deterministic by local date, so the same
+  // line is shown for the rest of the day.
+  const trustLine = useMemo(() => pickTrustLine({ context: "paywall" }), []);
 
   const errorLoggedRef = useRef(false);
   useEffect(() => {
@@ -711,6 +719,23 @@ export default function PaywallScreen() {
           </Text>
         ) : null}
 
+        {/* Light social proof trust line (Task #517). Sourced from
+            `services/socialProof.ts` so a single edit there updates
+            this surface and the UpgradePromptSheet at the same time.
+            Reuses the existing `creamMuted` Inter treatment — no
+            new tokens, no badges — and `useMemo`'d so the same line
+            persists across the screen's many state-driven re-renders
+            (purchase flow, restore tap, etc.). */}
+        <Text
+          style={[
+            styles.trustLine,
+            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+          ]}
+          accessibilityRole="text"
+        >
+          {trustLine.text}
+        </Text>
+
         <Text
           style={[
             styles.fineprint,
@@ -1024,6 +1049,13 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     textAlign: "center",
     marginTop: 12,
+    paddingHorizontal: 8,
+  },
+  trustLine: {
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: "center",
+    marginTop: 14,
     paddingHorizontal: 8,
   },
   legalRow: {

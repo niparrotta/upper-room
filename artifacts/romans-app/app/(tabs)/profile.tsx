@@ -72,6 +72,15 @@ import {
   setPushReminderTime,
   setPushRemindersEnabled,
 } from "@/services/userPreferences";
+import {
+  pickProfileInsight,
+  type ProfileInsightStats,
+} from "@/services/socialProof";
+import { getWeeklyComparison } from "@/services/listeningTracker";
+import {
+  getStreakSummary,
+  subscribeToStreak,
+} from "@/services/streakTracker";
 import type { DefaultVoice, VoicePreference } from "@/services/bundledAudio";
 // `notifications.ts` is intentionally still imported here for the
 // OS-permission + prompt-bookkeeping helpers. Those legitimately
@@ -744,6 +753,15 @@ export default function ProfileScreen() {
   const [lastRestoreError, setLastRestoreError] =
     useState<RevenueCatErrorClassification | null>(null);
 
+  // Profile insight line (Task #517). Composed from the local
+  // weekly listening rollup and the existing streak summary. Held
+  // in component state so the line softly refreshes whenever the
+  // Profile tab gains focus or the streak tracker emits a change.
+  // `null` means the helper found nothing usable to say — the
+  // render path simply omits the line in that case (no fake number
+  // ever appears).
+  const [profileInsight, setProfileInsight] = useState<string | null>(null);
+
   // Plan card collapsible state (task-455). Defaults to collapsed every
   // time the Profile tab gains focus so the card always opens compact —
   // we don't persist the expanded state across sessions or tab switches.
@@ -752,6 +770,60 @@ export default function ProfileScreen() {
     useCallback(() => {
       setPlanExpanded(false);
     }, []),
+  );
+
+  // Recompute the Profile insight on tab focus and whenever the
+  // streak tracker signals a change (e.g. user earned the daily
+  // streak from another tab while Profile was already mounted).
+  // The reads are defensive: if either substrate fails the helper
+  // sees zeros and returns `null`, which the render path treats as
+  // "show nothing" — never a fake number.
+  const refreshProfileInsight = useCallback(() => {
+    let cancelled = false;
+    Promise.all([
+      getWeeklyComparison().catch(() => ({
+        thisWeekKey: null,
+        thisWeekMinutes: 0,
+        lastWeekKey: null,
+        lastWeekMinutes: 0,
+      })),
+      getStreakSummary().catch(() => ({
+        currentStreak: 0,
+        bestStreak: 0,
+        totalListeningMinutes: 0,
+        totalSessionsCompleted: 0,
+      })),
+    ])
+      .then(([weekly, streak]) => {
+        if (cancelled) return;
+        const stats: ProfileInsightStats = {
+          thisWeekMinutes: weekly.thisWeekMinutes,
+          lastWeekMinutes: weekly.lastWeekMinutes,
+          lifetimeSessions: streak.totalSessionsCompleted,
+          currentStreak: streak.currentStreak,
+        };
+        setProfileInsight(pickProfileInsight(stats));
+      })
+      .catch(() => {
+        // Promise.all itself shouldn't throw given the per-promise
+        // catches, but defend anyway — leave the insight as-is.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      const cleanup = refreshProfileInsight();
+      const unsubscribe = subscribeToStreak(() => {
+        refreshProfileInsight();
+      });
+      return () => {
+        cleanup();
+        unsubscribe();
+      };
+    }, [refreshProfileInsight]),
   );
   const togglePlanExpanded = useCallback(() => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -1685,6 +1757,26 @@ export default function ProfileScreen() {
           >
             Manage how you sound and where you sign in
           </Text>
+          {/* Light social proof insight (Task #517). Data-driven —
+              `pickProfileInsight` returns `null` rather than fabricate
+              a number when both weeks are zero / no usable history
+              exists, in which case we render nothing. Reuses the
+              existing `headerSubtitle` typography so it sits inside
+              the header stack without introducing new card chrome. */}
+          {profileInsight ? (
+            <Text
+              style={[
+                styles.headerSubtitle,
+                {
+                  color: colors.creamMuted,
+                  fontFamily: "Inter_400Regular",
+                },
+              ]}
+              accessibilityRole="text"
+            >
+              {profileInsight}
+            </Text>
+          ) : null}
         </View>
 
         {/*
