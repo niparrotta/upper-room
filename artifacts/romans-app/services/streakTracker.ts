@@ -57,6 +57,15 @@ type StreakStateV1 = {
    * sees the banner the next time they open Today.
    */
   pendingCelebration: PendingCelebration | null;
+  /**
+   * Lifetime totals (Task #514). Surfaced through the unified
+   * `services/userPreferences.ts` profile so the rest of the app —
+   * and a future export — sees one shape. Persisted in the same
+   * `romans_streak_v1` namespace so no new storage migration is
+   * needed; older rows that don't have these keys read as 0.
+   */
+  totalListeningMinutes: number;
+  totalSessionsCompleted: number;
 };
 
 export type PendingCelebration = {
@@ -71,6 +80,14 @@ export type PendingCelebration = {
 export type StreakSummary = {
   currentStreak: number;
   bestStreak: number;
+  /**
+   * Lifetime totals (Task #514). Surfaced on the same summary so the
+   * unified `services/userPreferences.ts` profile can compose them
+   * with server-owned fields without taking on a second AsyncStorage
+   * round-trip.
+   */
+  totalListeningMinutes: number;
+  totalSessionsCompleted: number;
 };
 
 export type EarnResult = {
@@ -126,6 +143,8 @@ function defaultState(): StreakStateV1 {
     todayListeningMinutes: 0,
     todayDateKey: null,
     pendingCelebration: null,
+    totalListeningMinutes: 0,
+    totalSessionsCompleted: 0,
   };
 }
 
@@ -161,6 +180,8 @@ function sanitize(raw: unknown): StreakStateV1 {
     todayListeningMinutes: num(r.todayListeningMinutes, 0),
     todayDateKey: str(r.todayDateKey),
     pendingCelebration: pending,
+    totalListeningMinutes: num(r.totalListeningMinutes, 0),
+    totalSessionsCompleted: num(r.totalSessionsCompleted, 0),
   };
 }
 
@@ -217,7 +238,12 @@ export async function getStreakState(): Promise<StreakStateV1> {
 /** Read the slimmed-down view the streak card needs. */
 export async function getStreakSummary(): Promise<StreakSummary> {
   const s = await readState();
-  return { currentStreak: s.currentStreak, bestStreak: s.bestStreak };
+  return {
+    currentStreak: s.currentStreak,
+    bestStreak: s.bestStreak,
+    totalListeningMinutes: s.totalListeningMinutes,
+    totalSessionsCompleted: s.totalSessionsCompleted,
+  };
 }
 
 /**
@@ -291,6 +317,11 @@ export async function markQualifyingEvent(
         isMilestone,
         milestone,
       },
+      // Lifetime sessions-completed counter (Task #514). Bumped at
+      // most once per local day because `markQualifyingEvent` is
+      // idempotent per day — same chokepoint that already gates
+      // streak earning, so the counter and the streak stay in lockstep.
+      totalSessionsCompleted: s.totalSessionsCompleted + 1,
     };
     await writeState(next);
     emit();
@@ -338,6 +369,11 @@ export async function addListeningMinutes(
       ...s,
       todayDateKey: todayKey,
       todayListeningMinutes: nextTotal,
+      // Lifetime listening-minutes counter (Task #514). Driven off
+      // the same playback-position observer the daily counter is, so
+      // the same "≤ 2s deltas" guarantee keeps seeks and track
+      // changes from inflating the lifetime number.
+      totalListeningMinutes: s.totalListeningMinutes + minutes,
     };
     await writeState(next);
     // Cross the threshold? Earn (idempotent if already earned).

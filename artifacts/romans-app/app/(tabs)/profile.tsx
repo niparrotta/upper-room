@@ -64,6 +64,10 @@ import {
   apiUpdateProfile,
   isApiHttpError,
 } from "@/services/api";
+import {
+  setMarketingEmailConsent,
+  setProductEmailConsent,
+} from "@/services/userPreferences";
 import type { DefaultVoice, VoicePreference } from "@/services/bundledAudio";
 import {
   disableSmartReminders,
@@ -1247,6 +1251,82 @@ export default function ProfileScreen() {
     [hasOwnVoice, remindersBusy],
   );
 
+  // ─── Email consent toggles (Task #514) ───────────────────────────────────
+  //
+  // Mirror the server-owned `marketingEmailConsent` /
+  // `productEmailConsent` columns into local state so the toggles
+  // can flip optimistically while the PATCH is in-flight. The
+  // initial value comes from the AuthContext user object — which is
+  // already populated from `/api/auth/me` on app start — and is
+  // re-synced whenever that object changes (e.g. a `refresh()` call
+  // after sign-in). On failure we revert and surface a calm Alert.
+  // No marketing emails are sent today; this is foundational data
+  // plumbing only.
+  const [marketingConsent, setMarketingConsentState] = useState<boolean>(
+    Boolean(user?.marketingEmailConsent),
+  );
+  const [productConsent, setProductConsentState] = useState<boolean>(
+    Boolean(user?.productEmailConsent),
+  );
+  const [consentBusy, setConsentBusy] = useState<
+    "marketing" | "product" | null
+  >(null);
+
+  useEffect(() => {
+    setMarketingConsentState(Boolean(user?.marketingEmailConsent));
+    setProductConsentState(Boolean(user?.productEmailConsent));
+  }, [user?.marketingEmailConsent, user?.productEmailConsent]);
+
+  const handleToggleMarketingConsent = useCallback(
+    async (next: boolean) => {
+      if (!token || consentBusy) return;
+      Haptics.selectionAsync();
+      const previous = marketingConsent;
+      setMarketingConsentState(next);
+      setConsentBusy("marketing");
+      try {
+        const updated = await setMarketingEmailConsent(token, next);
+        setUser(updated);
+      } catch (err) {
+        setMarketingConsentState(previous);
+        Alert.alert(
+          "Couldn't save",
+          err instanceof Error
+            ? err.message
+            : "Please try again in a moment.",
+        );
+      } finally {
+        setConsentBusy(null);
+      }
+    },
+    [token, consentBusy, marketingConsent, setUser],
+  );
+
+  const handleToggleProductConsent = useCallback(
+    async (next: boolean) => {
+      if (!token || consentBusy) return;
+      Haptics.selectionAsync();
+      const previous = productConsent;
+      setProductConsentState(next);
+      setConsentBusy("product");
+      try {
+        const updated = await setProductEmailConsent(token, next);
+        setUser(updated);
+      } catch (err) {
+        setProductConsentState(previous);
+        Alert.alert(
+          "Couldn't save",
+          err instanceof Error
+            ? err.message
+            : "Please try again in a moment.",
+        );
+      } finally {
+        setConsentBusy(null);
+      }
+    },
+    [token, consentBusy, productConsent, setUser],
+  );
+
   // Window selector handler. Persists the new pick and immediately
   // reschedules so the next reminder lands in the chosen window
   // without waiting for the next foreground transition. Optimistic
@@ -2376,13 +2456,22 @@ export default function ProfileScreen() {
             </>
             ) : null}
 
-            {/* Notifications & Reminders (Task #511). The original
-                opt-in toggle (Task #371 / default-on rollout #485)
-                still leads the section; below it sit the new
-                reminder-window selector and the OS push-permission
-                status row. Web stays a no-op — neither local
-                notifications nor `Linking.openSettings` make sense
-                there. */}
+            {/* Communication Preferences (Task #514). One umbrella
+                section that wraps both the device push reminders
+                (Task #511, kept verbatim) and the new email-consent
+                toggles. Push lives inside `Platform.OS !== "web"`
+                because neither local notifications nor
+                `Linking.openSettings` make sense on web; the email
+                consent card renders on every platform because email
+                works the same everywhere. No marketing or product
+                emails are sent today — these toggles persist consent
+                only, see `services/userPreferences.ts` for the seam
+                where a future provider would be wired in. */}
+            <SectionHeader
+              title="Communication Preferences"
+              subtitle="Choose how Romans 12:2 reaches you."
+              colors={colors}
+            />
             {Platform.OS !== "web" ? (
               <>
                 <SectionHeader
@@ -2654,6 +2743,118 @@ export default function ProfileScreen() {
                       user's email (see `getEmailReminderAddress`). */}
                 </View>
               </>
+            ) : null}
+
+            {/* Email consent (Task #514). Two toggles persisted via
+                `services/userPreferences.ts` →
+                `PATCH /api/auth/me/preferences`. The card renders for
+                signed-in users on every platform; signed-out users
+                won't have a token and the underlying handlers no-op.
+                FUTURE: when an email service provider is wired up,
+                the server route already has a marker for forwarding
+                consent changes; nothing in the UI needs to change. */}
+            {user ? (
+              <View
+                style={[
+                  styles.card,
+                  {
+                    backgroundColor: "rgba(255,255,255,0.025)",
+                    borderColor: "rgba(212,175,55,0.40)",
+                  },
+                ]}
+              >
+                <View style={styles.reminderRow}>
+                  <View style={styles.reminderRowText}>
+                    <Text
+                      style={[
+                        styles.cardTitle,
+                        {
+                          color: colors.cream,
+                          fontFamily: "Inter_600SemiBold",
+                        },
+                      ]}
+                    >
+                      Encouragement & updates
+                    </Text>
+                    <Text
+                      style={[
+                        styles.cardBody,
+                        {
+                          color: colors.creamMuted,
+                          fontFamily: "Inter_400Regular",
+                        },
+                      ]}
+                    >
+                      Receive encouragement, app updates, and renewal
+                      resources by email.
+                    </Text>
+                  </View>
+                  <Switch
+                    value={marketingConsent}
+                    onValueChange={handleToggleMarketingConsent}
+                    disabled={consentBusy !== null}
+                    trackColor={{
+                      false: "rgba(255,255,255,0.18)",
+                      true: colors.gold,
+                    }}
+                    thumbColor={
+                      Platform.OS === "android"
+                        ? marketingConsent
+                          ? colors.deepNavy
+                          : colors.cream
+                        : undefined
+                    }
+                    accessibilityLabel="Toggle encouragement and marketing emails"
+                  />
+                </View>
+
+                <View style={styles.reminderDivider} />
+
+                <View style={styles.reminderRow}>
+                  <View style={styles.reminderRowText}>
+                    <Text
+                      style={[
+                        styles.cardTitle,
+                        {
+                          color: colors.cream,
+                          fontFamily: "Inter_600SemiBold",
+                        },
+                      ]}
+                    >
+                      Account & app updates
+                    </Text>
+                    <Text
+                      style={[
+                        styles.cardBody,
+                        {
+                          color: colors.creamMuted,
+                          fontFamily: "Inter_400Regular",
+                        },
+                      ]}
+                    >
+                      Receive important account and app updates by
+                      email.
+                    </Text>
+                  </View>
+                  <Switch
+                    value={productConsent}
+                    onValueChange={handleToggleProductConsent}
+                    disabled={consentBusy !== null}
+                    trackColor={{
+                      false: "rgba(255,255,255,0.18)",
+                      true: colors.gold,
+                    }}
+                    thumbColor={
+                      Platform.OS === "android"
+                        ? productConsent
+                          ? colors.deepNavy
+                          : colors.cream
+                        : undefined
+                    }
+                    accessibilityLabel="Toggle product update emails"
+                  />
+                </View>
+              </View>
             ) : null}
 
             {/* Default voice section. Sits below Your Voice for signed-in

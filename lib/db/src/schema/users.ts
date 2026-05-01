@@ -1,4 +1,11 @@
-import { integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -34,6 +41,43 @@ export const usersTable = pgTable("users", {
   pushTokenUpdatedAt: timestamp("push_token_updated_at", {
     withTimezone: true,
   }),
+  // Communication preferences (Task #514). Foundational data plumbing
+  // only — no marketing emails are sent today. Both consent flags are
+  // additive booleans defaulted to `false` so existing rows keep
+  // working with no manual backfill. The matching `*UpdatedAt`
+  // timestamps are stamped server-side every time the user flips the
+  // toggle so a future export can prove the consent moment.
+  //
+  // FUTURE: when an email service provider (Mailchimp / Klaviyo /
+  // ConvertKit / SendGrid / Resend marketing) is wired in, publish a
+  // consent-changed event from the PATCH preferences route below, and
+  // export this table joined with the user email as the seed list.
+  marketingEmailConsent: boolean("marketing_email_consent")
+    .notNull()
+    .default(false),
+  marketingEmailConsentUpdatedAt: timestamp(
+    "marketing_email_consent_updated_at",
+    { withTimezone: true },
+  ),
+  productEmailConsent: boolean("product_email_consent")
+    .notNull()
+    .default(false),
+  productEmailConsentUpdatedAt: timestamp(
+    "product_email_consent_updated_at",
+    { withTimezone: true },
+  ),
+  // First time we saw this account. Defaults to now() so existing
+  // rows pick up a sensible value on the next read after migration.
+  // Used by future onboarding-day cohort analysis without changing
+  // anything about the existing `createdAt` semantics.
+  onboardingDate: timestamp("onboarding_date", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  // Bumped by `requireAuth` on every authenticated request so future
+  // re-engagement queries can find users who haven't opened the app
+  // recently. Nullable for the brief window after the column lands
+  // and before the user makes their first authenticated request.
+  lastActiveDate: timestamp("last_active_date", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),

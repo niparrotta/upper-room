@@ -106,6 +106,8 @@ export default function TodayScreen() {
   const [streak, setStreak] = React.useState<StreakSummary>({
     currentStreak: 0,
     bestStreak: 0,
+    totalListeningMinutes: 0,
+    totalSessionsCompleted: 0,
   });
   const [celebration, setCelebration] =
     React.useState<PendingCelebration | null>(null);

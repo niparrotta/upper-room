@@ -47,6 +47,23 @@ function bumpSessionLastUsed(token: string): void {
     });
 }
 
+/**
+ * Best-effort bump of the user's `lastActiveDate` (Task #514). Same
+ * fire-and-forget shape as `bumpSessionLastUsed` so the authenticated
+ * request never pays for the extra round-trip. Future re-engagement
+ * queries (and consent-list exports) read this column to find users
+ * who haven't opened the app recently.
+ */
+function bumpUserLastActive(userId: string): void {
+  void db
+    .update(usersTable)
+    .set({ lastActiveDate: new Date() })
+    .where(eq(usersTable.id, userId))
+    .catch(() => {
+      // Swallow — recency is a soft signal, not a correctness one.
+    });
+}
+
 export async function requireAuth(
   req: Request,
   res: Response,
@@ -65,5 +82,6 @@ export async function requireAuth(
   req.user = user;
   req.sessionToken = token;
   bumpSessionLastUsed(token);
+  bumpUserLastActive(user.id);
   next();
 }

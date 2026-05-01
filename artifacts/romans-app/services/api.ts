@@ -107,6 +107,34 @@ export interface PublicUser {
    * regardless of their chosen meditation).
    */
   tier?: UserTier;
+  /**
+   * Unified-profile aliases (Task #514). Both mirror `tier` exactly —
+   * the server emits all three so the client's central
+   * `services/userPreferences.ts` module sees one canonical shape
+   * regardless of which alias future code keys on. Treated as
+   * back-compat shims; callers should still prefer `tier` until the
+   * unified profile fully replaces the existing access helpers.
+   */
+  subscriptionStatus?: UserTier;
+  planType?: UserTier;
+  /**
+   * Communication-preferences (Task #514). Default to `false` on the
+   * server when unset, so the client toggles render correctly even
+   * for older accounts that pre-date the columns.
+   */
+  marketingEmailConsent?: boolean;
+  productEmailConsent?: boolean;
+  /**
+   * First time the server saw this account. Defaults to the user's
+   * `createdAt` for rows that pre-date the column.
+   */
+  onboardingDate?: string;
+  /**
+   * Bumped server-side on every authenticated request via
+   * `requireAuth`. May be `null` for the brief window between the
+   * column landing and the user's first authenticated hit.
+   */
+  lastActiveDate?: string | null;
   createdAt: string;
 }
 
@@ -367,6 +395,37 @@ export async function apiUpdateProfile(
   const body = await readJson<{ user: PublicUser } & ApiError>(res);
   if (!res.ok) {
     throw new Error(body.message || body.error || "Could not update profile");
+  }
+  return body.user;
+}
+
+/**
+ * Update the signed-in user's communication preferences (Task #514).
+ * Accepts any subset of `{ marketingEmailConsent, productEmailConsent }`.
+ * The server stamps a fresh `*UpdatedAt` timestamp for whichever
+ * fields were supplied so a future export can prove the consent
+ * moment. Returns the freshly serialized public user.
+ */
+export async function apiUpdatePreferences(
+  token: string,
+  patch: {
+    marketingEmailConsent?: boolean;
+    productEmailConsent?: boolean;
+  },
+): Promise<PublicUser> {
+  const res = await apiFetch(`${BASE_URL}/api/auth/me/preferences`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(patch),
+  });
+  const body = await readJson<{ user: PublicUser } & ApiError>(res);
+  if (!res.ok) {
+    throw new Error(
+      body.message || body.error || "Could not update preferences",
+    );
   }
   return body.user;
 }

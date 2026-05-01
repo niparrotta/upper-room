@@ -94,6 +94,22 @@ const updateProfileSchema = z.object({
     .max(80, "Name is too long"),
 });
 
+// Communication-preference updates (Task #514). All fields optional —
+// the route stamps a fresh `*UpdatedAt` timestamp for whichever
+// consent flags were included in the body so a future export can
+// prove the consent moment.
+const updatePreferencesSchema = z
+  .object({
+    marketingEmailConsent: z.boolean().optional(),
+    productEmailConsent: z.boolean().optional(),
+  })
+  .refine(
+    (v) =>
+      v.marketingEmailConsent !== undefined ||
+      v.productEmailConsent !== undefined,
+    { message: "No preference fields supplied" },
+  );
+
 /**
  * Server-computed monthly quota snapshot (Task #441). Drives the
  * "X library generations remaining this month." line in the Profile
@@ -291,6 +307,27 @@ async function publicUser(user: User) {
      * mirror in services/access.ts.
      */
     tier: quota.isPremium ? ("premium" as const) : ("free" as const),
+    /**
+     * Unified communication-profile aliases (Task #514). The mobile
+     * client's `services/userPreferences.ts` exposes a single
+     * `UserCommunicationProfile` shape — these aliases mean the
+     * client never has to remap field names. `tier` is preserved
+     * above for back-compat with older builds.
+     */
+    subscriptionStatus: quota.isPremium
+      ? ("premium" as const)
+      : ("free" as const),
+    planType: quota.isPremium ? ("premium" as const) : ("free" as const),
+    /**
+     * Communication preferences (Task #514). The matching `*UpdatedAt`
+     * timestamps stay server-only — the client only needs the booleans
+     * to render the toggles and the timestamps are an audit trail
+     * read out of the DB by future exports.
+     */
+    marketingEmailConsent: user.marketingEmailConsent ?? false,
+    productEmailConsent: user.productEmailConsent ?? false,
+    onboardingDate: user.onboardingDate ?? user.createdAt,
+    lastActiveDate: user.lastActiveDate,
     createdAt: user.createdAt,
   };
 }
@@ -771,6 +808,63 @@ router.patch("/me", requireAuth, async (req, res) => {
     res
       .status(500)
       .json({ error: "internal_error", message: "Could not update your profile" });
+  }
+});
+
+/**
+ * Update the signed-in user's communication preferences (Task #514).
+ * Accepts any subset of `{ marketingEmailConsent, productEmailConsent }`
+ * — included fields get a fresh `*UpdatedAt` timestamp so a future
+ * export can prove the consent moment. Returns the freshly serialized
+ * public user so the client can swap its in-memory copy without a
+ * follow-up `/me` round-trip.
+ *
+ * FUTURE: when an email service provider is wired in, publish a
+ * consent-changed event here (after the DB write succeeds) so the
+ * provider's audience list stays in lockstep with the user's choice.
+ */
+router.patch("/me/preferences", requireAuth, async (req, res) => {
+  if (!req.user) {
+    res.status(401).json({ error: "unauthorized" });
+    return;
+  }
+  const parsed = updatePreferencesSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: "validation_failed",
+      message: parsed.error.issues[0]?.message ?? "Invalid preferences update",
+    });
+    return;
+  }
+  try {
+    const now = new Date();
+    const patch: Partial<typeof usersTable.$inferInsert> = {
+      updatedAt: now,
+    };
+    if (parsed.data.marketingEmailConsent !== undefined) {
+      patch.marketingEmailConsent = parsed.data.marketingEmailConsent;
+      patch.marketingEmailConsentUpdatedAt = now;
+    }
+    if (parsed.data.productEmailConsent !== undefined) {
+      patch.productEmailConsent = parsed.data.productEmailConsent;
+      patch.productEmailConsentUpdatedAt = now;
+    }
+    const [updated] = await db
+      .update(usersTable)
+      .set(patch)
+      .where(eq(usersTable.id, req.user.id))
+      .returning();
+    if (!updated) {
+      res.status(404).json({ error: "not_found", message: "User not found" });
+      return;
+    }
+    res.json({ user: await publicUser(updated) });
+  } catch (err) {
+    req.log.error({ err }, "preferences update error");
+    res.status(500).json({
+      error: "internal_error",
+      message: "Could not update your preferences",
+    });
   }
 });
 
