@@ -7,7 +7,8 @@ import { GoldButton } from "@/components/ui/GoldButton";
 import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import React from "react";
 import {
-  ActivityIndicator,
+  Animated,
+  Easing,
   LayoutAnimation,
   Platform,
   Pressable,
@@ -28,6 +29,7 @@ import { UpgradePromptSheet } from "@/components/UpgradePromptSheet";
 import {
   CATEGORY_ICONS,
   CUSTOM_PLAYLIST_GRADIENTS,
+  FAVORITES_GRADIENT,
   MOOD_GRADIENTS,
 } from "@/constants/moods";
 import {
@@ -63,6 +65,208 @@ if (
   UIManager.setLayoutAnimationEnabledExperimental
 ) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
+}
+
+// ─── Premium pill (task-571) ───────────────────────────────────────
+// Restyled premium status badge for the Library hero. Layered gold
+// gradient with a soft shimmer that sweeps left → right roughly every
+// 3.5s. Tighter padding + refined typography vs. the legacy filled
+// pill. Decorative — the entire pill is non-interactive (matches the
+// previous behavior; the existing badge was also a static <View>).
+function PremiumPill({
+  goldColor,
+  navyColor,
+}: {
+  goldColor: string;
+  navyColor: string;
+}) {
+  const shimmer = React.useRef(new Animated.Value(0)).current;
+  React.useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(shimmer, {
+          toValue: 1,
+          duration: 1400,
+          delay: 1800,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(shimmer, {
+          toValue: 0,
+          duration: 0,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [shimmer]);
+
+  const translateX = shimmer.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-90, 130],
+  });
+  const shimmerOpacity = shimmer.interpolate({
+    inputRange: [0, 0.4, 0.6, 1],
+    outputRange: [0, 0.55, 0.55, 0],
+  });
+
+  return (
+    <View
+      style={[
+        styles.premiumPillOuter,
+        {
+          shadowColor: goldColor,
+        },
+      ]}
+      accessible
+      accessibilityRole="text"
+      accessibilityLabel="Premium subscriber"
+    >
+      <LinearGradient
+        colors={["#F2DCA8", "#D4B071", "#9A7A4A"]}
+        locations={[0, 0.55, 1]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 0, y: 1 }}
+        style={styles.premiumPillGradient}
+      >
+        {/* Top sheen — adds depth without making the pill loud. */}
+        <LinearGradient
+          colors={["rgba(255,255,255,0.45)", "rgba(255,255,255,0)"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 0, y: 1 }}
+          style={styles.premiumPillSheen}
+          pointerEvents="none"
+        />
+        {/* Subtle moving shimmer */}
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.premiumPillShimmer,
+            {
+              opacity: shimmerOpacity,
+              transform: [{ translateX }, { rotate: "18deg" }],
+            },
+          ]}
+        />
+        <Feather name="star" size={11} color={navyColor} />
+        <Text
+          style={[
+            styles.premiumPillText,
+            { color: navyColor, fontFamily: "Inter_700Bold" },
+          ]}
+        >
+          PREMIUM
+        </Text>
+      </LinearGradient>
+    </View>
+  );
+}
+
+// ─── Hero ambient glow (task-571) ───────────────────────────────────
+// A soft gold lens behind the hero block, paired with a faint navy
+// settle, so the headline reads as floating in luminous space rather
+// than flat on top of the background photo. Pure decoration, hidden
+// from a11y, pointer-events disabled so it never blocks scrolls.
+function HeroAura() {
+  return (
+    <View
+      pointerEvents="none"
+      style={styles.heroAura}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <LinearGradient
+        colors={["rgba(212,176,113,0.32)", "rgba(212,176,113,0)"]}
+        start={{ x: 0.85, y: 0 }}
+        end={{ x: 0.05, y: 1 }}
+        style={StyleSheet.absoluteFillObject}
+      />
+      <LinearGradient
+        colors={["rgba(82,117,168,0.16)", "rgba(7,11,22,0)"]}
+        start={{ x: 0.1, y: 1 }}
+        end={{ x: 0.6, y: 0 }}
+        style={StyleSheet.absoluteFillObject}
+      />
+    </View>
+  );
+}
+
+// ─── Pulsing halo around the Create Your Playlist plus icon ────────
+// Soft gold ring that breathes from 1.0 → 1.3 scale and fades to 0
+// every 2.6s. Keeps the creation tile alive on the page without
+// shouting. Decoration only — pointer-events disabled.
+function PulsingHalo({ color }: { color: string }) {
+  const anim = React.useRef(new Animated.Value(0)).current;
+  React.useEffect(() => {
+    const loop = Animated.loop(
+      Animated.timing(anim, {
+        toValue: 1,
+        duration: 2600,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [anim]);
+  const scale = anim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 1.6],
+  });
+  const opacity = anim.interpolate({
+    inputRange: [0, 0.2, 1],
+    outputRange: [0, 0.55, 0],
+  });
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        styles.halo,
+        {
+          borderColor: color,
+          opacity,
+          transform: [{ scale }],
+        },
+      ]}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    />
+  );
+}
+
+// ─── Staggered fade-in row wrapper (task-571) ───────────────────────
+// Wraps each All Meditations row so the list eases in with a short
+// stagger on first mount. Subsequent renders are static — the fade
+// only runs once per row instance.
+function MeditationRowReveal({
+  index,
+  children,
+}: {
+  index: number;
+  children: React.ReactNode;
+}) {
+  const anim = React.useRef(new Animated.Value(0)).current;
+  React.useEffect(() => {
+    Animated.timing(anim, {
+      toValue: 1,
+      duration: 320,
+      delay: Math.min(index, 6) * 55,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [anim, index]);
+  const translateY = anim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [10, 0],
+  });
+  return (
+    <Animated.View
+      style={{ opacity: anim, transform: [{ translateY }] }}
+    >
+      {children}
+    </Animated.View>
+  );
 }
 
 function queuesMatch(a: number[], b: number[]) {
@@ -512,16 +716,18 @@ export default function LibraryScreen() {
         >
           {/* Signed-in free users see a clarifying line so they can tell at
               a glance which rows are playable today and which are gated.
-              Premium users and signed-out users keep the original prompt. */}
+              Premium users and signed-out users get the task-571 copy
+              that pairs the "tap to play" promise with the explorable
+              catalogue size. */}
           {showFreeUpsell
             ? "Free meditations · the rest are Premium"
-            : "Tap any track to play"}
+            : `Start instantly or browse all ${meditationCount}`}
         </Text>
       </View>
 
       <View style={styles.flatTrackList}>
         {visibleMeditations.map((meditation, idx) => (
-          <React.Fragment key={meditation.id}>
+          <MeditationRowReveal key={meditation.id} index={idx}>
             {idx > 0 && (
               <View
                 style={[
@@ -544,40 +750,55 @@ export default function LibraryScreen() {
               // the entire library instead of repeating one track.
               playSource="library"
             />
-          </React.Fragment>
+          </MeditationRowReveal>
         ))}
       </View>
 
-      {canExpandMeditations && (
+      {/* task-571 — "View Full Library" capsule.
+          Replaces the legacy text-only "Show all (N)" toggle with a
+          centered glass capsule that reads as a real call-to-action.
+          Same handler, same accessibility semantics, same expand /
+          collapse behavior. When expanded, the in-header "Show less"
+          link still handles the inverse, so we hide the capsule in
+          that state to avoid a duplicate control. */}
+      {canExpandMeditations && !allMeditationsExpanded && (
         <Pressable
           onPress={handleToggleMeditationsExpanded}
           accessibilityRole="button"
-          accessibilityLabel={
-            allMeditationsExpanded
-              ? "Show fewer meditations"
-              : `Show all ${meditationCount} meditations`
-          }
-          accessibilityState={{ expanded: allMeditationsExpanded }}
+          accessibilityLabel={`View full library, ${meditationCount} meditations`}
+          accessibilityState={{ expanded: false }}
           style={({ pressed }) => [
-            styles.expandToggle,
-            { opacity: pressed ? 0.6 : 1 },
+            styles.viewFullLibraryWrap,
+            { transform: [{ scale: pressed ? 0.98 : 1 }] },
           ]}
         >
-          <Text
+          <View
             style={[
-              styles.expandToggleText,
-              { color: colors.creamMuted, fontFamily: "Inter_600SemiBold" },
+              styles.viewFullLibraryCapsule,
+              {
+                backgroundColor: "rgba(245,230,211,0.06)",
+                borderColor: "rgba(212,176,113,0.45)",
+              },
             ]}
           >
-            {allMeditationsExpanded
-              ? "Show less"
-              : `Show all (${meditationCount})`}
-          </Text>
-          <Feather
-            name={allMeditationsExpanded ? "chevron-up" : "chevron-down"}
-            size={16}
-            color={colors.creamMuted}
-          />
+            <Text
+              style={[
+                styles.viewFullLibraryText,
+                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              View Full Library
+            </Text>
+            <Text
+              style={[
+                styles.viewFullLibraryCount,
+                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              ({meditationCount})
+            </Text>
+            <Feather name="chevron-right" size={16} color={colors.gold} />
+          </View>
         </Pressable>
       )}
     </React.Fragment>
@@ -621,6 +842,12 @@ export default function LibraryScreen() {
             the live favorites count from FavoritesContext (or "Empty
             favorites" when nothing has been hearted yet — same wording
             shape as the user-playlist tiles). */}
+        {/* Favorites tile — uses the dedicated charcoal+gold
+            FAVORITES_GRADIENT (task-571) so the user's collection
+            reads as the warm "home" of the grid rather than a tinted
+            duplicate of the Identity tile. Inner light overlay,
+            oversized ghost watermark, and a luminous gold chip share
+            the same recipe used by the curated mood tiles. */}
         <Pressable
           key="favorites"
           onPress={handleOpenFavorites}
@@ -628,17 +855,25 @@ export default function LibraryScreen() {
           accessibilityLabel="Open Favorites"
           style={({ pressed }) => [
             styles.moodCard,
+            styles.moodCardElevated,
             {
-              borderColor: "rgba(212,176,113,0.40)",
-              opacity: pressed ? 0.92 : 1,
+              borderColor: "rgba(212,176,113,0.45)",
+              transform: [{ scale: pressed ? 0.98 : 1 }],
             },
           ]}
         >
           <LinearGradient
-            colors={["rgba(212,176,113,0.28)", "rgba(212,176,113,0.06)"]}
+            colors={FAVORITES_GRADIENT}
             style={StyleSheet.absoluteFillObject}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
+          />
+          <LinearGradient
+            colors={["rgba(255,255,255,0.10)", "rgba(255,255,255,0)"]}
+            style={styles.moodCardInnerLight}
+            start={{ x: 0.5, y: 0 }}
+            end={{ x: 0.5, y: 1 }}
+            pointerEvents="none"
           />
           <View
             pointerEvents="none"
@@ -646,9 +881,9 @@ export default function LibraryScreen() {
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
           >
-            <Feather name="heart" size={84} color={colors.gold} />
+            <Feather name="heart" size={140} color={colors.gold} />
           </View>
-          <View style={styles.moodCardIconChip}>
+          <View style={[styles.moodCardIconChip, styles.moodCardIconChipGold]}>
             <Feather name="heart" size={16} color={colors.gold} />
           </View>
           <View style={styles.moodCardBody}>
@@ -689,9 +924,10 @@ export default function LibraryScreen() {
               accessibilityLabel={`Open ${label} playlist`}
               style={({ pressed }) => [
                 styles.moodCard,
+                styles.moodCardElevated,
                 {
                   borderColor: "rgba(212,176,113,0.30)",
-                  opacity: pressed ? 0.92 : 1,
+                  transform: [{ scale: pressed ? 0.98 : 1 }],
                 },
               ]}
             >
@@ -701,10 +937,19 @@ export default function LibraryScreen() {
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
               />
-              {/* Soft watermark icon in the bottom-right corner — adds
-                  the "subtle background detail" the redesign asks for
-                  without introducing new colours; tinted cream at very
-                  low alpha so it reads as part of the gradient. */}
+              {/* Inner top-light — fakes a soft sheen so the
+                  gradient feels lit from above instead of flat
+                  (task-571). */}
+              <LinearGradient
+                colors={["rgba(255,255,255,0.10)", "rgba(255,255,255,0)"]}
+                style={styles.moodCardInnerLight}
+                start={{ x: 0.5, y: 0 }}
+                end={{ x: 0.5, y: 1 }}
+                pointerEvents="none"
+              />
+              {/* Oversized ghost icon watermark — anchors the tile
+                  identity even at a glance. Cream at low alpha so it
+                  reads as part of the gradient lighting. */}
               <View
                 pointerEvents="none"
                 style={styles.moodCardWatermark}
@@ -713,7 +958,7 @@ export default function LibraryScreen() {
               >
                 <Feather
                   name={iconName}
-                  size={84}
+                  size={140}
                   color={colors.cream}
                 />
               </View>
@@ -764,9 +1009,10 @@ export default function LibraryScreen() {
               accessibilityLabel={`Open ${playlist.name} playlist`}
               style={({ pressed }) => [
                 styles.moodCard,
+                styles.moodCardElevated,
                 {
                   borderColor: "rgba(212,176,113,0.30)",
-                  opacity: pressed ? 0.92 : 1,
+                  transform: [{ scale: pressed ? 0.98 : 1 }],
                 },
               ]}
             >
@@ -775,6 +1021,13 @@ export default function LibraryScreen() {
                 style={StyleSheet.absoluteFillObject}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
+              />
+              <LinearGradient
+                colors={["rgba(255,255,255,0.10)", "rgba(255,255,255,0)"]}
+                style={styles.moodCardInnerLight}
+                start={{ x: 0.5, y: 0 }}
+                end={{ x: 0.5, y: 1 }}
+                pointerEvents="none"
               />
               {/* Generic "list" watermark + chip for user playlists so
                   they share the same visual rhythm as the curated four
@@ -785,7 +1038,7 @@ export default function LibraryScreen() {
                 accessibilityElementsHidden
                 importantForAccessibility="no-hide-descendants"
               >
-                <Feather name="list" size={84} color={colors.cream} />
+                <Feather name="list" size={140} color={colors.cream} />
               </View>
               <View style={styles.moodCardIconChip}>
                 <Feather name="list" size={16} color={colors.cream} />
@@ -895,36 +1148,50 @@ export default function LibraryScreen() {
             </View>
           </Pressable>
         ) : (
+          // task-571 — "Create Your Playlist" creation tile.
+          // Outlined dashed gold ring around a centered plus icon with
+          // a softly pulsing halo behind it so the tile reads as
+          // "make something" rather than just another playlist card.
+          // Same moodCard footprint so the grid wraps cleanly.
           <Pressable
             onPress={handleCreatePlaylist}
             accessibilityRole="button"
-            accessibilityLabel="Add Your Playlist"
-            accessibilityHint="Create a new playlist of meditations"
+            accessibilityLabel="Create Your Playlist"
+            accessibilityHint="Build a new playlist of meditations"
             style={({ pressed }) => [
               styles.moodCard,
+              styles.moodCardElevated,
               styles.createPlaylistCard,
               {
-                borderColor: colors.gold,
-                opacity: pressed ? 0.85 : 1,
+                borderColor: "rgba(212,176,113,0.55)",
+                borderStyle: "dashed",
+                transform: [{ scale: pressed ? 0.97 : 1 }],
               },
             ]}
           >
             <LinearGradient
-              colors={["rgba(212,176,113,0.16)", "rgba(212,176,113,0.04)"]}
-              style={StyleSheet.absoluteFillObject}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-            />
-            <View
-              style={[
-                styles.createPlaylistIcon,
-                {
-                  backgroundColor: "rgba(212,176,113,0.18)",
-                  borderColor: colors.gold,
-                },
+              colors={[
+                "rgba(212,176,113,0.16)",
+                "rgba(212,176,113,0.04)",
+                "rgba(7,11,22,0.0)",
               ]}
-            >
-              <Feather name="plus" size={22} color={colors.gold} />
+              style={StyleSheet.absoluteFillObject}
+              start={{ x: 0.5, y: 0 }}
+              end={{ x: 0.5, y: 1 }}
+            />
+            <View style={styles.createPlaylistPlusWrap}>
+              <PulsingHalo color={colors.gold} />
+              <View
+                style={[
+                  styles.createPlaylistIcon,
+                  {
+                    backgroundColor: "rgba(212,176,113,0.16)",
+                    borderColor: colors.gold,
+                  },
+                ]}
+              >
+                <Feather name="plus" size={26} color={colors.gold} />
+              </View>
             </View>
             <Text
               style={[
@@ -932,7 +1199,7 @@ export default function LibraryScreen() {
                 { color: colors.gold, fontFamily: "Inter_600SemiBold" },
               ]}
             >
-              Add Your Playlist
+              Create Your Playlist
             </Text>
             <Text
               numberOfLines={2}
@@ -944,7 +1211,7 @@ export default function LibraryScreen() {
                 },
               ]}
             >
-              Build your own sequence
+              Build your own guided flow
             </Text>
           </Pressable>
         )}
@@ -977,8 +1244,17 @@ export default function LibraryScreen() {
         ]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Header */}
+        {/* Header — task-571 premium remodel.
+            Eyebrow LIBRARY → headline "Choose your renewal" → subtext
+            "Press play instantly or explore what your soul needs
+            today." A soft gold + navy ambient aura sits behind the
+            block to lift the headline as if floating in luminous
+            space. Premium users see the restyled shimmery PREMIUM
+            pill on the right; signed-out visitors keep the inviting
+            "TRY YOUR VOICE FREE" badge so the voice promise lands on
+            first paint (task-215). */}
         <View style={styles.header}>
+          <HeroAura />
           <View style={styles.eyebrowRow}>
             <Text
               style={[
@@ -988,35 +1264,11 @@ export default function LibraryScreen() {
             >
               LIBRARY
             </Text>
-            {/* Tier pill — shown only for signed-in Premium users so the
-                Library header surfaces "you're on the paid plan" without
-                making free users feel labeled. Free users see the upsell
-                card below instead. Signed-out visitors get a "Try your
-                voice free" badge in this slot instead (see task-215) so
-                the very first thing they see hints at the voice promise. */}
             {isPremium ? (
-              <View
-                style={[
-                  styles.tierPill,
-                  {
-                    backgroundColor: colors.gold,
-                    borderColor: colors.gold,
-                  },
-                ]}
-              >
-                <Feather name="star" size={11} color={colors.deepNavy} />
-                <Text
-                  style={[
-                    styles.tierPillText,
-                    {
-                      color: colors.deepNavy,
-                      fontFamily: "Inter_600SemiBold",
-                    },
-                  ]}
-                >
-                  PREMIUM
-                </Text>
-              </View>
+              <PremiumPill
+                goldColor={colors.gold}
+                navyColor={colors.deepNavy}
+              />
             ) : isSignedOut ? (
               <View
                 style={[
@@ -1048,7 +1300,7 @@ export default function LibraryScreen() {
               { color: colors.cream, fontFamily: "Inter_600SemiBold" },
             ]}
           >
-            What do you need right now?
+            Choose your renewal
           </Text>
           <Text
             style={[
@@ -1056,9 +1308,7 @@ export default function LibraryScreen() {
               { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
             ]}
           >
-            {isSignedOut
-              ? "Hear God's truth in your own voice"
-              : "Press play or choose a meditation"}
+            Press play instantly or explore what your soul needs today.
           </Text>
           {isSignedOut ? (
             <Text
@@ -1462,8 +1712,9 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   scroll: { paddingHorizontal: 20 },
   header: {
-    marginBottom: 20,
-    gap: 6,
+    marginBottom: 24,
+    gap: 8,
+    position: "relative",
   },
   eyebrowRow: {
     flexDirection: "row",
@@ -1476,6 +1727,10 @@ const styles = StyleSheet.create({
     letterSpacing: 1.6,
     textTransform: "uppercase",
   },
+  // Legacy tier pill — kept so any other surfaces referencing
+  // styles.tierPill won't break. The hero now uses PremiumPill
+  // (task-571) which renders styles.premiumPillOuter / Gradient /
+  // Sheen / Shimmer / Text.
   tierPill: {
     flexDirection: "row",
     alignItems: "center",
@@ -1488,6 +1743,64 @@ const styles = StyleSheet.create({
   tierPillText: {
     fontSize: 10,
     letterSpacing: 1.4,
+  },
+  // task-571 — restyled PREMIUM pill. Soft gold gradient with a
+  // subtle moving shimmer + warm shadow, sitting in the eyebrow row.
+  premiumPillOuter: {
+    borderRadius: 999,
+    overflow: "hidden",
+    ...Platform.select({
+      ios: {
+        shadowOpacity: 0.45,
+        shadowRadius: 10,
+        shadowOffset: { width: 0, height: 4 },
+      },
+      android: {
+        elevation: 3,
+      },
+      default: {},
+    }),
+  },
+  premiumPillGradient: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+    borderRadius: 999,
+    overflow: "hidden",
+  },
+  premiumPillSheen: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    top: 0,
+    height: "55%",
+  },
+  premiumPillShimmer: {
+    position: "absolute",
+    top: -10,
+    left: 0,
+    width: 26,
+    height: 50,
+    backgroundColor: "rgba(255,255,255,0.55)",
+  },
+  premiumPillText: {
+    fontSize: 10.5,
+    letterSpacing: 1.4,
+  },
+  // Hero ambient aura — soft gold lens behind the headline plus a
+  // faint navy settle, so the title reads as floating in luminous
+  // space rather than flat on top of the background photo (task-571).
+  heroAura: {
+    position: "absolute",
+    left: -40,
+    right: -40,
+    top: -30,
+    bottom: -20,
+    borderRadius: 200,
+    overflow: "hidden",
+    opacity: 0.95,
   },
   // "Try your voice free" pill shown in the eyebrow row for signed-out
   // visitors only (see task-215). Outlined gold rather than filled so
@@ -1816,18 +2129,45 @@ const styles = StyleSheet.create({
   // so the grid stays a clean 2-column rhythm even when the row has
   // an odd number of cards (a lone tile in the last row stays half
   // width rather than ballooning). minHeight gives every tile the
-  // same generous footprint regardless of content length.
+  // same generous footprint regardless of content length. task-571 —
+  // bumped minHeight 158 → 184 so each tile has more breathing room
+  // for the oversized ghost watermark.
   moodCard: {
     flexBasis: "48%",
     flexGrow: 0,
-    minHeight: 158,
-    borderRadius: 18,
+    minHeight: 184,
+    borderRadius: 22,
     borderWidth: 1,
     paddingHorizontal: 16,
     paddingTop: 14,
     paddingBottom: 16,
     overflow: "hidden",
     justifyContent: "space-between",
+  },
+  // task-571 — soft elevation so the tiles read as floating glass
+  // cards rather than flat blocks. Same shadow recipe across all
+  // mood + favorites + create tiles for visual rhythm.
+  moodCardElevated: Platform.select({
+    ios: {
+      shadowColor: "#000",
+      shadowOpacity: 0.35,
+      shadowRadius: 16,
+      shadowOffset: { width: 0, height: 8 },
+    },
+    android: {
+      elevation: 6,
+    },
+    default: {},
+  }) as object,
+  // Inner top-light overlay — sits above the gradient and below the
+  // chip / body to fake a soft sheen so each tile feels lit from
+  // above instead of flat (task-571). Top-aligned, ~50% tile height.
+  moodCardInnerLight: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    top: 0,
+    height: "55%",
   },
   // Body holds title + meta line at the bottom-left of the card.
   // Pushed to the bottom by `justifyContent: space-between` on the
@@ -1839,24 +2179,33 @@ const styles = StyleSheet.create({
   // soft white wash so it reads as a friendly badge against any of
   // the gradient backgrounds without introducing new colours.
   moodCardIconChip: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: "rgba(255,255,255,0.10)",
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "rgba(255,255,255,0.12)",
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.18)",
+    borderColor: "rgba(255,255,255,0.22)",
     alignItems: "center",
     justifyContent: "center",
+  },
+  // Gold-tinted chip variant — used by the Favorites tile so the
+  // icon reads as a luminous heart against the charcoal-gold
+  // gradient (task-571).
+  moodCardIconChipGold: {
+    backgroundColor: "rgba(212,176,113,0.22)",
+    borderColor: "rgba(212,176,113,0.55)",
   },
   // Large, very low-opacity watermark of the same icon in the bottom
   // right corner — the "subtle background detail" the redesign asks
   // for. Pointer events are disabled so it never blocks taps and the
-  // entire card stays a single press target.
+  // entire card stays a single press target. task-571 — pushed
+  // further off-canvas to accommodate the new oversized icon (140pt)
+  // without overlapping the title block.
   moodCardWatermark: {
     position: "absolute",
-    right: -10,
-    bottom: -14,
-    opacity: 0.10,
+    right: -28,
+    bottom: -34,
+    opacity: 0.13,
   },
   moodCardLabel: {
     fontSize: 19,
@@ -1884,13 +2233,30 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     borderStyle: "dashed",
   },
+  // Wrapper around the centered plus icon so we can stack a pulsing
+  // halo behind it without disturbing the layout (task-571).
+  createPlaylistPlusWrap: {
+    width: 64,
+    height: 64,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   createPlaylistIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
+  },
+  // Pulsing halo behind the plus icon. A perfectly round ring that
+  // breathes outward — driven by the PulsingHalo Animated component.
+  halo: {
+    position: "absolute",
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    borderWidth: 2,
   },
   createPlaylistTitle: {
     fontSize: 15,
@@ -1945,5 +2311,44 @@ const styles = StyleSheet.create({
     fontSize: 12,
     letterSpacing: 0.4,
     textTransform: "uppercase",
+  },
+  // task-571 — "View Full Library" glass capsule that replaces the
+  // legacy "Show all (N)" text toggle under the All Meditations list.
+  // Reads as a real call-to-action: glassy fill, gold border, count
+  // + chevron.
+  viewFullLibraryWrap: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 18,
+    marginTop: 4,
+  },
+  viewFullLibraryCapsule: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 11,
+    paddingHorizontal: 22,
+    borderRadius: 999,
+    borderWidth: 1,
+    ...Platform.select({
+      ios: {
+        shadowColor: "#D4B071",
+        shadowOpacity: 0.25,
+        shadowRadius: 12,
+        shadowOffset: { width: 0, height: 4 },
+      },
+      android: {
+        elevation: 3,
+      },
+      default: {},
+    }),
+  },
+  viewFullLibraryText: {
+    fontSize: 14,
+    letterSpacing: 0.2,
+  },
+  viewFullLibraryCount: {
+    fontSize: 14,
+    letterSpacing: 0.2,
   },
 });

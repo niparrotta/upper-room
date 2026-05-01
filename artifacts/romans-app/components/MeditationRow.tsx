@@ -407,8 +407,8 @@ export function MeditationRow({
         >
           <Feather
             name={MOOD_TILE_ICON[meditation.category]}
-            size={compact ? 18 : 22}
-            color="rgba(245,230,211,0.55)"
+            size={compact ? 20 : 22}
+            color="rgba(245,230,211,0.65)"
           />
         </LinearGradient>
       </View>
@@ -639,7 +639,7 @@ export function MeditationRow({
         >
           <Feather
             name={isLocked ? "lock" : playIconName}
-            size={isLocked || compact ? 16 : 18}
+            size={isLocked ? 16 : 18}
             color={
               isLocked
                 ? colors.creamMuted
@@ -666,15 +666,16 @@ const styles = StyleSheet.create({
     minHeight: 80,
   },
   rowCompact: {
-    // Tight Spotify-style track row. Horizontal padding stays small so
-    // the artwork hugs the left rail; vertical padding shrinks so the
-    // row lands ~48px tall and 6–8 rows fit on a phone screen at once.
-    gap: 12,
-    paddingVertical: 4,
-    paddingHorizontal: 4,
-    borderRadius: 0,
+    // Luxury media row (task-571). Generous vertical breathing room so
+    // the list reads as a premium streaming surface rather than a
+    // dense Spotify list. Parent owns the near-invisible separators
+    // between rows.
+    gap: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 6,
+    borderRadius: 14,
     borderWidth: 0,
-    minHeight: 48,
+    minHeight: 72,
   },
   rowActiveGlow: Platform.select({
     ios: {
@@ -695,9 +696,9 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   artworkWrapCompact: {
-    width: 44,
-    height: 44,
-    borderRadius: 8,
+    width: 52,
+    height: 52,
+    borderRadius: 12,
   },
   artwork: {
     flex: 1,
@@ -727,8 +728,9 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   titleCompact: {
-    fontSize: 14,
-    lineHeight: 18,
+    fontSize: 15,
+    lineHeight: 20,
+    letterSpacing: -0.15,
   },
   scripture: {
     fontSize: 12,
@@ -795,10 +797,11 @@ const styles = StyleSheet.create({
     marginLeft: 4,
   },
   playPrimaryCompact: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    marginLeft: 2,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    marginLeft: 4,
+    borderWidth: 1,
   },
   playPrimaryGlow: Platform.select({
     ios: {

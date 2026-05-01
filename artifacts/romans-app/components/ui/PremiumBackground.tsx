@@ -74,12 +74,59 @@ export function PremiumBackground({
         end={{ x: 0.15, y: 0.7 }}
         style={[StyleSheet.absoluteFillObject, { opacity: resolvedGlow }]}
       />
+      {/* task-571 — concentrated hero gold glow.
+          A second, tighter gold lens that hugs the top-right of the
+          screen so the hero section reads as if lit from above by
+          warm sunrise. Sits above the broader divineGlowTop and
+          fades quickly so the rest of the screen stays calm. */}
+      <LinearGradient
+        colors={["rgba(212,176,113,0.22)", "rgba(212,176,113,0)"]}
+        start={{ x: 0.95, y: -0.05 }}
+        end={{ x: 0.3, y: 0.45 }}
+        style={[StyleSheet.absoluteFillObject, { opacity: resolvedGlow }]}
+      />
       {/* Subtle bottom-left blue settle */}
       <LinearGradient
         colors={[...gradients.divineGlowBottom]}
         start={{ x: 0.1, y: 1 }}
         end={{ x: 0.6, y: 0.4 }}
         style={[StyleSheet.absoluteFillObject, { opacity: resolvedGlow }]}
+      />
+      {/* task-571 — lower blue settle accent.
+          A tighter, slightly cooler blue lens lower on the page so
+          the bottom of every screen has a gentle moonlight pool that
+          reads as depth rather than vignette. Stays below the gold
+          band visually so the hero keeps the warm focus. */}
+      <LinearGradient
+        colors={["rgba(82,117,168,0.18)", "rgba(7,11,22,0)"]}
+        start={{ x: 0.2, y: 1 }}
+        end={{ x: 0.7, y: 0.55 }}
+        style={[StyleSheet.absoluteFillObject, { opacity: resolvedGlow }]}
+      />
+      {/* task-571 — light premium texture.
+          A pair of very low-alpha cross-hatched gradients that fake a
+          soft "noise" feel without bringing in a bitmap asset. Adds
+          richness to large flat areas (the navy field) while staying
+          well below visibility on text and imagery. */}
+      <LinearGradient
+        colors={[
+          "rgba(255,255,255,0.018)",
+          "rgba(0,0,0,0.025)",
+          "rgba(255,255,255,0.015)",
+        ]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={StyleSheet.absoluteFillObject}
+      />
+      <LinearGradient
+        colors={[
+          "rgba(0,0,0,0.020)",
+          "rgba(255,255,255,0.012)",
+          "rgba(0,0,0,0.018)",
+        ]}
+        start={{ x: 1, y: 0 }}
+        end={{ x: 0, y: 1 }}
+        style={StyleSheet.absoluteFillObject}
       />
     </View>
   );

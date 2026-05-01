@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
@@ -11,32 +12,29 @@ import { useColors } from "@/hooks/useColors";
 import { isPremiumUser } from "@/services/access";
 
 /**
- * Prominent in-app card surfaced on the Library and Profile tabs
- * right after a user upgrades to Premium. It tells them, in plain
- * language, exactly how many meditations still need to be rendered
- * in their voice and gives a single one-tap CTA wired to the bulk
- * generator. The bulk generator's progress UI lives elsewhere
- * (BulkGenerateBlock on Profile); this card's job is purely to make
- * the action discoverable on the surfaces a fresh Premium user is
- * most likely to land on.
+ * "Your Premium Voice Library" card — the headline ownership surface
+ * for fresh Premium users on the Library and Profile tabs (task-571).
+ *
+ * Tells the user, in plain language, exactly how many meditations are
+ * still missing in their voice and gives a single one-tap CTA wired
+ * to the bulk generator. The bulk generator's progress UI lives
+ * elsewhere (BulkGenerateBlock on Profile); this card's job is purely
+ * to make the action discoverable on the surfaces a fresh Premium
+ * user is most likely to land on.
  *
  * Render policy (all must be true):
  *   • signed-in Premium user (server-stamped tier or email allow-list
  *     fallback via `isPremiumUser`)
  *   • a custom voice is on file (`user.customVoiceId`)
  *   • at least one entitled meditation is missing in their voice on
- *     this device (`voiceLibraryStatus.total > available`). Also covers
- *     the 60-missing case (e.g. a user who reached Premium via the
- *     /upgrade flow but the initial bulk render never landed) since
- *     `total = MEDITATIONS.length` for premium users while
- *     `available = 0`.
+ *     this device (`voiceLibraryStatus.total > available`).
  *   • the bulk generator is not already running
  *
  * The card is purely additive — when any condition flips false it
  * unmounts and the surface returns to its prior layout. Dismissal is
  * handled by completing (or starting) the bulk generation; we don't
- * persist a "hide" preference because the right resolution is for
- * the missing audio to actually be generated.
+ * persist a "hide" preference because the right resolution is for the
+ * missing audio to actually be generated.
  */
 export function PostUpgradeVoiceCard({ onPressed }: { onPressed?: () => void }) {
   const colors = useColors();
@@ -46,33 +44,34 @@ export function PostUpgradeVoiceCard({ onPressed }: { onPressed?: () => void }) 
 
   const isPremium = !!user && isPremiumUser(user);
   const hasVoice = !!user?.customVoiceId;
-  const missing = Math.max(
-    0,
-    voiceLibraryStatus.total - voiceLibraryStatus.available,
-  );
+  const total = voiceLibraryStatus.total;
+  const available = voiceLibraryStatus.available;
+  const missing = Math.max(0, total - available);
   const bulkBusy = bulkGenStatus.state === "running";
 
   if (!isPremium || !hasVoice || missing <= 0 || bulkBusy) return null;
 
   const handlePress = () => {
     // Route through Profile's `?action=bulk-generate` deep-link
-    // handler instead of kicking off the run from here directly
-    // (task-493). That handler is the canonical "start a bulk run"
-    // path and:
-    //   • busts the server's per-user 60s tier cache and POLLS
-    //     until the server confirms Premium (`awaitServerTierPremium`)
-    //     BEFORE the first /generate fires — closes the
-    //     RC→server entitlement-propagation race that previously
-    //     let a freshly-upgraded user hit `monthly_quota_exceeded`
-    //     on call #1 with the server still seeing them as free.
-    //   • mounts BulkGenerateBlock so progress, completion, and
-    //     stop-early recovery (Restore / Sign-in / Retry failed)
-    //     all surface inline. Without the navigation the card just
-    //     unmounts (`bulkBusy` flips true) and any failure would
-    //     happen silently from the user's perspective.
+    // handler — that is the canonical "start a bulk run" path and
+    // busts the server's per-user 60s tier cache + polls until the
+    // server confirms Premium before the first /generate fires
+    // (task-493). Without this navigation the card just unmounts
+    // (`bulkBusy` flips true) and any failure would happen silently
+    // from the user's perspective.
     router.push("/(tabs)/profile?action=bulk-generate");
     onPressed?.();
   };
+
+  // Progress bar fills from generated/total, clamped to a ~3% min
+  // when there is at least one generated track so the gold sliver
+  // is visible even on day-zero (1/60 ≈ 1.6% would otherwise look
+  // empty). 100% case is impossible here (missing > 0 gates render).
+  const progressFraction = total > 0 ? available / total : 0;
+  const progressPct = Math.max(
+    available > 0 ? 0.035 : 0,
+    Math.min(1, progressFraction),
+  );
 
   return (
     <GlassCard
@@ -82,8 +81,17 @@ export function PostUpgradeVoiceCard({ onPressed }: { onPressed?: () => void }) 
       style={styles.card}
       accessible
       accessibilityRole="summary"
-      accessibilityLabel={`Premium unlocked. ${missing} of ${voiceLibraryStatus.total} meditations still need to be generated in your voice.`}
+      accessibilityLabel={`Your Premium Voice Library. ${missing} of ${total} meditations ready to personalize. ${available} of ${total} already in your voice.`}
     >
+      {/* Soft gold halo behind the header — pure decoration. */}
+      <LinearGradient
+        pointerEvents="none"
+        colors={["rgba(212,176,113,0.18)", "rgba(212,176,113,0)"]}
+        start={{ x: 0.85, y: 0 }}
+        end={{ x: 0.1, y: 1 }}
+        style={StyleSheet.absoluteFillObject}
+      />
+
       <View style={styles.headerRow}>
         <View
           style={[
@@ -94,62 +102,158 @@ export function PostUpgradeVoiceCard({ onPressed }: { onPressed?: () => void }) 
             },
           ]}
         >
-          <Feather name="star" size={16} color={colors.gold} />
+          <Feather name="mic" size={16} color={colors.gold} />
         </View>
-        <Text
-          style={[
-            styles.title,
-            { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-          ]}
-        >
-          Premium unlocked
-        </Text>
+        <View style={styles.headerText}>
+          <Text
+            style={[
+              styles.eyebrow,
+              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            PREMIUM
+          </Text>
+          <Text
+            style={[
+              styles.title,
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            Your Premium Voice Library
+          </Text>
+        </View>
       </View>
+
       <Text
         style={[
           styles.subtitle,
           { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
         ]}
       >
-        {`${missing} of ${voiceLibraryStatus.total} meditations still need to be generated in your voice.`}
+        {`${missing} of ${total} meditations ready to personalize`}
       </Text>
+
+      {/* Visible progress bar — shows generated / total. The numeric
+          breakdown sits to the right so users have an unambiguous
+          read on where they are in the process. */}
+      <View style={styles.progressRow}>
+        <View
+          style={[
+            styles.progressTrack,
+            { backgroundColor: "rgba(255,255,255,0.08)" },
+          ]}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          <LinearGradient
+            colors={["#ECD3A0", "#D4B071", "#B8924E"]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={[styles.progressFill, { width: `${progressPct * 100}%` }]}
+          />
+        </View>
+        <Text
+          style={[
+            styles.progressLabel,
+            { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+          ]}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          {`${available} / ${total}`}
+        </Text>
+      </View>
+
       <GoldButton
-        label={`Generate the remaining ${missing} in your voice`}
+        label="Complete My Voice Library"
         onPress={handlePress}
         icon="zap"
-        size="compact"
-        accessibilityLabel={`Generate the remaining ${missing} in your voice`}
-        accessibilityHint="Starts generating the rest of your voice library in the background"
+        accessibilityLabel="Complete My Voice Library"
+        accessibilityHint={`Generates the remaining ${missing} meditations in your voice in the background`}
       />
+
+      <Text
+        style={[
+          styles.footer,
+          { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
+        ]}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        Built for daily renewal
+      </Text>
     </GlassCard>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    padding: 14,
-    gap: 10,
+    paddingVertical: 18,
+    paddingHorizontal: 18,
+    gap: 12,
   },
   headerRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: 12,
+  },
+  headerText: {
+    flex: 1,
+    gap: 2,
   },
   iconBubble: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
+  eyebrow: {
+    fontSize: 10,
+    letterSpacing: 1.6,
+    textTransform: "uppercase",
+    lineHeight: 13,
+  },
   title: {
-    fontSize: 14,
-    lineHeight: 18,
-    flex: 1,
+    fontSize: 18,
+    lineHeight: 23,
+    letterSpacing: -0.3,
   },
   subtitle: {
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: -2,
+  },
+  progressRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginTop: 2,
+    marginBottom: 4,
+  },
+  progressTrack: {
+    flex: 1,
+    height: 8,
+    borderRadius: 999,
+    overflow: "hidden",
+  },
+  progressFill: {
+    height: "100%",
+    borderRadius: 999,
+  },
+  progressLabel: {
     fontSize: 12,
-    lineHeight: 17,
+    letterSpacing: 0.3,
+    minWidth: 48,
+    textAlign: "right",
+  },
+  footer: {
+    fontSize: 11,
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
+    textAlign: "center",
+    marginTop: 4,
+    opacity: 0.85,
   },
 });

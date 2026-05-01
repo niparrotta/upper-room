@@ -7,13 +7,30 @@ import type { MeditationCategory } from "@/context/MeditationContext";
  * Soft mood gradients used as a tinted overlay on top of the dark
  * background image — Library mood cards and the hero card on the mood
  * playlist screen. Lower alpha so the underlying photo still reads.
+ *
+ * Per-category palette intent (task-571):
+ *   • Identity = warm gold sunrise
+ *   • Peace    = midnight blue moonlight
+ *   • Anxiety  = cool steel calm air
+ *   • Healing  = royal violet restore
  */
 export const MOOD_GRADIENTS: Record<MeditationCategory, [string, string]> = {
-  Identity: ["rgba(201, 169, 110, 0.50)", "rgba(98, 76, 42, 0.85)"],
-  Peace: ["rgba(82, 117, 168, 0.55)", "rgba(28, 42, 78, 0.85)"],
-  Anxiety: ["rgba(108, 152, 168, 0.55)", "rgba(34, 56, 76, 0.85)"],
-  Healing: ["rgba(122, 102, 168, 0.55)", "rgba(38, 32, 68, 0.85)"],
+  Identity: ["rgba(232, 188, 110, 0.62)", "rgba(96, 64, 28, 0.92)"],
+  Peace: ["rgba(76, 110, 168, 0.62)", "rgba(20, 34, 72, 0.95)"],
+  Anxiety: ["rgba(122, 162, 184, 0.58)", "rgba(28, 50, 72, 0.92)"],
+  Healing: ["rgba(132, 102, 196, 0.62)", "rgba(36, 24, 84, 0.95)"],
 };
+
+/**
+ * Favorites tile gradient (task-571). Uses the charcoal + gold palette
+ * called out in the Library remodel spec so Favorites reads as a
+ * distinct sibling of the curated mood tiles without picking up any of
+ * their hues.
+ */
+export const FAVORITES_GRADIENT: [string, string] = [
+  "rgba(212, 176, 113, 0.32)",
+  "rgba(20, 22, 32, 0.95)",
+];
 
 /**
  * Soft icon per curated mood, used as both a small chip in the top-left
@@ -60,8 +77,8 @@ export const MOOD_TILE_GRADIENTS: Record<
   MeditationCategory,
   [string, string]
 > = {
-  Identity: ["rgba(201, 169, 110, 0.85)", "rgba(98, 76, 42, 0.98)"],
-  Peace: ["rgba(82, 117, 168, 0.95)", "rgba(28, 42, 78, 0.98)"],
-  Anxiety: ["rgba(108, 152, 168, 0.95)", "rgba(34, 56, 76, 0.98)"],
-  Healing: ["rgba(122, 102, 168, 0.95)", "rgba(38, 32, 68, 0.98)"],
+  Identity: ["rgba(232, 188, 110, 0.92)", "rgba(96, 64, 28, 0.99)"],
+  Peace: ["rgba(76, 110, 168, 0.95)", "rgba(20, 34, 72, 0.99)"],
+  Anxiety: ["rgba(122, 162, 184, 0.92)", "rgba(28, 50, 72, 0.99)"],
+  Healing: ["rgba(132, 102, 196, 0.95)", "rgba(36, 24, 84, 0.99)"],
 };
