@@ -1,0 +1,212 @@
+TODAY PAGE REFINEMENT ONLY.
+
+The new Today page is better visually, but first impression still feels too busy and mentally heavy.
+
+We need to simplify dramatically.
+
+Think:
+Calm confidence
+instant clarity
+one obvious action
+premium restraint
+
+The user should open the app and immediately know what to do in under 1 second.
+
+IMPORTANT:
+DO NOT change logic, playback, streak systems, filters, routing, data, notifications, or backend.
+UI / hierarchy / spacing / copy only.
+
+==================================================
+CORE GOAL
+==================================================
+
+Reduce cognitive load.
+Increase emotional pull.
+Make Start button irresistible.
+Make page feel elite and peaceful.
+
+==================================================
+NEW PAGE STRUCTURE
+==================================================
+
+1. Hero
+2. Primary CTA
+3. One progress card
+4. Focus chips
+5. Optional secondary card
+
+Everything else lower or hidden.
+
+==================================================
+1. HERO SIMPLIFICATION
+==================================================
+
+Current hero has too much text.
+
+Replace with:
+
+Eyebrow:
+TODAY
+
+Headline:
+Today’s Renewal
+
+Subtext:
+10 minutes to reset and return to peace.
+
+Only 2 lines max.
+More whitespace around hero.
+
+==================================================
+2. PRIMARY CTA (MAIN EVENT)
+==================================================
+
+Make this the star of page.
+
+Button text:
+
+Start 10 Minute Renewal
+
+or
+
+Press Play for Today
+
+Button should be:
+
+- slightly taller
+- luxurious gold gradient
+- stronger shadow
+- centered
+- more breathing room above and below
+
+Nothing should compete with this button.
+
+==================================================
+3. MERGE CURRENT TWO CARDS INTO ONE
+==================================================
+
+Right now streak card + reminder card = clutter.
+
+Combine into ONE elegant dashboard card.
+
+Header row:
+
+🔥 Day 0 Streak
+
+Small right text:
+Today not completed
+
+Divider
+
+Body copy:
+
+Press play once today to begin your streak.
+
+Tiny footer:
+
+Consistency changes identity.
+
+This removes one entire card.
+
+==================================================
+4. FOCUS SECTION CLEANUP
+==================================================
+
+Current chips okay but too many visually.
+
+Show only top 3 initially:
+
+All
+Identity
+Peace
+
+Then small text button:
+
+More Focus Options
+
+Tap expands Anxiety + Healing etc.
+
+This reduces noise.
+
+==================================================
+5. COMMUNITY CARD LOWER PRIORITY
+==================================================
+
+Move “Renew with others” much lower.
+
+Collapse smaller row:
+
+Renew with others →
+
+Do not make it large card on first screen.
+
+==================================================
+6. VISUAL SPACING
+==================================================
+
+Increase spacing between sections.
+
+Hero
+CTA
+Dashboard card
+Focus chips
+
+Less stacked density.
+
+==================================================
+7. TYPOGRAPHY CLEANUP
+==================================================
+
+Too many all caps labels.
+
+Reduce all caps usage.
+
+Only eyebrow label can remain caps.
+
+Use softer, calmer hierarchy.
+
+==================================================
+8. REMOVE ANYTHING THAT FEELS LIKE WORK
+==================================================
+
+First screen should not feel like tasks.
+
+No lecture energy.
+No too much motivational copy.
+No multiple competing prompts.
+
+==================================================
+9. OPTIONAL PREMIUM MICRO DETAIL
+==================================================
+
+Under CTA add tiny subtle text:
+
+Used daily by members seeking peace
+
+Very understated.
+
+==================================================
+10. EMOTIONAL TEST
+==================================================
+
+User opens page and feels:
+
+Peaceful  
+Clear  
+Curious  
+Ready to tap play
+
+Not:
+
+Busy  
+Overstimulated  
+Managed  
+Sold to
+
+==================================================
+FINAL RULE
+==================================================
+
+If an element does not directly help someone press play or feel calm, demote it lower.
+
+TODAY PAGE ONLY.
