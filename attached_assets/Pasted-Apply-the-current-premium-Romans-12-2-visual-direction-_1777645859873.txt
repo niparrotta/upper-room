@@ -1,0 +1,82 @@
+Apply the current premium Romans 12:2 visual direction across every existing page, screen, modal, sheet, and state in the app.
+
+IMPORTANT:
+VISUAL ONLY.
+Do not change functionality.
+Do not change logic.
+Do not change subscriptions.
+Do not change voice generation.
+Do not change playback.
+Do not change auth behavior.
+Do not change database, API, routing, or business rules.
+
+GOAL:
+Every single existing screen must feel visually consistent, premium, sacred, calm, and polished.
+
+APPLY TO ALL EXISTING AREAS INCLUDING:
+- Onboarding screens
+- Permission screens
+- Sign up screen
+- Sign in screen
+- Forgot password / reset password screens
+- Voice recording flow
+- Voice sample / generation screens
+- Paywall / upgrade screens
+- Today tab
+- Library tab
+- Playlist screens
+- Meditation detail screens
+- Player / mini player
+- Queue screens
+- Favorites
+- About tab
+- Profile tab
+- Settings
+- Notifications / reminders settings
+- Progress / stats
+- Modals
+- Popups
+- Empty states
+- Loading states
+- Error states
+- Permission denied states
+- Subscription states
+- Free user states
+- Paid user states
+
+DO NOT ASK ME WHETHER TO APPLY THIS TO OTHER PAGES.
+Apply it globally to every existing screen you can find.
+
+VISUAL STANDARD:
+- Deep midnight navy background
+- Warm gold accents
+- Premium glass cards
+- Subtle sacred glow
+- Better readability
+- Better spacing
+- Consistent typography
+- Refined buttons
+- Consistent borders and shadows
+- Calm luxury spiritual atmosphere
+
+QUALITY RULES:
+- No cheesy religious visuals
+- No childish effects
+- No clutter
+- No low contrast text
+- No inconsistent old styling left behind
+- No random bright colors unless already part of brand logic
+
+TECHNICAL:
+Use global design tokens/components wherever possible.
+Update shared components first so styling applies broadly.
+Then manually clean up remaining one-off screens.
+If a screen exists, style it.
+If a modal exists, style it.
+If an error/loading/empty state exists, style it.
+
+AFTER IMPLEMENTATION RETURN:
+1. Every screen category updated
+2. Files changed
+3. Any screens you could not find
+4. Confirmation no functionality was changed
