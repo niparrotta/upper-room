@@ -34,6 +34,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { MINI_PLAYER_HEIGHT } from "@/components/MiniPlayer";
+import { GlassCard } from "@/components/ui/GlassCard";
 import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import { CATEGORY_LABEL, useMeditation } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
@@ -396,14 +397,9 @@ export default function TodayScreen() {
             nothing here writes. The earn paths fire from
             MeditationContext (timed-session end, ten minutes of real
             listening, full queue completion). */}
-        <View
-          style={[
-            styles.streakCard,
-            {
-              backgroundColor: "rgba(212,176,113,0.07)",
-              borderColor: "rgba(212,176,113,0.40)",
-            },
-          ]}
+        <GlassCard
+          borderColor="rgba(212,176,113,0.40)"
+          style={{ ...styles.streakCard, backgroundColor: "rgba(212,176,113,0.07)" }}
           accessibilityRole="summary"
           accessibilityLabel={
             streak.currentStreak > 0
@@ -433,7 +429,7 @@ export default function TodayScreen() {
               </Text>
             )}
           </View>
-        </View>
+        </GlassCard>
 
         {/* Earn celebration banner — appears once when the streak
             flips from "not earned today" to "earned today". Calm
@@ -487,18 +483,18 @@ export default function TodayScreen() {
             ends so the user gets a calm "you're done for today"
             confirmation that stays visible until the next local
             calendar day. */}
-        <View
-          style={[
-            styles.cueCard,
-            {
-              backgroundColor: renewalComplete
-                ? "rgba(80, 200, 120, 0.07)"
-                : "rgba(255,255,255,0.025)",
-              borderColor: renewalComplete
-                ? "rgba(80, 200, 120, 0.40)"
-                : "rgba(212,176,113,0.32)",
-            },
-          ]}
+        <GlassCard
+          borderColor={
+            renewalComplete
+              ? "rgba(80, 200, 120, 0.40)"
+              : "rgba(212,176,113,0.32)"
+          }
+          style={{
+            ...styles.cueCard,
+            backgroundColor: renewalComplete
+              ? "rgba(80, 200, 120, 0.07)"
+              : "rgba(255,255,255,0.025)",
+          }}
         >
           <Feather
             name={renewalComplete ? "check-circle" : "sun"}
@@ -515,7 +511,7 @@ export default function TodayScreen() {
               ? "Today's renewal complete."
               : "Press play. Let truth renew your mind today."}
           </Text>
-        </View>
+        </GlassCard>
 
         {/* Primary CTA — gold gradient pill matching Library's
             "Hear today's truth" hero. Flips to a calmer inverted
@@ -671,14 +667,9 @@ export default function TodayScreen() {
             is picked by `services/socialProof.ts` and rotates
             day-to-day via the focus effect above — no animation,
             no LiveRegion, no banners. */}
-        <View
-          style={[
-            styles.communityCard,
-            {
-              backgroundColor: "rgba(212,176,113,0.07)",
-              borderColor: "rgba(212,176,113,0.32)",
-            },
-          ]}
+        <GlassCard
+          borderColor="rgba(212,176,113,0.32)"
+          style={{ ...styles.communityCard, backgroundColor: "rgba(212,176,113,0.07)" }}
           accessibilityRole="text"
           accessibilityLabel={communityCopy.text}
         >
@@ -691,7 +682,7 @@ export default function TodayScreen() {
           >
             {communityCopy.text}
           </Text>
-        </View>
+        </GlassCard>
       </ScrollView>
     </View>
   );

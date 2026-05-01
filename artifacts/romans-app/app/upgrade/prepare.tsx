@@ -36,6 +36,9 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { GlassCard } from "@/components/ui/GlassCard";
+import { GoldButton } from "@/components/ui/GoldButton";
+import { shadows } from "@/constants/theme";
 import { useColors } from "@/hooks/useColors";
 
 export default function UpgradePrepareScreen() {
@@ -102,6 +105,7 @@ export default function UpgradePrepareScreen() {
         <View
           style={[
             styles.badge,
+            shadows.goldGlowSoft,
             {
               backgroundColor: "rgba(212,176,113,0.18)",
               borderColor: "rgba(212,176,113,0.55)",
@@ -149,15 +153,7 @@ export default function UpgradePrepareScreen() {
           />
         </View>
 
-        <View
-          style={[
-            styles.infoCard,
-            {
-              backgroundColor: "rgba(255,255,255,0.025)",
-              borderColor: "rgba(212,176,113,0.28)",
-            },
-          ]}
-        >
+        <GlassCard lifted padded style={styles.infoCard}>
           <View style={styles.infoHeader}>
             <Feather name="zap" size={16} color={colors.gold} />
             <Text
@@ -178,17 +174,9 @@ export default function UpgradePrepareScreen() {
             Your sample is securely processed to create your personalized
             meditation voice.
           </Text>
-        </View>
+        </GlassCard>
 
-        <View
-          style={[
-            styles.infoCard,
-            {
-              backgroundColor: "rgba(255,255,255,0.025)",
-              borderColor: "rgba(212,176,113,0.28)",
-            },
-          ]}
-        >
+        <GlassCard lifted padded style={styles.infoCard}>
           <View style={styles.infoHeader}>
             <Feather name="lock" size={16} color={colors.gold} />
             <Text
@@ -209,27 +197,16 @@ export default function UpgradePrepareScreen() {
             Your sample is used only for voice creation and related account
             functionality.
           </Text>
-        </View>
+        </GlassCard>
 
-        <Pressable
-          onPress={handleContinue}
-          accessibilityRole="button"
-          accessibilityLabel="I'm ready"
-          style={({ pressed }) => [
-            styles.cta,
-            { backgroundColor: colors.gold, opacity: pressed ? 0.85 : 1 },
-          ]}
-        >
-          <Feather name="mic" size={18} color={colors.deepNavy} />
-          <Text
-            style={[
-              styles.ctaText,
-              { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            I&rsquo;m Ready
-          </Text>
-        </Pressable>
+        <View style={styles.ctaWrap}>
+          <GoldButton
+            label={"I\u2019m Ready"}
+            icon="mic"
+            onPress={handleContinue}
+            accessibilityLabel="I'm ready"
+          />
+        </View>
 
         <Pressable
           onPress={handleBackOut}
@@ -346,12 +323,10 @@ const styles = StyleSheet.create({
     letterSpacing: -0.1,
   },
   infoCard: {
-    padding: 18,
-    borderRadius: 16,
-    borderWidth: 1,
     marginBottom: 16,
     gap: 10,
   },
+  ctaWrap: { marginTop: 12 },
   infoHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -365,16 +340,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
   },
-  cta: {
-    paddingVertical: 16,
-    borderRadius: 14,
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "center",
-    gap: 10,
-    marginTop: 12,
-  },
-  ctaText: { fontSize: 16, letterSpacing: 0.2 },
   ctaSecondary: {
     paddingVertical: 14,
     borderRadius: 14,

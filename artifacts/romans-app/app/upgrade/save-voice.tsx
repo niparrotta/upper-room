@@ -13,6 +13,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { GlassCard } from "@/components/ui/GlassCard";
+import { GoldButton } from "@/components/ui/GoldButton";
 import { useAuth } from "@/context/AuthContext";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { useUpgrade } from "@/context/UpgradeContext";
@@ -164,15 +166,7 @@ export default function UpgradeSaveVoiceScreen() {
             : "Hang tight while we send your recording to ElevenLabs. This usually takes a few seconds."}
         </Text>
 
-        <View
-          style={[
-            styles.progressCard,
-            {
-              backgroundColor: "rgba(255,255,255,0.025)",
-              borderColor: "rgba(212,176,113,0.28)",
-            },
-          ]}
-        >
+        <GlassCard lifted style={styles.progressCard}>
           <ProgressRow
             label="Uploading recording"
             done={stageOrder(stage) > stageOrder("uploading")}
@@ -191,7 +185,7 @@ export default function UpgradeSaveVoiceScreen() {
             active={stage === "saving"}
             colors={colors}
           />
-        </View>
+        </GlassCard>
 
         {stage === "error" ? (
           <View
@@ -222,22 +216,9 @@ export default function UpgradeSaveVoiceScreen() {
         ) : null}
 
         {stage === "done" ? (
-          <Pressable
-            onPress={handleDone}
-            style={({ pressed }) => [
-              styles.cta,
-              { backgroundColor: colors.gold, opacity: pressed ? 0.85 : 1 },
-            ]}
-          >
-            <Text
-              style={[
-                styles.ctaText,
-                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              Done
-            </Text>
-          </Pressable>
+          <View style={styles.ctaWrap}>
+            <GoldButton label="Done" onPress={handleDone} />
+          </View>
         ) : stage === "error" ? (
           <View style={styles.actionRow}>
             <Pressable
@@ -260,29 +241,15 @@ export default function UpgradeSaveVoiceScreen() {
                 Re-record
               </Text>
             </Pressable>
-            <Pressable
-              onPress={() => {
-                startedRef.current = false;
-                run();
-              }}
-              style={({ pressed }) => [
-                styles.cta,
-                {
-                  backgroundColor: colors.gold,
-                  opacity: pressed ? 0.85 : 1,
-                  flex: 1,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.ctaText,
-                  { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-                ]}
-              >
-                Try again
-              </Text>
-            </Pressable>
+            <View style={styles.ctaFlex}>
+              <GoldButton
+                label="Try again"
+                onPress={() => {
+                  startedRef.current = false;
+                  run();
+                }}
+              />
+            </View>
           </View>
         ) : (
           <View
@@ -429,11 +396,11 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 15, lineHeight: 22, marginBottom: 24 },
   progressCard: {
     padding: 20,
-    borderRadius: 18,
-    borderWidth: 1,
     gap: 16,
     marginBottom: 24,
   },
+  ctaWrap: { marginTop: 4 },
+  ctaFlex: { flex: 1 },
   progressRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   progressIcon: {
     width: 28,

@@ -53,6 +53,9 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { GlassCard } from "@/components/ui/GlassCard";
+import { GoldButton } from "@/components/ui/GoldButton";
+import { shadows } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import { useUpgrade } from "@/context/UpgradeContext";
 import { useColors } from "@/hooks/useColors";
@@ -344,6 +347,7 @@ export default function UpgradeReviewSampleScreen() {
         <View
           style={[
             styles.badge,
+            shadows.goldGlowSoft,
             {
               backgroundColor: "rgba(212,176,113,0.18)",
               borderColor: "rgba(212,176,113,0.55)",
@@ -372,15 +376,7 @@ export default function UpgradeReviewSampleScreen() {
           Otherwise, record again.
         </Text>
 
-        <View
-          style={[
-            styles.playerCard,
-            {
-              backgroundColor: "rgba(255,255,255,0.03)",
-              borderColor: "rgba(212,176,113,0.32)",
-            },
-          ]}
-        >
+        <GlassCard lifted style={styles.playerCard}>
           {isWorking ? (
             <View style={styles.workingRow}>
               <ActivityIndicator color={colors.gold} />
@@ -440,7 +436,7 @@ export default function UpgradeReviewSampleScreen() {
               </Text>
             </View>
           )}
-        </View>
+        </GlassCard>
 
         {stage === "error" ? (
           <View
@@ -463,29 +459,15 @@ export default function UpgradeReviewSampleScreen() {
           </View>
         ) : null}
 
-        <Pressable
-          onPress={handleContinue}
-          disabled={stage !== "ready"}
-          accessibilityRole="button"
-          accessibilityLabel="Continue with this voice"
-          style={({ pressed }) => [
-            styles.cta,
-            {
-              backgroundColor: colors.gold,
-              opacity: stage !== "ready" ? 0.45 : pressed ? 0.85 : 1,
-            },
-          ]}
-        >
-          <Feather name="check" size={18} color={colors.deepNavy} />
-          <Text
-            style={[
-              styles.ctaText,
-              { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            Continue
-          </Text>
-        </Pressable>
+        <View style={styles.ctaWrap}>
+          <GoldButton
+            label="Continue"
+            icon="check"
+            onPress={handleContinue}
+            disabled={stage !== "ready"}
+            accessibilityLabel="Continue with this voice"
+          />
+        </View>
 
         <Pressable
           onPress={handleRecordAgain}
@@ -635,12 +617,11 @@ const styles = StyleSheet.create({
   },
   playerCard: {
     padding: 24,
-    borderRadius: 18,
-    borderWidth: 1,
     marginBottom: 20,
     minHeight: 120,
     justifyContent: "center",
   },
+  ctaWrap: { marginTop: 8 },
   workingRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -665,16 +646,6 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   errorText: { fontSize: 14, lineHeight: 20 },
-  cta: {
-    paddingVertical: 16,
-    borderRadius: 14,
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "center",
-    gap: 10,
-    marginTop: 8,
-  },
-  ctaText: { fontSize: 16, letterSpacing: 0.2 },
   ctaSecondary: {
     paddingVertical: 14,
     borderRadius: 14,

@@ -2,6 +2,8 @@ import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
+import { GlassCard } from "@/components/ui/GlassCard";
+import { GoldButton } from "@/components/ui/GoldButton";
 import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import React from "react";
 import {
@@ -1080,35 +1082,15 @@ export default function LibraryScreen() {
             action stays the loop button below. */}
         {isSignedOut ? (
           <>
-            <Pressable
-              onPress={handleCreateInMyVoice}
+            <GoldButton
+              label={creatingInVoice ? "Preparing…" : "Create in My Voice"}
+              icon="mic"
+              busy={creatingInVoice}
               disabled={creatingInVoice}
-              accessibilityRole="button"
+              onPress={handleCreateInMyVoice}
               accessibilityLabel="Create in My Voice"
               accessibilityHint="Generate a meditation in your own voice. Free for your first generation."
-              accessibilityState={{ busy: creatingInVoice, disabled: creatingInVoice }}
-              style={({ pressed }) => [
-                styles.startBtnPrimary,
-                {
-                  backgroundColor: colors.gold,
-                  opacity: creatingInVoice ? 0.7 : pressed ? 0.85 : 1,
-                },
-              ]}
-            >
-              {creatingInVoice ? (
-                <ActivityIndicator size="small" color={colors.deepNavy} />
-              ) : (
-                <Feather name="mic" size={15} color={colors.deepNavy} />
-              )}
-              <Text
-                style={[
-                  styles.startBtnPrimaryText,
-                  { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-                ]}
-              >
-                {creatingInVoice ? "Preparing…" : "Create in My Voice"}
-              </Text>
-            </Pressable>
+            />
             <View
               style={styles.loopAllCaption}
               accessibilityElementsHidden
@@ -1251,14 +1233,11 @@ export default function LibraryScreen() {
         {showFreeUpsell ? (
           <View style={styles.freeHeroWrap}>
             {showFirstVoiceHero ? (
-            <View
-              style={[
-                styles.freeHeroCard,
-                {
-                  backgroundColor: "rgba(212,176,113,0.10)",
-                  borderColor: "rgba(212,176,113,0.55)",
-                },
-              ]}
+            <GlassCard
+              emphasis
+              lifted
+              borderColor="rgba(212,176,113,0.55)"
+              style={{ ...styles.freeHeroCard, backgroundColor: "rgba(212,176,113,0.10)" }}
             >
               <View
                 style={[
@@ -1290,39 +1269,17 @@ export default function LibraryScreen() {
               >
                 Create 1 meditation in your voice for free
               </Text>
-              <Pressable
-                onPress={handleCreateInMyVoice}
+              <GoldButton
+                label={creatingInVoice ? "Preparing…" : "Create in My Voice"}
+                icon="mic"
+                busy={creatingInVoice}
                 disabled={creatingInVoice}
-                accessibilityRole="button"
+                onPress={handleCreateInMyVoice}
                 accessibilityLabel="Create in My Voice"
                 accessibilityHint="Opens the voice recording flow to generate one meditation in your own voice"
-                accessibilityState={{ busy: creatingInVoice, disabled: creatingInVoice }}
-                style={({ pressed }) => [
-                  styles.freeHeroCta,
-                  {
-                    backgroundColor: colors.gold,
-                    opacity: creatingInVoice ? 0.7 : pressed ? 0.85 : 1,
-                  },
-                ]}
-              >
-                {creatingInVoice ? (
-                  <ActivityIndicator size="small" color={colors.deepNavy} />
-                ) : (
-                  <Feather name="mic" size={15} color={colors.deepNavy} />
-                )}
-                <Text
-                  style={[
-                    styles.freeHeroCtaText,
-                    {
-                      color: colors.deepNavy,
-                      fontFamily: "Inter_600SemiBold",
-                    },
-                  ]}
-                >
-                  {creatingInVoice ? "Preparing…" : "Create in My Voice"}
-                </Text>
-              </Pressable>
-            </View>
+                style={styles.freeHeroCta}
+              />
+            </GlassCard>
             ) : null}
 
             {/* Secondary upgrade row — quieter visual weight than the

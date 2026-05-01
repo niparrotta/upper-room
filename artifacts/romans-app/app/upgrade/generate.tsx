@@ -14,6 +14,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { GlassCard } from "@/components/ui/GlassCard";
+import { GoldButton } from "@/components/ui/GoldButton";
 import { useAuth } from "@/context/AuthContext";
 import { MEDITATIONS, useMeditation } from "@/context/MeditationContext";
 import { useOnboarding } from "@/context/OnboardingContext";
@@ -292,15 +294,7 @@ export default function UpgradeGenerateScreen() {
               : "Hang tight while we send your recording to ElevenLabs and generate your meditation. This usually takes under a minute."}
         </Text>
 
-        <View
-          style={[
-            styles.progressCard,
-            {
-              backgroundColor: "rgba(255,255,255,0.025)",
-              borderColor: "rgba(212,176,113,0.28)",
-            },
-          ]}
-        >
+        <GlassCard lifted style={styles.progressCard}>
           {skipClone ? null : (
             <>
               <ProgressRow
@@ -323,7 +317,7 @@ export default function UpgradeGenerateScreen() {
             active={stage === "generating"}
             colors={colors}
           />
-        </View>
+        </GlassCard>
 
         {stage === "error" ? (
           <View
@@ -354,22 +348,9 @@ export default function UpgradeGenerateScreen() {
         ) : null}
 
         {stage === "done" ? (
-          <Pressable
-            onPress={handleDone}
-            style={({ pressed }) => [
-              styles.cta,
-              { backgroundColor: colors.gold, opacity: pressed ? 0.85 : 1 },
-            ]}
-          >
-            <Text
-              style={[
-                styles.ctaText,
-                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              Play in the library
-            </Text>
-          </Pressable>
+          <View style={styles.ctaWrap}>
+            <GoldButton label="Play in the library" onPress={handleDone} />
+          </View>
         ) : stage === "error" ? (
           <View style={styles.actionRow}>
             {skipClone ? null : (
@@ -398,29 +379,15 @@ export default function UpgradeGenerateScreen() {
                 </Text>
               </Pressable>
             )}
-            <Pressable
-              onPress={() => {
-                startedRef.current = false;
-                run();
-              }}
-              style={({ pressed }) => [
-                styles.cta,
-                {
-                  backgroundColor: colors.gold,
-                  opacity: pressed ? 0.85 : 1,
-                  flex: 1,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.ctaText,
-                  { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-                ]}
-              >
-                Try again
-              </Text>
-            </Pressable>
+            <View style={styles.ctaFlex}>
+              <GoldButton
+                label="Try again"
+                onPress={() => {
+                  startedRef.current = false;
+                  run();
+                }}
+              />
+            </View>
           </View>
         ) : (
           <View
@@ -574,11 +541,11 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 15, lineHeight: 22, marginBottom: 24 },
   progressCard: {
     padding: 20,
-    borderRadius: 18,
-    borderWidth: 1,
     gap: 16,
     marginBottom: 24,
   },
+  ctaWrap: { marginTop: 4 },
+  ctaFlex: { flex: 1 },
   progressRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   progressIcon: {
     width: 28,

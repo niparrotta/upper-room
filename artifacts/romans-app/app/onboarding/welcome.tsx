@@ -26,6 +26,7 @@ import {
   ProgressDots,
   onboardingLayout,
 } from "@/components/onboarding/OnboardingShared";
+import { GlassCard } from "@/components/ui/GlassCard";
 import { useColors } from "@/hooks/useColors";
 
 export default function OnboardingWelcomeScreen() {
@@ -71,7 +72,7 @@ export default function OnboardingWelcomeScreen() {
               Welcome to Romans 12:2
             </Text>
 
-            <View style={styles.verseCard}>
+            <GlassCard lifted style={styles.verseCard}>
               <Text
                 style={[
                   styles.verse,
@@ -89,7 +90,7 @@ export default function OnboardingWelcomeScreen() {
               >
                 Romans 12:2
               </Text>
-            </View>
+            </GlassCard>
 
             <Text
               style={[
@@ -137,10 +138,6 @@ const styles = StyleSheet.create({
     paddingVertical: 24,
     paddingHorizontal: 22,
     marginBottom: 32,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "rgba(212,176,113,0.22)",
-    backgroundColor: "rgba(212,176,113,0.06)",
     alignItems: "center",
   },
   verse: {

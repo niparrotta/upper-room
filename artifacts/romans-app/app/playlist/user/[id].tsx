@@ -2,6 +2,7 @@ import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { GoldButton } from "@/components/ui/GoldButton";
 import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import React, { useCallback, useMemo, useState } from "react";
 import {
@@ -301,25 +302,13 @@ export default function UserPlaylistScreen() {
           >
             It may have been deleted.
           </Text>
-          <Pressable
-            onPress={() => router.replace("/")}
-            style={({ pressed }) => [
-              styles.backToLibBtn,
-              {
-                backgroundColor: colors.gold,
-                opacity: pressed ? 0.85 : 1,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.backToLibText,
-                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              Back to Library
-            </Text>
-          </Pressable>
+          <View style={styles.backToLibWrap}>
+            <GoldButton
+              label="Back to Library"
+              onPress={() => router.replace("/")}
+              icon="chevron-left"
+            />
+          </View>
         </View>
       </View>
     );
@@ -518,54 +507,28 @@ export default function UserPlaylistScreen() {
           buttons, the lone meditation is presented as a standalone track.
           Matches the emotional playlist screens. */}
       {!isSingleItem && items.length > 0 && (
-        <Pressable
-          onPress={handleSmartSession}
-          accessibilityRole="button"
-          accessibilityLabel={`Play ${timedDurationMin} minute smart session of ${playlist.name} playlist`}
-          style={({ pressed }) => [
-            styles.smartBtn,
-            {
-              backgroundColor: colors.gold,
-              opacity: pressed ? 0.85 : 1,
-            },
-          ]}
-        >
-          <Feather name="clock" size={15} color={colors.deepNavy} />
-          <Text
-            style={[
-              styles.smartBtnText,
-              { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            Play {timedDurationMin} min
-          </Text>
-        </Pressable>
+        <View style={styles.smartBtnWrap}>
+          <GoldButton
+            label={`Play ${timedDurationMin} min`}
+            onPress={handleSmartSession}
+            icon="clock"
+            size="compact"
+            accessibilityLabel={`Play ${timedDurationMin} minute smart session of ${playlist.name} playlist`}
+          />
+        </View>
       )}
 
       {!isSingleItem && items.length > 0 && (
         <View style={styles.playRow}>
-          <Pressable
-            onPress={handlePlay}
-            accessibilityRole="button"
-            accessibilityLabel={`Play ${playlist.name} playlist`}
-            style={({ pressed }) => [
-              styles.playBtn,
-              {
-                backgroundColor: colors.gold,
-                opacity: pressed ? 0.85 : 1,
-              },
-            ]}
-          >
-            <Feather name="play" size={15} color={colors.deepNavy} />
-            <Text
-              style={[
-                styles.playBtnText,
-                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              Play Playlist
-            </Text>
-          </Pressable>
+          <View style={styles.playBtnWrap}>
+            <GoldButton
+              label="Play Playlist"
+              onPress={handlePlay}
+              icon="play"
+              size="compact"
+              accessibilityLabel={`Play ${playlist.name} playlist`}
+            />
+          </View>
 
           <Pressable
             onPress={handleLoop}
@@ -669,25 +632,13 @@ export default function UserPlaylistScreen() {
             >
               Add meditations from the Library to start building your playlist.
             </Text>
-            <Pressable
-              onPress={handleBack}
-              style={({ pressed }) => [
-                styles.backToLibBtn,
-                {
-                  backgroundColor: colors.gold,
-                  opacity: pressed ? 0.85 : 1,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.backToLibText,
-                  { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-                ]}
-              >
-                Browse Library
-              </Text>
-            </Pressable>
+            <View style={styles.backToLibWrap}>
+              <GoldButton
+                label="Browse Library"
+                onPress={handleBack}
+                icon="chevron-left"
+              />
+            </View>
           </View>
         </ScrollView>
       ) : (
@@ -856,31 +807,13 @@ const styles = StyleSheet.create({
   // Task #535 — Smart Session entry button. Full-width gold pill above
   // the Play/Loop row so the budget-bound option reads as the primary
   // CTA, mirroring the Favorites screen's "Play X min" button.
-  smartBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    paddingVertical: 12,
-    borderRadius: 12,
-    marginBottom: 10,
-  },
-  smartBtnText: { fontSize: 14, letterSpacing: 0.2 },
+  smartBtnWrap: { marginBottom: 10 },
   playRow: {
     flexDirection: "row",
     gap: 10,
     marginBottom: 14,
   },
-  playBtn: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    paddingVertical: 12,
-    borderRadius: 12,
-  },
-  playBtnText: { fontSize: 14, letterSpacing: 0.2 },
+  playBtnWrap: { flex: 1 },
   loopBtn: {
     flex: 1,
     flexDirection: "row",
@@ -931,11 +864,9 @@ const styles = StyleSheet.create({
     textAlign: "center",
     paddingHorizontal: 8,
   },
-  backToLibBtn: {
-    paddingHorizontal: 18,
-    paddingVertical: 12,
-    borderRadius: 10,
+  backToLibWrap: {
+    alignSelf: "stretch",
+    paddingHorizontal: 24,
     marginTop: 6,
   },
-  backToLibText: { fontSize: 13, letterSpacing: 0.2 },
 });

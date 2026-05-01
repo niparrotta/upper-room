@@ -1,11 +1,9 @@
 import { Feather } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
 import { Stack } from "expo-router";
 import React from "react";
 import {
   Linking,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,6 +12,9 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { GlassCard } from "@/components/ui/GlassCard";
+import { GoldButton } from "@/components/ui/GoldButton";
+import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import { useColors } from "@/hooks/useColors";
 
 const APP_STORE_URL_HERE = "APP_STORE_URL_HERE";
@@ -51,14 +52,7 @@ export default function TryScreen() {
   return (
     <View style={[styles.container, { backgroundColor: colors.deepNavy }]}>
       <Stack.Screen options={{ title: "Romans 12:2 — Scripture meditations in your own voice" }} />
-      <LinearGradient
-        colors={[
-          "rgba(201,169,110,0.10)",
-          "rgba(10,14,26,0.0)",
-          "rgba(10,14,26,0.0)",
-        ]}
-        style={StyleSheet.absoluteFillObject}
-      />
+      <PremiumBackground glowStrength="strong" />
 
       <ScrollView
         contentContainerStyle={[
@@ -101,41 +95,17 @@ export default function TryScreen() {
             Scripture spoken in your own voice.
           </Text>
 
-          <Pressable
+          <GoldButton
+            label="Download on iPhone"
+            icon="download"
             onPress={openAppStore}
             accessibilityRole="link"
-            accessibilityLabel="Download on iPhone"
-            style={({ pressed }) => [
-              styles.primaryButton,
-              {
-                backgroundColor: colors.gold,
-                opacity: pressed ? 0.85 : 1,
-                transform: [{ scale: pressed ? 0.98 : 1 }],
-              },
-            ]}
-          >
-            <Feather name="download" size={16} color={colors.deepNavy} />
-            <Text
-              style={[
-                styles.primaryButtonText,
-                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              Download on iPhone
-            </Text>
-          </Pressable>
+            style={{ marginTop: 18 }}
+          />
         </View>
 
         {/* Built on Romans 12:2 */}
-        <View
-          style={[
-            styles.scriptureCard,
-            {
-              backgroundColor: colors.midNavy,
-              borderColor: "rgba(212,176,113,0.45)",
-            },
-          ]}
-        >
+        <GlassCard emphasis padded lifted style={styles.scriptureCard}>
           <View
             style={[
               styles.scriptureBadge,
@@ -164,7 +134,7 @@ export default function TryScreen() {
             Meditations crafted from Scripture to help renew your mind through
             repetition, stillness, and truth.
           </Text>
-        </View>
+        </GlassCard>
 
         {/* Benefit cards */}
         <View
@@ -174,16 +144,11 @@ export default function TryScreen() {
           ]}
         >
           {BENEFITS.map((b) => (
-            <View
+            <GlassCard
               key={b.title}
-              style={[
-                styles.benefitCard,
-                isWide && styles.benefitCardWide,
-                {
-                  backgroundColor: colors.midNavy,
-                  borderColor: "rgba(212,176,113,0.28)",
-                },
-              ]}
+              padded
+              lifted
+              style={isWide ? styles.benefitCardWide : styles.benefitCard}
             >
               <View
                 style={[
@@ -204,34 +169,17 @@ export default function TryScreen() {
               >
                 {b.title}
               </Text>
-            </View>
+            </GlassCard>
           ))}
         </View>
 
         {/* Final CTA */}
-        <Pressable
+        <GoldButton
+          label="Try it free"
           onPress={openAppStore}
           accessibilityRole="link"
-          accessibilityLabel="Try it free"
-          style={({ pressed }) => [
-            styles.primaryButton,
-            styles.finalCta,
-            {
-              backgroundColor: colors.gold,
-              opacity: pressed ? 0.85 : 1,
-              transform: [{ scale: pressed ? 0.98 : 1 }],
-            },
-          ]}
-        >
-          <Text
-            style={[
-              styles.primaryButtonText,
-              { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            Try it free
-          </Text>
-        </Pressable>
+          style={{ marginTop: 4 }}
+        />
       </ScrollView>
     </View>
   );
@@ -263,27 +211,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
 
-  primaryButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 10,
-    paddingVertical: 16,
-    paddingHorizontal: 24,
-    borderRadius: 14,
-    marginTop: 12,
-    alignSelf: "stretch",
-  },
-  primaryButtonText: {
-    fontSize: 16,
-    letterSpacing: 0.2,
-  },
-
   scriptureCard: {
-    borderRadius: 20,
-    borderWidth: 1,
-    paddingVertical: 22,
-    paddingHorizontal: 22,
     gap: 12,
     marginBottom: 28,
   },
@@ -314,15 +242,12 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
   },
   benefitCard: {
-    borderRadius: 16,
-    borderWidth: 1,
-    paddingVertical: 20,
-    paddingHorizontal: 18,
     gap: 12,
   },
   benefitCardWide: {
     flex: 1,
     minWidth: 200,
+    gap: 12,
   },
   benefitIcon: {
     width: 36,
@@ -335,9 +260,5 @@ const styles = StyleSheet.create({
   benefitTitle: {
     fontSize: 15,
     lineHeight: 22,
-  },
-
-  finalCta: {
-    marginTop: 4,
   },
 });

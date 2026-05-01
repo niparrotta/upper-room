@@ -30,6 +30,8 @@ import { AddToPlaylistSheet } from "@/components/AddToPlaylistSheet";
 import { MeditationActionsMenu } from "@/components/MeditationActionsMenu";
 import { MeditationRow } from "@/components/MeditationRow";
 import { MINI_PLAYER_HEIGHT, MiniPlayer } from "@/components/MiniPlayer";
+import { GoldButton } from "@/components/ui/GoldButton";
+import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import { UpgradePromptSheet } from "@/components/UpgradePromptSheet";
 import { useFavorites } from "@/context/FavoritesContext";
 import {
@@ -102,6 +104,7 @@ export default function FavoritesScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.deepNavy }]}>
+      <PremiumBackground />
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
@@ -175,31 +178,15 @@ export default function FavoritesScreen() {
 
         {items.length > 0 ? (
           <View style={styles.actionsRow}>
-            <Pressable
-              onPress={handleSmartSession}
-              style={({ pressed }) => [
-                styles.primaryBtn,
-                {
-                  backgroundColor: colors.gold,
-                  opacity: pressed ? 0.85 : 1,
-                },
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={`Play ${timedDurationMin} minute smart session of favorites`}
-            >
-              <Feather name="clock" size={16} color={colors.deepNavy} />
-              <Text
-                style={[
-                  styles.primaryBtnText,
-                  {
-                    color: colors.deepNavy,
-                    fontFamily: "Inter_600SemiBold",
-                  },
-                ]}
-              >
-                Play {timedDurationMin} min
-              </Text>
-            </Pressable>
+            <View style={styles.primaryBtnWrap}>
+              <GoldButton
+                label={`Play ${timedDurationMin} min`}
+                onPress={handleSmartSession}
+                icon="clock"
+                size="compact"
+                accessibilityLabel={`Play ${timedDurationMin} minute smart session of favorites`}
+              />
+            </View>
             <Pressable
               onPress={handlePlayAll}
               style={({ pressed }) => [
@@ -335,16 +322,7 @@ const styles = StyleSheet.create({
     gap: 12,
     marginBottom: 16,
   },
-  primaryBtn: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    paddingVertical: 14,
-    borderRadius: 14,
-  },
-  primaryBtnText: { fontSize: 15 },
+  primaryBtnWrap: { flex: 1 },
   secondaryBtn: {
     flex: 1,
     flexDirection: "row",

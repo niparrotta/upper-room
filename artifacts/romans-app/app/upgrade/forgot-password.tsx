@@ -13,7 +13,6 @@ import { Feather } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import {
-  ActivityIndicator,
   Pressable,
   StyleSheet,
   Text,
@@ -23,6 +22,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollViewCompat";
+import { GoldButton } from "@/components/ui/GoldButton";
 import { useColors } from "@/hooks/useColors";
 import { apiForgotPassword } from "@/services/api";
 
@@ -97,25 +97,9 @@ export default function ForgotPasswordScreen() {
         </Text>
 
         {submitted ? (
-          <Pressable
-            onPress={() => router.back()}
-            style={({ pressed }) => [
-              styles.cta,
-              {
-                backgroundColor: colors.gold,
-                opacity: pressed ? 0.85 : 1,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.ctaText,
-                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              Back to sign in
-            </Text>
-          </Pressable>
+          <View style={styles.ctaWrap}>
+            <GoldButton label="Back to sign in" onPress={() => router.back()} />
+          </View>
         ) : (
           <>
             <View style={styles.formGroup}>
@@ -158,30 +142,14 @@ export default function ForgotPasswordScreen() {
               </Text>
             ) : null}
 
-            <Pressable
-              onPress={submit}
-              disabled={busy}
-              style={({ pressed }) => [
-                styles.cta,
-                {
-                  backgroundColor: colors.gold,
-                  opacity: busy ? 0.6 : pressed ? 0.85 : 1,
-                },
-              ]}
-            >
-              {busy ? (
-                <ActivityIndicator color={colors.deepNavy} />
-              ) : (
-                <Text
-                  style={[
-                    styles.ctaText,
-                    { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-                  ]}
-                >
-                  Send reset link
-                </Text>
-              )}
-            </Pressable>
+            <View style={styles.ctaWrap}>
+              <GoldButton
+                label="Send reset link"
+                onPress={submit}
+                busy={busy}
+                disabled={busy}
+              />
+            </View>
           </>
         )}
       </KeyboardAwareScrollViewCompat>
@@ -211,11 +179,5 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   error: { fontSize: 14, marginBottom: 12 },
-  cta: {
-    paddingVertical: 16,
-    borderRadius: 14,
-    alignItems: "center",
-    marginTop: 12,
-  },
-  ctaText: { fontSize: 16, letterSpacing: 0.2 },
+  ctaWrap: { marginTop: 12 },
 });

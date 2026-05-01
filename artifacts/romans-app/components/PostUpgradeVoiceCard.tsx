@@ -1,8 +1,10 @@
 import { Feather } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
+import { GlassCard } from "@/components/ui/GlassCard";
+import { GoldButton } from "@/components/ui/GoldButton";
 import { useAuth } from "@/context/AuthContext";
 import { useMeditation } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
@@ -73,14 +75,11 @@ export function PostUpgradeVoiceCard({ onPressed }: { onPressed?: () => void }) 
   };
 
   return (
-    <View
-      style={[
-        styles.card,
-        {
-          backgroundColor: "rgba(212,176,113,0.12)",
-          borderColor: "rgba(212,176,113,0.55)",
-        },
-      ]}
+    <GlassCard
+      emphasis
+      lifted
+      borderColor="rgba(212,176,113,0.55)"
+      style={styles.card}
       accessible
       accessibilityRole="summary"
       accessibilityLabel={`Premium unlocked. ${missing} of ${voiceLibraryStatus.total} meditations still need to be generated in your voice.`}
@@ -114,37 +113,20 @@ export function PostUpgradeVoiceCard({ onPressed }: { onPressed?: () => void }) 
       >
         {`${missing} of ${voiceLibraryStatus.total} meditations still need to be generated in your voice.`}
       </Text>
-      <Pressable
+      <GoldButton
+        label={`Generate the remaining ${missing} in your voice`}
         onPress={handlePress}
-        accessibilityRole="button"
+        icon="zap"
+        size="compact"
         accessibilityLabel={`Generate the remaining ${missing} in your voice`}
         accessibilityHint="Starts generating the rest of your voice library in the background"
-        style={({ pressed }) => [
-          styles.cta,
-          {
-            backgroundColor: colors.gold,
-            opacity: pressed ? 0.85 : 1,
-          },
-        ]}
-      >
-        <Feather name="zap" size={14} color={colors.deepNavy} />
-        <Text
-          style={[
-            styles.ctaText,
-            { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-          ]}
-        >
-          {`Generate the remaining ${missing} in your voice`}
-        </Text>
-      </Pressable>
-    </View>
+      />
+    </GlassCard>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    borderWidth: 1,
-    borderRadius: 14,
     padding: 14,
     gap: 10,
   },
@@ -168,19 +150,6 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     fontSize: 12,
-    lineHeight: 17,
-  },
-  cta: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    borderRadius: 999,
-    paddingVertical: 11,
-    paddingHorizontal: 14,
-  },
-  ctaText: {
-    fontSize: 13,
     lineHeight: 17,
   },
 });

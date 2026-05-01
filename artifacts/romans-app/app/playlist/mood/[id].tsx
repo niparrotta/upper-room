@@ -2,6 +2,7 @@ import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { GoldButton } from "@/components/ui/GoldButton";
 import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import React, { useMemo, useState } from "react";
 import {
@@ -294,54 +295,28 @@ export default function MoodPlaylistScreen() {
         {/* Single-item playlists drop the playlist framing — no Play/Loop
             buttons, the lone meditation is presented as a standalone track. */}
         {!isSingleItem && (
-          <Pressable
-            onPress={handleSmartSession}
-            accessibilityRole="button"
-            accessibilityLabel={`Play ${timedDurationMin} minute smart session of ${label} playlist`}
-            style={({ pressed }) => [
-              styles.smartBtn,
-              {
-                backgroundColor: colors.gold,
-                opacity: pressed ? 0.85 : 1,
-              },
-            ]}
-          >
-            <Feather name="clock" size={15} color={colors.deepNavy} />
-            <Text
-              style={[
-                styles.smartBtnText,
-                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              Play {timedDurationMin} min
-            </Text>
-          </Pressable>
+          <View style={styles.smartBtnWrap}>
+            <GoldButton
+              label={`Play ${timedDurationMin} min`}
+              onPress={handleSmartSession}
+              icon="clock"
+              size="compact"
+              accessibilityLabel={`Play ${timedDurationMin} minute smart session of ${label} playlist`}
+            />
+          </View>
         )}
 
         {!isSingleItem && (
           <View style={styles.playRow}>
-            <Pressable
-              onPress={handlePlay}
-              accessibilityRole="button"
-              accessibilityLabel={`Play ${label} playlist`}
-              style={({ pressed }) => [
-                styles.playBtn,
-                {
-                  backgroundColor: colors.gold,
-                  opacity: pressed ? 0.85 : 1,
-                },
-              ]}
-            >
-              <Feather name="play" size={15} color={colors.deepNavy} />
-              <Text
-                style={[
-                  styles.playBtnText,
-                  { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-                ]}
-              >
-                Play Playlist
-              </Text>
-            </Pressable>
+            <View style={styles.playBtnWrap}>
+              <GoldButton
+                label="Play Playlist"
+                onPress={handlePlay}
+                icon="play"
+                size="compact"
+                accessibilityLabel={`Play ${label} playlist`}
+              />
+            </View>
 
             <Pressable
               onPress={handleLoop}
@@ -507,31 +482,13 @@ const styles = StyleSheet.create({
   // Task #535 — Smart Session entry button. Full-width gold pill above
   // the Play/Loop row so the budget-bound option reads as the primary
   // CTA, mirroring the Favorites screen's "Play X min" button.
-  smartBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    paddingVertical: 12,
-    borderRadius: 12,
-    marginBottom: 10,
-  },
-  smartBtnText: { fontSize: 14, letterSpacing: 0.2 },
+  smartBtnWrap: { marginBottom: 10 },
   playRow: {
     flexDirection: "row",
     gap: 10,
     marginBottom: 14,
   },
-  playBtn: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    paddingVertical: 12,
-    borderRadius: 12,
-  },
-  playBtnText: { fontSize: 14, letterSpacing: 0.2 },
+  playBtnWrap: { flex: 1 },
   loopBtn: {
     flex: 1,
     flexDirection: "row",

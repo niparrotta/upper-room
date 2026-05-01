@@ -21,6 +21,9 @@
 
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
+import { LinearGradient } from "expo-linear-gradient";
+import { GlassCard } from "@/components/ui/GlassCard";
+import { GoldButton } from "@/components/ui/GoldButton";
 import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -41,6 +44,7 @@ import type { PurchasesPackage } from "react-native-purchases";
 
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
+import { shadows } from "@/constants/theme";
 import {
   LEGAL_PRIVACY_URL,
   LEGAL_TERMS_URL,
@@ -417,16 +421,27 @@ export default function PaywallScreen() {
           </Text>
         </Pressable>
 
-        <View
-          style={[
-            styles.heroBadge,
-            {
-              backgroundColor: "rgba(212,176,113,0.18)",
-              borderColor: "rgba(212,176,113,0.55)",
-            },
-          ]}
-        >
-          <Feather name="star" size={22} color={colors.gold} />
+        <View style={styles.heroBadgeWrap}>
+          <LinearGradient
+            colors={[
+              "rgba(212,176,113,0.28)",
+              "rgba(212,176,113,0)",
+            ]}
+            style={styles.heroBadgeHalo}
+            pointerEvents="none"
+          />
+          <View
+            style={[
+              styles.heroBadge,
+              shadows.goldGlowSoft,
+              {
+                backgroundColor: "rgba(212,176,113,0.20)",
+                borderColor: "rgba(212,176,113,0.60)",
+              },
+            ]}
+          >
+            <Feather name="star" size={22} color={colors.gold} />
+          </View>
         </View>
 
         <Text
@@ -443,7 +458,7 @@ export default function PaywallScreen() {
             { color: colors.cream, fontFamily: "Inter_600SemiBold" },
           ]}
         >
-          Hear meditations in your own voice
+          Hear God&apos;s word{"\n"}in your own voice.
         </Text>
         <Text
           style={[
@@ -451,18 +466,11 @@ export default function PaywallScreen() {
             { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
           ]}
         >
-          Access all 60 meditations in your own voice.
+          Unlock all 60 meditations and let Scripture speak through you,
+          on every commute, walk, and quiet morning.
         </Text>
 
-        <View
-          style={[
-            styles.featureCard,
-            {
-              backgroundColor: "rgba(255,255,255,0.025)",
-              borderColor: "rgba(212,176,113,0.40)",
-            },
-          ]}
-        >
+        <GlassCard emphasis padded lifted style={styles.featureCard}>
           {PREMIUM_FEATURES.map((feature) => (
             <View key={feature.text} style={styles.featureRow}>
               <View
@@ -486,7 +494,7 @@ export default function PaywallScreen() {
               </Text>
             </View>
           ))}
-        </View>
+        </GlassCard>
 
         {showLoading ? (
           <View style={styles.statusRow}>
@@ -624,38 +632,73 @@ export default function PaywallScreen() {
               </Text>
             </View>
 
-            <Pressable
+            <View style={styles.trustMicroRow}>
+              <View style={styles.trustMicroItem}>
+                <Feather
+                  name="shield"
+                  size={11}
+                  color={colors.creamMuted}
+                />
+                <Text
+                  style={[
+                    styles.trustMicroText,
+                    {
+                      color: colors.creamMuted,
+                      fontFamily: "Inter_500Medium",
+                    },
+                  ]}
+                >
+                  Cancel anytime
+                </Text>
+              </View>
+              <View style={styles.trustMicroDot} />
+              <View style={styles.trustMicroItem}>
+                <Feather
+                  name="lock"
+                  size={11}
+                  color={colors.creamMuted}
+                />
+                <Text
+                  style={[
+                    styles.trustMicroText,
+                    {
+                      color: colors.creamMuted,
+                      fontFamily: "Inter_500Medium",
+                    },
+                  ]}
+                >
+                  Private &amp; secure
+                </Text>
+              </View>
+              <View style={styles.trustMicroDot} />
+              <View style={styles.trustMicroItem}>
+                <Feather
+                  name="zap"
+                  size={11}
+                  color={colors.creamMuted}
+                />
+                <Text
+                  style={[
+                    styles.trustMicroText,
+                    {
+                      color: colors.creamMuted,
+                      fontFamily: "Inter_500Medium",
+                    },
+                  ]}
+                >
+                  Instant access
+                </Text>
+              </View>
+            </View>
+
+            <GoldButton
+              label={`Subscribe — ${priceString ?? "$9.99"} / month`}
               onPress={handleSubscribePress}
-              disabled={isPurchasing || !monthlyPackage}
-              accessibilityRole="button"
+              busy={isPurchasing}
+              disabled={!monthlyPackage}
+              icon="star"
               accessibilityLabel="Subscribe to Premium"
-              style={({ pressed }) => [
-                styles.cta,
-                {
-                  backgroundColor: colors.gold,
-                  opacity: pressed || isPurchasing ? 0.85 : 1,
-                },
-              ]}
-            >
-              {isPurchasing ? (
-                <ActivityIndicator color={colors.deepNavy} />
-              ) : (
-                <>
-                  <Feather name="star" size={16} color={colors.deepNavy} />
-                  <Text
-                    style={[
-                      styles.ctaText,
-                      {
-                        color: colors.deepNavy,
-                        fontFamily: "Inter_600SemiBold",
-                      },
-                    ]}
-                  >
-                    Subscribe — {priceString ?? "$9.99"} / month
-                  </Text>
-                </>
-              )}
-            </Pressable>
+            />
 
             {purchaseError ? (
               <Text
@@ -922,34 +965,70 @@ const styles = StyleSheet.create({
     alignSelf: "flex-start",
   },
   closeText: { fontSize: 14 },
+  heroBadgeWrap: {
+    width: 56,
+    height: 56,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 14,
+  },
+  heroBadgeHalo: {
+    position: "absolute",
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    top: -32,
+    left: -32,
+  },
   heroBadge: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 8,
   },
   eyebrow: {
     fontSize: 11,
-    letterSpacing: 1.6,
+    letterSpacing: 1.8,
     textTransform: "uppercase",
-    marginBottom: 6,
+    marginBottom: 10,
   },
   title: {
-    fontSize: 28,
-    lineHeight: 34,
-    letterSpacing: -0.4,
-    marginBottom: 8,
+    fontSize: 32,
+    lineHeight: 38,
+    letterSpacing: -0.6,
+    marginBottom: 12,
   },
-  subtitle: { fontSize: 15, lineHeight: 22, marginBottom: 16 },
+  subtitle: { fontSize: 15, lineHeight: 23, marginBottom: 22 },
   featureCard: {
-    borderRadius: 18,
-    borderWidth: 1,
-    padding: 16,
-    gap: 12,
-    marginBottom: 16,
+    gap: 14,
+    marginBottom: 20,
+  },
+  trustMicroRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    flexWrap: "wrap",
+    columnGap: 10,
+    rowGap: 6,
+    marginBottom: 12,
+    paddingHorizontal: 8,
+  },
+  trustMicroItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  trustMicroText: {
+    fontSize: 11.5,
+    letterSpacing: 0.2,
+  },
+  trustMicroDot: {
+    width: 3,
+    height: 3,
+    borderRadius: 1.5,
+    backgroundColor: "rgba(212,176,113,0.55)",
   },
   featureRow: {
     flexDirection: "row",
@@ -1008,16 +1087,6 @@ const styles = StyleSheet.create({
   priceValue: { fontSize: 32, lineHeight: 38, marginTop: 4 },
   priceCadence: { fontSize: 16, lineHeight: 22 },
   priceCancel: { fontSize: 13, marginTop: 6, lineHeight: 18 },
-  cta: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 10,
-    paddingVertical: 16,
-    borderRadius: 14,
-    minHeight: 52,
-  },
-  ctaText: { fontSize: 16, letterSpacing: 0.2 },
   errorInline: {
     fontSize: 13,
     lineHeight: 18,

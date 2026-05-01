@@ -11,6 +11,9 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { GlassCard } from "@/components/ui/GlassCard";
+import { GoldButton } from "@/components/ui/GoldButton";
+import { shadows } from "@/constants/theme";
 import { MEDITATIONS, useMeditation } from "@/context/MeditationContext";
 import { useUpgrade } from "@/context/UpgradeContext";
 import { useAuth } from "@/context/AuthContext";
@@ -240,6 +243,7 @@ export default function UpgradePickMeditationScreen() {
           <View
             style={[
               styles.readyBadge,
+              shadows.goldGlowSoft,
               { backgroundColor: colors.gold },
             ]}
           >
@@ -263,23 +267,7 @@ export default function UpgradePickMeditationScreen() {
             You have access to all 60 meditations in your own voice.
           </Text>
 
-          <Pressable
-            onPress={handlePremiumClose}
-            style={({ pressed }) => [
-              styles.cta,
-              { backgroundColor: colors.gold, opacity: pressed ? 0.85 : 1 },
-            ]}
-          >
-            <Feather name="check" size={18} color={colors.deepNavy} />
-            <Text
-              style={[
-                styles.ctaText,
-                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              Close
-            </Text>
-          </Pressable>
+          <GoldButton label="Close" icon="check" onPress={handlePremiumClose} />
         </ScrollView>
       </SafeAreaView>
     );
@@ -320,6 +308,7 @@ export default function UpgradePickMeditationScreen() {
           <View
             style={[
               styles.readyBadge,
+              shadows.goldGlowSoft,
               { backgroundColor: colors.gold },
             ]}
           >
@@ -344,15 +333,7 @@ export default function UpgradePickMeditationScreen() {
           </Text>
 
           {canListen ? (
-            <View
-              style={[
-                styles.savedCard,
-                {
-                  backgroundColor: "rgba(255,255,255,0.025)",
-                  borderColor: "rgba(212,176,113,0.40)",
-                },
-              ]}
-            >
+            <GlassCard lifted padded style={styles.savedCard}>
               <Text
                 style={[
                   styles.savedEyebrow,
@@ -377,7 +358,7 @@ export default function UpgradePickMeditationScreen() {
               >
                 {lockedMeditation!.scripture} · {lockedMeditation!.category}
               </Text>
-            </View>
+            </GlassCard>
           ) : (
             <Text
               style={[
@@ -389,25 +370,12 @@ export default function UpgradePickMeditationScreen() {
             </Text>
           )}
 
-          <Pressable
+          <GoldButton
+            label="Upgrade to Premium"
+            icon="star"
             onPress={handleOpenPaywall}
-            accessibilityRole="button"
             accessibilityLabel="Upgrade to Premium"
-            style={({ pressed }) => [
-              styles.cta,
-              { backgroundColor: colors.gold, opacity: pressed ? 0.85 : 1 },
-            ]}
-          >
-            <Feather name="star" size={18} color={colors.deepNavy} />
-            <Text
-              style={[
-                styles.ctaText,
-                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              Upgrade to Premium
-            </Text>
-          </Pressable>
+          />
 
           {canListen ? (
             <Pressable
@@ -466,6 +434,7 @@ export default function UpgradePickMeditationScreen() {
           <View
             style={[
               styles.readyBadge,
+              shadows.goldGlowSoft,
               {
                 backgroundColor: "rgba(212,176,113,0.18)",
                 borderWidth: 1,
@@ -493,25 +462,12 @@ export default function UpgradePickMeditationScreen() {
             You have 1 free voice generation included.
           </Text>
 
-          <Pressable
+          <GoldButton
+            label="Create in My Voice"
+            icon="mic"
             onPress={handleCreateInMyVoice}
-            accessibilityRole="button"
             accessibilityLabel="Create in My Voice"
-            style={({ pressed }) => [
-              styles.cta,
-              { backgroundColor: colors.gold, opacity: pressed ? 0.85 : 1 },
-            ]}
-          >
-            <Feather name="mic" size={18} color={colors.deepNavy} />
-            <Text
-              style={[
-                styles.ctaText,
-                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              Create in My Voice
-            </Text>
-          </Pressable>
+          />
 
           <Text
             style={[
@@ -670,9 +626,6 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   savedCard: {
-    padding: 18,
-    borderRadius: 18,
-    borderWidth: 1,
     marginBottom: 24,
     gap: 6,
   },
@@ -684,15 +637,6 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     marginBottom: 24,
   },
-  cta: {
-    paddingVertical: 16,
-    borderRadius: 14,
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "center",
-    gap: 10,
-  },
-  ctaText: { fontSize: 16, letterSpacing: 0.2 },
   ctaSecondary: {
     paddingVertical: 14,
     borderRadius: 14,

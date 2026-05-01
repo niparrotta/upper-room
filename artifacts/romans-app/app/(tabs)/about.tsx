@@ -14,6 +14,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { MINI_PLAYER_HEIGHT } from "@/components/MiniPlayer";
+import { GlassCard } from "@/components/ui/GlassCard";
 import { GoldButton } from "@/components/ui/GoldButton";
 import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import { useAuth } from "@/context/AuthContext";
@@ -123,14 +124,11 @@ export default function AboutScreen() {
         </View>
 
         {/* Featured scripture card — the centerpiece */}
-        <View
-          style={[
-            styles.scriptureCard,
-            {
-              backgroundColor: "rgba(255,255,255,0.025)",
-              borderColor: "rgba(212,176,113,0.55)",
-            },
-          ]}
+        <GlassCard
+          emphasis
+          lifted
+          borderColor="rgba(212,176,113,0.55)"
+          style={styles.scriptureCard}
         >
           <LinearGradient
             colors={[colors.highlightStrong, "transparent"]}
@@ -165,7 +163,7 @@ export default function AboutScreen() {
           >
             {SCRIPTURE_REF}
           </Text>
-        </View>
+        </GlassCard>
 
         {/* Try your voice CTA — drives users into the voice flow.
             Hidden once the signed-in user already has a saved custom
@@ -174,15 +172,7 @@ export default function AboutScreen() {
             automatically if the voice is later deleted because
             `user.customVoiceId` flips back to null. */}
         {!hasOwnVoice && (
-          <View
-            style={[
-              styles.ctaCard,
-              {
-                backgroundColor: "rgba(255,255,255,0.025)",
-                borderColor: "rgba(212,176,113,0.28)",
-              },
-            ]}
-          >
+          <GlassCard padded lifted style={styles.ctaCard}>
             <Text
               style={[
                 styles.cardTitle,
@@ -207,7 +197,7 @@ export default function AboutScreen() {
               accessibilityHint="Opens the voice recording flow"
               style={{ marginTop: 14 }}
             />
-          </View>
+          </GlassCard>
         )}
 
         {/* About This App section */}
@@ -216,15 +206,7 @@ export default function AboutScreen() {
           subtitle="Why these meditations exist"
           colors={colors}
         />
-        <View
-          style={[
-            styles.card,
-            {
-              backgroundColor: "rgba(255,255,255,0.025)",
-              borderColor: "rgba(212,176,113,0.28)",
-            },
-          ]}
-        >
+        <GlassCard padded style={styles.card}>
           <Text
             style={[
               styles.body,
@@ -253,7 +235,7 @@ export default function AboutScreen() {
             These meditations are designed to calm your mind and strengthen
             your belief daily.
           </Text>
-        </View>
+        </GlassCard>
 
         {/* How to Use section */}
         <SectionHeader
@@ -263,16 +245,7 @@ export default function AboutScreen() {
         />
         <View style={styles.howList}>
           {HOW_TO_USE.map((item) => (
-            <View
-              key={item.title}
-              style={[
-                styles.howCard,
-                {
-                  backgroundColor: "rgba(255,255,255,0.025)",
-                  borderColor: "rgba(212,176,113,0.28)",
-                },
-              ]}
-            >
+            <GlassCard key={item.title} style={styles.howCard}>
               <View
                 style={[
                   styles.howIcon,
@@ -308,7 +281,7 @@ export default function AboutScreen() {
                   {item.desc}
                 </Text>
               </View>
-            </View>
+            </GlassCard>
           ))}
         </View>
 
@@ -318,15 +291,7 @@ export default function AboutScreen() {
           subtitle="Try the core experience free"
           colors={colors}
         />
-        <View
-          style={[
-            styles.card,
-            {
-              backgroundColor: "rgba(255,255,255,0.025)",
-              borderColor: "rgba(212,176,113,0.28)",
-            },
-          ]}
-        >
+        <GlassCard padded style={styles.card}>
           <Text
             style={[
               styles.cardTitle,
@@ -344,7 +309,7 @@ export default function AboutScreen() {
             All four meditations are available in the default voice. You can
             also try one meditation in your own voice.
           </Text>
-        </View>
+        </GlassCard>
 
         {/* Support section — opens the in-app contact form (Task #409).
             Available without sign-in so anyone who can reach this

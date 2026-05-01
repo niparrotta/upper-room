@@ -35,6 +35,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollViewCompat";
 import { MINI_PLAYER_HEIGHT } from "@/components/MiniPlayer";
 import { ReminderPromptSheet } from "@/components/ReminderPromptSheet";
+import { GlassCard } from "@/components/ui/GlassCard";
+import { GoldButton } from "@/components/ui/GoldButton";
 import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -568,41 +570,15 @@ function BulkGenerateBlock({
             // the next /generate call, and replays the failed items
             // — all without the user having to find the right
             // sequence of buttons themselves.
-            <Pressable
-              onPress={onRestorePurchases}
+            <GoldButton
+              label={isRestoringEntitlement ? "Retrying…" : "Retry"}
+              icon="refresh-ccw"
+              busy={isRestoringEntitlement}
               disabled={isRestoringEntitlement}
-              accessibilityRole="button"
+              onPress={onRestorePurchases}
               accessibilityLabel="Retry generating in your voice"
-              style={({ pressed }) => [
-                styles.btnPrimary,
-                {
-                  flex: 1,
-                  backgroundColor: colors.gold,
-                  opacity: isRestoringEntitlement ? 0.6 : pressed ? 0.85 : 1,
-                },
-              ]}
-            >
-              {isRestoringEntitlement ? (
-                <ActivityIndicator size="small" color={colors.deepNavy} />
-              ) : (
-                <Feather
-                  name="refresh-ccw"
-                  size={15}
-                  color={colors.deepNavy}
-                />
-              )}
-              <Text
-                style={[
-                  styles.btnPrimaryText,
-                  {
-                    color: colors.deepNavy,
-                    fontFamily: "Inter_600SemiBold",
-                  },
-                ]}
-              >
-                {isRestoringEntitlement ? "Retrying…" : "Retry"}
-              </Text>
-            </Pressable>
+              style={{ flex: 1 }}
+            />
           ) : stoppedAuth ? (
             <Pressable
               onPress={onSignInAgain}
@@ -684,28 +660,12 @@ function BulkGenerateBlock({
 
   // idle
   return (
-    <Pressable
+    <GoldButton
+      label="Generate all in my voice"
+      icon="zap"
       onPress={onStart}
-      accessibilityRole="button"
       accessibilityLabel="Generate every meditation in your voice"
-      style={({ pressed }) => [
-        styles.btnPrimary,
-        {
-          backgroundColor: colors.gold,
-          opacity: pressed ? 0.9 : 1,
-        },
-      ]}
-    >
-      <Feather name="zap" size={16} color={colors.deepNavy} />
-      <Text
-        style={[
-          styles.btnPrimaryText,
-          { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-        ]}
-      >
-        Generate all in my voice
-      </Text>
-    </Pressable>
+    />
   );
 }
 
@@ -2021,36 +1981,13 @@ export default function ProfileScreen() {
                   {isPremium ? (
                     <ManageSubscriptionRow colors={colors} />
                   ) : (
-                    <Pressable
+                    <GoldButton
+                      label="Upgrade to Premium"
+                      icon="arrow-up-circle"
                       onPress={openPaywall}
-                      accessibilityRole="button"
                       accessibilityLabel="Upgrade to Premium"
-                      style={({ pressed }) => [
-                        styles.btnPrimary,
-                        styles.upgradeCta,
-                        {
-                          backgroundColor: colors.gold,
-                          opacity: pressed ? 0.85 : 1,
-                        },
-                      ]}
-                    >
-                      <Feather
-                        name="arrow-up-circle"
-                        size={15}
-                        color={colors.deepNavy}
-                      />
-                      <Text
-                        style={[
-                          styles.btnPrimaryText,
-                          {
-                            color: colors.deepNavy,
-                            fontFamily: "Inter_600SemiBold",
-                          },
-                        ]}
-                      >
-                        Upgrade to Premium
-                      </Text>
-                    </Pressable>
+                      style={styles.upgradeCta}
+                    />
                   )}
                   <RestorePurchasesRow
                     colors={colors}
@@ -2566,77 +2503,31 @@ export default function ProfileScreen() {
                     isRestoringEntitlement={restoringEntitlement}
                   />
                 ) : !isPremium && quotaRemaining === 0 ? (
-                  <Pressable
+                  <GoldButton
+                    label="Upgrade to Premium for more"
+                    icon="star"
                     onPress={openPaywall}
-                    accessibilityRole="button"
                     accessibilityLabel="Upgrade to Premium"
-                    style={({ pressed }) => [
-                      styles.btnPrimary,
-                      {
-                        backgroundColor: colors.gold,
-                        opacity: pressed ? 0.85 : 1,
-                      },
-                    ]}
-                  >
-                    <Feather name="star" size={15} color={colors.deepNavy} />
-                    <Text
-                      style={[
-                        styles.btnPrimaryText,
-                        {
-                          color: colors.deepNavy,
-                          fontFamily: "Inter_600SemiBold",
-                        },
-                      ]}
-                    >
-                      Upgrade to Premium for more
-                    </Text>
-                  </Pressable>
+                  />
                 ) : (
-                  <Pressable
-                    onPress={() => handleStartBulkGenerate(refreshTargetIds)}
+                  <GoldButton
+                    label={
+                      refreshTargetIds.length === 1
+                        ? "Refresh my meditation in my voice"
+                        : `Refresh all ${refreshTargetIds.length} in my voice`
+                    }
+                    icon="refresh-cw"
                     disabled={
                       voiceLibraryStatus.isRefreshing ||
                       (!quotaUnlimited && quotaRemaining === 0)
                     }
-                    accessibilityRole="button"
+                    onPress={() => handleStartBulkGenerate(refreshTargetIds)}
                     accessibilityLabel={
                       refreshTargetIds.length === 1
                         ? "Refresh my meditation in my voice"
                         : `Refresh ${refreshTargetIds.length} meditations in my voice`
                     }
-                    style={({ pressed }) => [
-                      styles.btnPrimary,
-                      {
-                        backgroundColor: colors.gold,
-                        opacity:
-                          voiceLibraryStatus.isRefreshing ||
-                          (!quotaUnlimited && quotaRemaining === 0)
-                            ? 0.55
-                            : pressed
-                              ? 0.85
-                              : 1,
-                      },
-                    ]}
-                  >
-                    <Feather
-                      name="refresh-cw"
-                      size={15}
-                      color={colors.deepNavy}
-                    />
-                    <Text
-                      style={[
-                        styles.btnPrimaryText,
-                        {
-                          color: colors.deepNavy,
-                          fontFamily: "Inter_600SemiBold",
-                        },
-                      ]}
-                    >
-                      {refreshTargetIds.length === 1
-                        ? "Refresh my meditation in my voice"
-                        : `Refresh all ${refreshTargetIds.length} in my voice`}
-                    </Text>
-                  </Pressable>
+                  />
                 )}
 
                 {/* Polished footer row: tiny text-link Delete. The
@@ -3324,40 +3215,15 @@ export default function ProfileScreen() {
                         Cancel
                       </Text>
                     </Pressable>
-                    <Pressable
-                      onPress={handleSaveName}
+                    <GoldButton
+                      label="Save"
+                      size="compact"
+                      busy={nameSaving}
                       disabled={nameSaving}
-                      accessibilityRole="button"
+                      onPress={handleSaveName}
                       accessibilityLabel="Save your name"
-                      style={({ pressed }) => [
-                        styles.btnSecondary,
-                        styles.accountNameActionBtn,
-                        {
-                          borderColor: colors.gold,
-                          backgroundColor: colors.gold,
-                          opacity: nameSaving ? 0.6 : pressed ? 0.85 : 1,
-                        },
-                      ]}
-                    >
-                      {nameSaving ? (
-                        <ActivityIndicator
-                          color={colors.deepNavy}
-                          size="small"
-                        />
-                      ) : (
-                        <Text
-                          style={[
-                            styles.btnSecondaryText,
-                            {
-                              color: colors.deepNavy,
-                              fontFamily: "Inter_600SemiBold",
-                            },
-                          ]}
-                        >
-                          Save
-                        </Text>
-                      )}
-                    </Pressable>
+                      style={styles.accountNameActionBtn}
+                    />
                   </View>
                 </>
               ) : null}
@@ -3464,28 +3330,12 @@ export default function ProfileScreen() {
                 What you repeatedly hear shapes your mind. When you hear truth
                 in your own voice, it goes deeper.
               </Text>
-              <Pressable
+              <GoldButton
+                label="Try Your Voice"
+                icon="mic"
                 onPress={tryYourVoice}
-                accessibilityRole="button"
                 accessibilityLabel="Try your voice — record a meditation in your own voice"
-                style={({ pressed }) => [
-                  styles.btnPrimary,
-                  {
-                    backgroundColor: colors.gold,
-                    opacity: pressed ? 0.85 : 1,
-                  },
-                ]}
-              >
-                <Feather name="mic" size={15} color={colors.deepNavy} />
-                <Text
-                  style={[
-                    styles.btnPrimaryText,
-                    { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-                  ]}
-                >
-                  Try Your Voice
-                </Text>
-              </Pressable>
+              />
               <Text
                 style={[
                   styles.btnHelperText,

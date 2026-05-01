@@ -19,6 +19,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { GoldButton } from "@/components/ui/GoldButton";
+import { shadows } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import { useMeditation } from "@/context/MeditationContext";
 import { useUpgrade } from "@/context/UpgradeContext";
@@ -1122,6 +1124,7 @@ export default function UpgradeRecordScreen() {
           <View
             style={[
               styles.teleprompter,
+              shadows.cardLifted,
               {
                 height: TELEPROMPTER_HEIGHT,
                 backgroundColor: "rgba(255,255,255,0.025)",
@@ -1372,26 +1375,13 @@ export default function UpgradeRecordScreen() {
         {state === "recorded" ? (
           isFast ? (
             <View style={styles.actionRow}>
-              <Pressable
-                onPress={reset}
-                style={({ pressed }) => [
-                  styles.cta,
-                  {
-                    backgroundColor: colors.gold,
-                    opacity: pressed ? 0.85 : 1,
-                    flex: 1,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.ctaText,
-                    { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-                  ]}
-                >
-                  Re-record
-                </Text>
-              </Pressable>
+              <View style={{ flex: 1 }}>
+                <GoldButton
+                  label="Re-record"
+                  icon="refresh-ccw"
+                  onPress={reset}
+                />
+              </View>
               <Pressable
                 onPress={proceed}
                 style={({ pressed }) => [
@@ -1414,25 +1404,11 @@ export default function UpgradeRecordScreen() {
               </Pressable>
             </View>
           ) : (
-            <Pressable
+            <GoldButton
+              label="Use this recording"
+              icon="check"
               onPress={proceed}
-              style={({ pressed }) => [
-                styles.cta,
-                {
-                  backgroundColor: colors.gold,
-                  opacity: pressed ? 0.85 : 1,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.ctaText,
-                  { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-                ]}
-              >
-                Use this recording
-              </Text>
-            </Pressable>
+            />
           )
         ) : (
           <View
@@ -1605,7 +1581,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 12,
   },
-  ctaText: { fontSize: 16, letterSpacing: 0.2 },
   ctaPlaceholder: { fontSize: 14 },
   secondaryCta: {
     paddingVertical: 16,

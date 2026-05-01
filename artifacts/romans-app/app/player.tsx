@@ -2,6 +2,7 @@ import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { BottomSheetSurface } from "@/components/ui/BottomSheetSurface";
+import { GoldButton } from "@/components/ui/GoldButton";
 import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import { useRouter } from "expo-router";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -302,25 +303,13 @@ export default function PlayerScreen() {
             >
               Pick a meditation from the Library to begin.
             </Text>
-            <Pressable
-              onPress={handleClose}
-              style={({ pressed }) => [
-                styles.emptyBtn,
-                {
-                  backgroundColor: colors.gold,
-                  opacity: pressed ? 0.85 : 1,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.emptyBtnText,
-                  { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-                ]}
-              >
-                Back to Library
-              </Text>
-            </Pressable>
+            <View style={styles.emptyBtnWrap}>
+              <GoldButton
+                label="Back to Library"
+                onPress={handleClose}
+                icon="chevron-down"
+              />
+            </View>
           </View>
         </View>
       </View>
@@ -1118,15 +1107,10 @@ const styles = StyleSheet.create({
     textAlign: "center",
     paddingHorizontal: 24,
   },
-  emptyBtn: {
+  emptyBtnWrap: {
     marginTop: 18,
-    paddingHorizontal: 22,
-    paddingVertical: 12,
-    borderRadius: 12,
-  },
-  emptyBtnText: {
-    fontSize: 14,
-    letterSpacing: 0.2,
+    alignSelf: "stretch",
+    paddingHorizontal: 24,
   },
   modalBackdrop: {
     flex: 1,

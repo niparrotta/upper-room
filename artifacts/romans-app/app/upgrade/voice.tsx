@@ -32,6 +32,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { GlassCard } from "@/components/ui/GlassCard";
+import { shadows } from "@/constants/theme";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { useColors } from "@/hooks/useColors";
 import type { DefaultVoice } from "@/services/bundledAudio";
@@ -170,50 +172,49 @@ function VoiceCard({
       accessibilityRole="button"
       accessibilityLabel={`Pick ${label}`}
       style={({ pressed }) => [
-        styles.card,
         {
-          backgroundColor: "rgba(255,255,255,0.025)",
-          borderColor: pressed
-            ? "rgba(212,176,113,0.55)"
-            : "rgba(212,176,113,0.28)",
           opacity: disabled && !loading ? 0.5 : 1,
+          transform: [{ scale: pressed ? 0.99 : 1 }],
         },
       ]}
     >
-      <View
-        style={[
-          styles.cardIcon,
-          {
-            backgroundColor: colors.highlightStrong,
-            borderColor: "rgba(212,176,113,0.40)",
-          },
-        ]}
-      >
-        <Feather name={icon} size={28} color={colors.gold} />
-      </View>
-      <View style={styles.cardBody}>
-        <Text
+      <GlassCard lifted style={styles.card}>
+        <View
           style={[
-            styles.cardLabel,
-            { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            styles.cardIcon,
+            shadows.goldGlowSoft,
+            {
+              backgroundColor: colors.highlightStrong,
+              borderColor: "rgba(212,176,113,0.40)",
+            },
           ]}
         >
-          {label}
-        </Text>
-        <Text
-          style={[
-            styles.cardDesc,
-            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-          ]}
-        >
-          {description}
-        </Text>
-      </View>
-      <Feather
-        name={loading ? "loader" : "chevron-right"}
-        size={22}
-        color={colors.gold}
-      />
+          <Feather name={icon} size={28} color={colors.gold} />
+        </View>
+        <View style={styles.cardBody}>
+          <Text
+            style={[
+              styles.cardLabel,
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            {label}
+          </Text>
+          <Text
+            style={[
+              styles.cardDesc,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            {description}
+          </Text>
+        </View>
+        <Feather
+          name={loading ? "loader" : "chevron-right"}
+          size={22}
+          color={colors.gold}
+        />
+      </GlassCard>
     </Pressable>
   );
 }
@@ -235,8 +236,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     padding: 20,
-    borderRadius: 18,
-    borderWidth: 1,
     gap: 16,
   },
   cardIcon: {

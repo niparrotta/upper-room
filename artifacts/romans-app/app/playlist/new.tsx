@@ -2,6 +2,7 @@ import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
+import { GoldButton } from "@/components/ui/GoldButton";
 import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import React, { useState } from "react";
 import {
@@ -169,29 +170,14 @@ export default function NewPlaylistScreen() {
               Cancel
             </Text>
           </Pressable>
-          <Pressable
+          <GoldButton
+            label={busy ? "Creating…" : "Create Playlist"}
             onPress={handleCreate}
             disabled={!name.trim() || busy}
-            style={({ pressed }) => [
-              styles.createBtn,
-              {
-                backgroundColor: colors.gold,
-                opacity: !name.trim() || busy ? 0.5 : pressed ? 0.85 : 1,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.createText,
-                {
-                  color: colors.deepNavy,
-                  fontFamily: "Inter_600SemiBold",
-                },
-              ]}
-            >
-              {busy ? "Creating…" : "Create Playlist"}
-            </Text>
-          </Pressable>
+            busy={busy}
+            size="compact"
+            block={false}
+          />
         </View>
       </KeyboardAvoidingView>
     </View>
@@ -280,10 +266,4 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   cancelText: { fontSize: 14 },
-  createBtn: {
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 12,
-  },
-  createText: { fontSize: 14, letterSpacing: 0.2 },
 });

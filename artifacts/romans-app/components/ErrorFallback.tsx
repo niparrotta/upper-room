@@ -1,9 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import { reloadAppAsync } from "expo";
-import { LinearGradient } from "expo-linear-gradient";
 import React, { useState } from "react";
 import {
-  Image,
   Modal,
   Platform,
   Pressable,
@@ -14,6 +12,10 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { GlassCard } from "@/components/ui/GlassCard";
+import { GoldButton } from "@/components/ui/GoldButton";
+import { PremiumBackground } from "@/components/ui/PremiumBackground";
+import { shadows } from "@/constants/theme";
 import { useColors } from "@/hooks/useColors";
 
 export type ErrorFallbackProps = {
@@ -52,19 +54,7 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.deepNavy }]}>
-      <Image
-        source={require("@/assets/images/meditation_bg.png")}
-        style={StyleSheet.absoluteFillObject}
-        resizeMode="cover"
-      />
-      <LinearGradient
-        colors={[
-          "rgba(10,14,26,0.78)",
-          "rgba(10,14,26,0.92)",
-          "rgba(10,14,26,0.98)",
-        ]}
-        style={StyleSheet.absoluteFillObject}
-      />
+      <PremiumBackground glowStrength="strong" />
 
       {__DEV__ ? (
         <Pressable
@@ -75,8 +65,8 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
             styles.topButton,
             {
               top: insets.top + 16,
-              backgroundColor: "rgba(255,255,255,0.025)",
-              borderColor: "rgba(212,176,113,0.28)",
+              backgroundColor: "rgba(255,255,255,0.04)",
+              borderColor: "rgba(212,176,113,0.32)",
               opacity: pressed ? 0.8 : 1,
             },
           ]}
@@ -85,56 +75,45 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
         </Pressable>
       ) : null}
 
-      <View style={styles.content}>
-        <View
-          style={[
-            styles.iconBadge,
-            {
-              backgroundColor: colors.highlightStrong,
-              borderColor: "rgba(212,176,113,0.40)",
-            },
-          ]}
-        >
-          <Feather name="alert-triangle" size={28} color={colors.gold} />
-        </View>
-        <Text
-          style={[
-            styles.title,
-            { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-          ]}
-        >
-          Something went wrong
-        </Text>
-
-        <Text
-          style={[
-            styles.message,
-            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-          ]}
-        >
-          Please reload the app to continue.
-        </Text>
-
-        <Pressable
-          onPress={handleRestart}
-          style={({ pressed }) => [
-            styles.button,
-            {
-              backgroundColor: colors.gold,
-              opacity: pressed ? 0.9 : 1,
-              transform: [{ scale: pressed ? 0.98 : 1 }],
-            },
-          ]}
-        >
-          <Text
+      <View style={styles.contentWrap}>
+        <GlassCard emphasis padded lifted style={styles.card}>
+          <View
             style={[
-              styles.buttonText,
-              { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
+              styles.iconBadge,
+              {
+                backgroundColor: "rgba(212,176,113,0.18)",
+                borderColor: "rgba(212,176,113,0.45)",
+              },
+              shadows.goldGlowSoft,
             ]}
           >
-            Try Again
+            <Feather name="alert-triangle" size={28} color={colors.gold} />
+          </View>
+          <Text
+            style={[
+              styles.title,
+              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            Something went wrong
           </Text>
-        </Pressable>
+
+          <Text
+            style={[
+              styles.message,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            Please reload the app to continue.
+          </Text>
+
+          <GoldButton
+            label="Try Again"
+            icon="refresh-cw"
+            onPress={handleRestart}
+            style={{ marginTop: 18 }}
+          />
+        </GlassCard>
       </View>
 
       {__DEV__ ? (
@@ -151,19 +130,7 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
                 { backgroundColor: colors.deepNavy },
               ]}
             >
-              <Image
-                source={require("@/assets/images/meditation_bg.png")}
-                style={StyleSheet.absoluteFillObject}
-                resizeMode="cover"
-              />
-              <LinearGradient
-                colors={[
-                  "rgba(10,14,26,0.78)",
-                  "rgba(10,14,26,0.92)",
-                  "rgba(10,14,26,0.98)",
-                ]}
-                style={StyleSheet.absoluteFillObject}
-              />
+              <PremiumBackground />
               <View
                 style={[
                   styles.modalHeader,
@@ -199,15 +166,7 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
                 ]}
                 showsVerticalScrollIndicator
               >
-                <View
-                  style={[
-                    styles.errorContainer,
-                    {
-                      backgroundColor: "rgba(255,255,255,0.025)",
-                      borderColor: "rgba(212,176,113,0.28)",
-                    },
-                  ]}
-                >
+                <GlassCard padded>
                   <Text
                     style={[
                       styles.errorText,
@@ -220,7 +179,7 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
                   >
                     {formatErrorDetails()}
                   </Text>
-                </View>
+                </GlassCard>
               </ScrollView>
             </View>
           </View>
@@ -239,12 +198,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     padding: 24,
   },
-  content: {
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 16,
+  contentWrap: {
     width: "100%",
     maxWidth: 600,
+    alignItems: "stretch",
+  },
+  card: {
+    alignItems: "center",
+    gap: 14,
   },
   iconBadge: {
     width: 64,
@@ -277,19 +238,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     zIndex: 10,
-  },
-  button: {
-    paddingVertical: 16,
-    borderRadius: 14,
-    paddingHorizontal: 28,
-    minWidth: 220,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  buttonText: {
-    textAlign: "center",
-    fontSize: 16,
-    letterSpacing: 0.2,
   },
   modalOverlay: {
     flex: 1,
@@ -326,13 +274,6 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   modalScrollContent: {
-    padding: 16,
-  },
-  errorContainer: {
-    width: "100%",
-    borderRadius: 14,
-    borderWidth: 1,
-    overflow: "hidden",
     padding: 16,
   },
   errorText: {

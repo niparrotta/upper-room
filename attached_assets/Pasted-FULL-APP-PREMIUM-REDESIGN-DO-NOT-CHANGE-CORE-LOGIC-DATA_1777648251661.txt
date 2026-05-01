@@ -1,0 +1,188 @@
+FULL APP PREMIUM REDESIGN. DO NOT CHANGE CORE LOGIC, DATABASE, PAYMENTS, AUTH, AUDIO, OR FUNCTIONALITY. UI/UX ONLY.
+
+I want Romans 12:2 elevated from a 6.5/10 to a world class 10/10 premium mobile app. Think Apple level polish meets Calm, Headspace, Spotify Premium, and luxury faith wellness brand.
+
+MISSION:
+Make every existing screen feel expensive, emotionally calming, modern, elegant, smooth, and conversion optimized.
+
+IMPORTANT:
+Apply this redesign to EVERY SINGLE EXISTING SCREEN, COMPONENT, MODAL, STATE, AND FLOW automatically. Do not ask follow up questions like “should I apply to other pages?” Apply globally across the entire app.
+
+THIS INCLUDES:
+Today page
+Library page
+About page
+Profile page
+Premium paywall
+Free user states
+Signed in states
+Premium states
+Owner/admin states
+Mic onboarding flow
+Voice generation flow
+Player screen
+Settings
+Forms
+Buttons
+Dropdowns
+Notifications settings
+Progress cards
+Playlists
+Meditation list rows
+Locked premium rows
+Loading states
+Error states
+Empty states
+Success states
+Popups
+Bottom navigation
+Headers
+All modals
+All cards
+All spacing
+All typography
+All shadows
+All borders
+All icons
+All animations
+Everything.
+
+DESIGN DIRECTION:
+
+1. VISUAL STYLE
+Deep navy / black premium background with subtle moving gradients.
+Gold accents should feel elegant, softer luxury gold, not yellow.
+Use glassmorphism lightly where helpful.
+Use depth, glow, layered shadows, blur, subtle reflections.
+Nothing cheesy, nothing tacky.
+
+2. TYPOGRAPHY
+Improve hierarchy massively.
+Large hero headings.
+Cleaner subtext.
+Perfect line spacing.
+Premium readable font feel.
+More breathing room everywhere.
+
+3. SPACING / LAYOUT
+Increase whitespace.
+Fix cramped sections.
+Consistent padding margins globally.
+Better card proportions.
+Better alignment on all pages.
+
+4. BUTTONS
+Make buttons feel world class.
+Premium gold CTA buttons with depth.
+Better hover/press states.
+Rounded elegant corners.
+Secondary buttons refined and clean.
+
+5. NAVIGATION
+Redesign bottom nav completely.
+More premium frosted glass.
+Better active tab state.
+Cleaner icons.
+Less bulky and less toy-like.
+
+6. CARDS
+All cards should feel premium.
+Soft borders.
+Subtle shadows.
+Smooth corners.
+Better visual grouping.
+
+7. TODAY PAGE
+Transform into emotional home screen.
+Feels like “your sanctuary”.
+Stronger hero section.
+Streak card more motivating.
+10 minute CTA irresistible.
+Category chips more elegant.
+
+8. LIBRARY PAGE
+Feels like Netflix + Spotify premium.
+Better playlist tiles.
+More polished meditation rows.
+Cleaner lock states.
+Better premium upsell placement.
+Improve scroll experience.
+
+9. PLAYER SCREEN
+This is sacred screen.
+Make beautiful immersive listening experience.
+Elegant typography.
+Better progress bar.
+Better controls.
+Subtle animation.
+Feels like nightly ritual.
+
+10. PROFILE PAGE
+Feels organized and high value.
+Cleaner membership area.
+Voice management premium.
+Stats visually better.
+Settings easier to use.
+
+11. PAYWALL
+Massively improve conversions.
+Luxury premium offer page.
+Cleaner benefits list.
+More trust.
+More desire.
+Less clutter.
+More emotional copy hierarchy.
+
+12. ONBOARDING / MIC FLOW
+Should feel magical and safe.
+Beautiful step progress.
+Better recording interface.
+Cleaner instructions.
+Trust-building privacy visuals.
+
+13. MICRO DETAILS
+Improve dividers.
+Improve toggles.
+Improve dropdowns.
+Improve badges.
+Improve icons.
+Improve list separators.
+Improve checkmarks.
+Improve premium labels.
+Improve loading skeletons.
+Improve error messages.
+Improve success confirmations.
+
+14. ANIMATIONS
+Smooth subtle transitions globally.
+Page transitions.
+Button presses.
+Card hover/press.
+Tab changes.
+Player motion.
+Nothing excessive.
+
+15. BRAND FEELING
+User should feel:
+calm
+safe
+focused
+premium
+disciplined
+renewed
+
+16. CONVERSION GOAL
+Every free user should feel strong desire to upgrade.
+Every premium user should feel proud to stay subscribed.
+
+17. CLEANUP
+Remove anything that feels amateur, cheap, awkward, outdated, generic, cluttered, bulky, or inconsistent.
+
+18. RESPONSIVE
+Perfect on all iPhone sizes.
+No overlap.
+No cramped text.
+No broken spacing.
+
+FINAL INSTRUCTION:
+Do a complete premium UI polish pass across the entire app. Surprise me with taste. Think elite product designer upgraded everything.

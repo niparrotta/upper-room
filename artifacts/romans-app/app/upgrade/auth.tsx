@@ -2,7 +2,6 @@ import { Feather } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   Platform,
   Pressable,
@@ -14,6 +13,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollViewCompat";
+import { GoldButton } from "@/components/ui/GoldButton";
 import { useAuth } from "@/context/AuthContext";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { useUpgrade } from "@/context/UpgradeContext";
@@ -476,30 +476,14 @@ export default function UpgradeAuthScreen() {
           </Text>
         ) : null}
 
-        <Pressable
-          onPress={submit}
-          disabled={busy}
-          style={({ pressed }) => [
-            styles.cta,
-            {
-              backgroundColor: colors.gold,
-              opacity: busy ? 0.6 : pressed ? 0.85 : 1,
-            },
-          ]}
-        >
-          {busy ? (
-            <ActivityIndicator color={colors.deepNavy} />
-          ) : (
-            <Text
-              style={[
-                styles.ctaText,
-                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              {mode === "signup" ? "Create account" : "Sign in"}
-            </Text>
-          )}
-        </Pressable>
+        <View style={styles.ctaWrap}>
+          <GoldButton
+            label={mode === "signup" ? "Create account" : "Sign in"}
+            onPress={submit}
+            busy={busy}
+            disabled={busy}
+          />
+        </View>
           </>
         )}
       </KeyboardAwareScrollViewCompat>
@@ -723,13 +707,7 @@ const styles = StyleSheet.create({
   },
   forgotText: { fontSize: 13, letterSpacing: 0.2 },
   error: { fontSize: 14, marginBottom: 12 },
-  cta: {
-    paddingVertical: 16,
-    borderRadius: 14,
-    alignItems: "center",
-    marginTop: 12,
-  },
-  ctaText: { fontSize: 16, letterSpacing: 0.2 },
+  ctaWrap: { marginTop: 12 },
   pickerContainer: { gap: 10, marginTop: 4 },
   pickerHeading: { fontSize: 18, lineHeight: 24, marginBottom: 4 },
   pickerSubtitle: { fontSize: 14, lineHeight: 20, marginBottom: 8 },
