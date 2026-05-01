@@ -33,6 +33,17 @@ const ALLOWED_EVENTS = [
   "voice_sample_reviewed",
   "voice_sample_accepted",
   "voice_sample_rerecorded",
+  // Upgrade-prompt → conversion funnel (task #549). Mirrors the
+  // existing client-only `track()` events from UpgradePromptSheet,
+  // /upgrade/index, and /upgrade/generate so the prompt-to-paid
+  // funnel is queryable here. Events carry `source` / `mood` /
+  // `meditation_id` (and `dismiss_method` on the dismissed event)
+  // so funnels can be sliced by surface.
+  "upgrade_prompt_shown",
+  "upgrade_prompt_upgrade_tapped",
+  "upgrade_prompt_dismissed",
+  "upgrade_started",
+  "upgrade_completed",
 ] as const;
 
 type AllowedEvent = (typeof ALLOWED_EVENTS)[number];

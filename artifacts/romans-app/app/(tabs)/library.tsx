@@ -42,7 +42,7 @@ import { useColors } from "@/hooks/useColors";
 import { awaitServerTierPremium, useSubscription } from "@/lib/revenuecat";
 import { isPremiumUser } from "@/services/access";
 import { hasUsedFreeGeneration } from "@/services/api";
-import { AnalyticsEvents, track } from "@/services/analytics";
+import { AnalyticsEvents, track, trackEvent } from "@/services/analytics";
 import { isMeditationLockedForUser } from "@/services/meditationAccess";
 
 const CATEGORIES: MeditationCategory[] = ["Identity", "Peace", "Anxiety", "Healing"];
@@ -120,7 +120,7 @@ export default function LibraryScreen() {
   }, [customAudioSyncing]);
   const { playlists } = usePlaylists();
   const { favoriteIds } = useFavorites();
-  const { user, refresh: refreshAuth } = useAuth();
+  const { user, token, refresh: refreshAuth } = useAuth();
 
   // The Library now shows the full catalogue to every user — including
   // free / signed-out — so a premium meditation appears as a locked row
@@ -227,15 +227,23 @@ export default function LibraryScreen() {
     string | null
   >(null);
 
-  const handleLockedTap = React.useCallback((meditationId: string) => {
-    const med = MEDITATIONS.find((m) => m.id === meditationId);
-    track(AnalyticsEvents.UPGRADE_PROMPT_SHOWN, {
-      meditation_id: meditationId,
-      mood: med?.category ?? null,
-      source: "library",
-    });
-    setUpgradePromptFor(meditationId);
-  }, []);
+  const handleLockedTap = React.useCallback(
+    (meditationId: string) => {
+      const med = MEDITATIONS.find((m) => m.id === meditationId);
+      const shownProps = {
+        meditation_id: meditationId,
+        mood: med?.category ?? null,
+        source: "library" as const,
+      };
+      track(AnalyticsEvents.UPGRADE_PROMPT_SHOWN, shownProps);
+      // Mirror to the server-side analytics table (task #549) so the
+      // prompt-to-paid funnel is queryable end-to-end. Fire-and-forget;
+      // signed-out visitors no-op inside trackEvent.
+      void trackEvent(token, AnalyticsEvents.UPGRADE_PROMPT_SHOWN, shownProps);
+      setUpgradePromptFor(meditationId);
+    },
+    [token],
+  );
 
   const upgradePromptMeditation = React.useMemo(() => {
     if (!upgradePromptFor) return null;

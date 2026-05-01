@@ -19,6 +19,7 @@ import { isPremiumUser } from "@/services/access";
 import {
   AnalyticsEvents,
   track,
+  trackEvent,
   type UpgradePromptSource,
 } from "@/services/analytics";
 import { hasUsedFreeGeneration } from "@/services/api";
@@ -44,7 +45,7 @@ export default function UpgradePickMeditationScreen() {
   const colors = useColors();
   const router = useRouter();
   const { setChosenMeditationId, setOriginatingContext } = useUpgrade();
-  const { user } = useAuth();
+  const { user, token } = useAuth();
   const { playMeditation } = useMeditation();
   // Forwarded by UpgradePromptSheet so `upgrade_started` /
   // `upgrade_completed` carry the same originating context the
@@ -124,6 +125,13 @@ export default function UpgradePickMeditationScreen() {
     };
     setOriginatingContext(originating);
     track(AnalyticsEvents.UPGRADE_STARTED, originating);
+    // Mirror to the server-side analytics table (task #549) so the
+    // upgrade_started → upgrade_completed funnel is queryable from
+    // the same dashboard as the voice-sample funnel. The screen is
+    // only reachable for signed-in users in the eligible-to-upgrade
+    // branch (signed-out users go through /upgrade/auth first), so
+    // `token` is generally present; if it isn't, `trackEvent` no-ops.
+    void trackEvent(token, AnalyticsEvents.UPGRADE_STARTED, originating);
   }, [
     isPremium,
     isLocked,
@@ -131,6 +139,7 @@ export default function UpgradePickMeditationScreen() {
     promptParams.prompt_mood,
     promptParams.prompt_source,
     setOriginatingContext,
+    token,
   ]);
 
   const choose = (id: string) => {

@@ -19,7 +19,7 @@ import { MEDITATIONS, useMeditation } from "@/context/MeditationContext";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { useUpgrade } from "@/context/UpgradeContext";
 import { useColors } from "@/hooks/useColors";
-import { AnalyticsEvents, track } from "@/services/analytics";
+import { AnalyticsEvents, track, trackEvent } from "@/services/analytics";
 import { apiCloneVoice, hasUsedFreeGeneration } from "@/services/api";
 
 type Stage = "idle" | "uploading" | "cloning" | "generating" | "done" | "error";
@@ -113,12 +113,19 @@ export default function UpgradeGenerateScreen() {
     if (completedRef.current) return;
     completedRef.current = true;
     const ctx = originatingContextRef.current;
-    track(AnalyticsEvents.UPGRADE_COMPLETED, {
+    const completedProps = {
       meditation_id: ctx?.meditation_id ?? null,
       mood: ctx?.mood ?? null,
       source: ctx?.source ?? null,
-    });
-  }, [stage]);
+    };
+    track(AnalyticsEvents.UPGRADE_COMPLETED, completedProps);
+    // Mirror to the server-side analytics table (task #549) so the
+    // upgrade_started → upgrade_completed conversion funnel is
+    // queryable from the same dashboard. The user is always signed
+    // in by this point (the generation pipeline above requires a
+    // bearer token), but `trackEvent` no-ops if the token is missing.
+    void trackEvent(token, AnalyticsEvents.UPGRADE_COMPLETED, completedProps);
+  }, [stage, token]);
 
   const run = async () => {
     setError(null);

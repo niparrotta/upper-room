@@ -30,7 +30,7 @@ import {
   useMeditation,
 } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
-import { AnalyticsEvents, track } from "@/services/analytics";
+import { AnalyticsEvents, track, trackEvent } from "@/services/analytics";
 import { isMeditationLockedForUser } from "@/services/meditationAccess";
 
 const VALID_MOODS: MeditationCategory[] = [
@@ -62,7 +62,7 @@ export default function MoodPlaylistScreen() {
     loopCategoryTimed,
     timedDurationMin,
   } = useMeditation();
-  const { user } = useAuth();
+  const { user, token } = useAuth();
 
   const [addingFor, setAddingFor] = useState<string | null>(null);
   const [moreFor, setMoreFor] = useState<string | null>(null);
@@ -184,11 +184,16 @@ export default function MoodPlaylistScreen() {
 
   const handleLockedTap = (meditationId: string) => {
     const med = MEDITATIONS.find((m) => m.id === meditationId);
-    track(AnalyticsEvents.UPGRADE_PROMPT_SHOWN, {
+    const shownProps = {
       meditation_id: meditationId,
       mood: med?.category ?? null,
-      source: "mood_playlist",
-    });
+      source: "mood_playlist" as const,
+    };
+    track(AnalyticsEvents.UPGRADE_PROMPT_SHOWN, shownProps);
+    // Mirror to the server-side analytics table (task #549) so the
+    // prompt-to-paid funnel is queryable end-to-end. Fire-and-forget;
+    // signed-out visitors no-op inside trackEvent.
+    void trackEvent(token, AnalyticsEvents.UPGRADE_PROMPT_SHOWN, shownProps);
     setUpgradePromptFor(meditationId);
   };
 

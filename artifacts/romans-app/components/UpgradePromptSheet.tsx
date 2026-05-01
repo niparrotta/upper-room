@@ -12,10 +12,12 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
 import {
   AnalyticsEvents,
   track,
+  trackEvent,
   type UpgradePromptSource,
 } from "@/services/analytics";
 import { pickTrustLine } from "@/services/socialProof";
@@ -70,6 +72,11 @@ export function UpgradePromptSheet({
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  // Server-side analytics needs the caller's bearer token. Signed-out
+  // visitors can also see the prompt (the route is auth-gated, so
+  // their server-side write will simply no-op inside `trackEvent`)
+  // but the local `track()` log still fires for parity with today.
+  const { token } = useAuth();
 
   // Light social proof trust line (Task #517). Same module the
   // paywall pulls from so editing the copy in one place updates
@@ -95,6 +102,14 @@ export function UpgradePromptSheet({
   const handleUpgrade = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     track(AnalyticsEvents.UPGRADE_PROMPT_UPGRADE_TAPPED, eventProps);
+    // Mirror the local `track()` log to the server-side analytics
+    // table (task #549) so the prompt-to-paid funnel is queryable
+    // alongside the voice-sample events. Fire-and-forget — never await.
+    void trackEvent(
+      token,
+      AnalyticsEvents.UPGRADE_PROMPT_UPGRADE_TAPPED,
+      eventProps,
+    );
     onClose();
     // Forward the originating prompt context to the upgrade flow so it
     // can fire `upgrade_started` / `upgrade_completed` with the same
@@ -112,10 +127,16 @@ export function UpgradePromptSheet({
 
   const handleClose = () => {
     Haptics.selectionAsync();
-    track(AnalyticsEvents.UPGRADE_PROMPT_DISMISSED, {
+    const dismissProps = {
       ...eventProps,
-      dismiss_method: "maybe_later",
-    });
+      dismiss_method: "maybe_later" as const,
+    };
+    track(AnalyticsEvents.UPGRADE_PROMPT_DISMISSED, dismissProps);
+    void trackEvent(
+      token,
+      AnalyticsEvents.UPGRADE_PROMPT_DISMISSED,
+      dismissProps,
+    );
     onClose();
   };
 
@@ -123,10 +144,16 @@ export function UpgradePromptSheet({
   // a softer one than tapping the labeled CTA. Tag it separately so we
   // can see how many users opt out by tapping outside the sheet.
   const handleBackdropDismiss = () => {
-    track(AnalyticsEvents.UPGRADE_PROMPT_DISMISSED, {
+    const dismissProps = {
       ...eventProps,
-      dismiss_method: "backdrop",
-    });
+      dismiss_method: "backdrop" as const,
+    };
+    track(AnalyticsEvents.UPGRADE_PROMPT_DISMISSED, dismissProps);
+    void trackEvent(
+      token,
+      AnalyticsEvents.UPGRADE_PROMPT_DISMISSED,
+      dismissProps,
+    );
     onClose();
   };
 

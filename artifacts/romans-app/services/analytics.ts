@@ -158,7 +158,17 @@ export type AnalyticsEvent =
   // `analytics_events` table; sliced by the `flow` property.
   | "voice_sample_reviewed"
   | "voice_sample_accepted"
-  | "voice_sample_rerecorded";
+  | "voice_sample_rerecorded"
+  // Upgrade-prompt → conversion funnel (task #549). Mirrors the
+  // existing client-only `track()` calls so the prompt-to-paid
+  // funnel is queryable from the same `analytics_events` table,
+  // sliced by the `source` / `mood` / `meditation_id` properties
+  // already attached to the prompt-shown event.
+  | "upgrade_prompt_shown"
+  | "upgrade_prompt_upgrade_tapped"
+  | "upgrade_prompt_dismissed"
+  | "upgrade_started"
+  | "upgrade_completed";
 
 /**
  * Send one server-side analytics event. Never throws, never returns
