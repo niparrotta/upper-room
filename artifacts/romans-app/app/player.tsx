@@ -2,12 +2,14 @@ import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Image,
+  LayoutChangeEvent,
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -66,6 +68,73 @@ export default function PlayerScreen() {
     if (!isFinite(ratio)) return 0;
     return Math.max(0, Math.min(1, ratio));
   }, [playbackPositionMs, playbackDurationMs]);
+
+  // Read-along (Task #529) — split the meditation text into sentences
+  // weighted by character length so a long sentence "occupies" more of
+  // the audio timeline than a short one. The current line is whichever
+  // sentence the playback ratio falls into; we auto-scroll to keep it
+  // centered. Sentence boundaries are computed once per track so it's
+  // safe to call on every position update.
+  const readAlongLines = useMemo(() => {
+    const raw = currentTrack?.text?.trim() ?? "";
+    if (!raw) return [] as { text: string; start: number; end: number }[];
+    // Split on sentence-final punctuation (. ! ?) followed by whitespace
+    // OR a hard newline. Keep the trailing punctuation by using a
+    // capturing lookbehind via a regex split.
+    const parts = raw
+      .split(/(?<=[.!?])\s+|\n+/g)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+    const totalChars = parts.reduce((acc, s) => acc + s.length, 0);
+    if (totalChars === 0) return [];
+    let cursor = 0;
+    return parts.map((text) => {
+      const start = cursor / totalChars;
+      cursor += text.length;
+      const end = cursor / totalChars;
+      return { text, start, end };
+    });
+  }, [currentTrack?.text]);
+
+  const currentLineIndex = useMemo(() => {
+    if (readAlongLines.length === 0) return -1;
+    if (progress <= 0) return 0;
+    if (progress >= 1) return readAlongLines.length - 1;
+    const idx = readAlongLines.findIndex(
+      (l) => progress >= l.start && progress < l.end,
+    );
+    return idx >= 0 ? idx : readAlongLines.length - 1;
+  }, [progress, readAlongLines]);
+
+  const readAlongScrollRef = useRef<ScrollView | null>(null);
+  const lineOffsetsRef = useRef<number[]>([]);
+  const readAlongHeightRef = useRef<number>(0);
+
+  const handleLineLayout = (idx: number) => (e: LayoutChangeEvent) => {
+    lineOffsetsRef.current[idx] = e.nativeEvent.layout.y;
+  };
+
+  const handleReadAlongLayout = (e: LayoutChangeEvent) => {
+    readAlongHeightRef.current = e.nativeEvent.layout.height;
+  };
+
+  // Center the active sentence in the read-along scroll viewport. We
+  // skip the animation when the user hasn't moved (currentLineIndex
+  // unchanged) by tying the effect to that index. New tracks reset
+  // both the offsets cache and the scroll position.
+  useEffect(() => {
+    lineOffsetsRef.current = [];
+    readAlongScrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [currentTrack?.id]);
+
+  useEffect(() => {
+    if (currentLineIndex < 0) return;
+    const offset = lineOffsetsRef.current[currentLineIndex];
+    if (typeof offset !== "number") return;
+    const viewport = readAlongHeightRef.current || 0;
+    const target = Math.max(0, offset - viewport / 2 + 16);
+    readAlongScrollRef.current?.scrollTo({ y: target, animated: true });
+  }, [currentLineIndex]);
 
   const topPad = Platform.OS === "web" ? 24 : insets.top + 8;
   const botPad = Platform.OS === "web" ? 32 : insets.bottom + 24;
@@ -336,6 +405,65 @@ export default function PlayerScreen() {
             ) : null}
           </View>
         </View>
+
+        {/* Read-along text panel (Task #529). Renders the meditation's
+            scripted text as scrollable sentences and highlights whichever
+            sentence the playback ratio falls into; auto-scrolls to keep
+            the active sentence centered. Pointer events are enabled so
+            the user can scroll back to re-read earlier passages — we
+            never seek the audio from the text. */}
+        {readAlongLines.length > 0 ? (
+          <View style={styles.readAlongWrap} onLayout={handleReadAlongLayout}>
+            <LinearGradient
+              colors={[
+                "rgba(10,14,26,0.95)",
+                "rgba(10,14,26,0)",
+              ]}
+              style={[styles.readAlongFade, styles.readAlongFadeTop]}
+              pointerEvents="none"
+            />
+            <ScrollView
+              ref={readAlongScrollRef}
+              style={styles.readAlongScroll}
+              contentContainerStyle={styles.readAlongContent}
+              showsVerticalScrollIndicator={false}
+            >
+              {readAlongLines.map((line, idx) => {
+                const isActive = idx === currentLineIndex;
+                const isPast = idx < currentLineIndex;
+                return (
+                  <Text
+                    key={`${currentTrack.id}:${idx}`}
+                    onLayout={handleLineLayout(idx)}
+                    style={[
+                      styles.readAlongLine,
+                      {
+                        color: isActive
+                          ? colors.cream
+                          : isPast
+                            ? colors.creamMuted
+                            : "rgba(244,239,225,0.45)",
+                        fontFamily: isActive
+                          ? "Inter_600SemiBold"
+                          : "Inter_400Regular",
+                      },
+                    ]}
+                  >
+                    {line.text}
+                  </Text>
+                );
+              })}
+            </ScrollView>
+            <LinearGradient
+              colors={[
+                "rgba(10,14,26,0)",
+                "rgba(10,14,26,0.95)",
+              ]}
+              style={[styles.readAlongFade, styles.readAlongFadeBottom]}
+              pointerEvents="none"
+            />
+          </View>
+        ) : null}
 
         {/* Controls cluster */}
         <View style={styles.controlsBlock}>
@@ -688,6 +816,38 @@ const styles = StyleSheet.create({
   queueLabel: {
     fontSize: 11,
     letterSpacing: 0.4,
+  },
+  readAlongWrap: {
+    flex: 1,
+    minHeight: 80,
+    marginTop: 16,
+    marginBottom: 8,
+    position: "relative",
+  },
+  readAlongScroll: {
+    flex: 1,
+  },
+  readAlongContent: {
+    paddingVertical: 24,
+    gap: 14,
+  },
+  readAlongLine: {
+    fontSize: 17,
+    lineHeight: 26,
+    textAlign: "center",
+  },
+  readAlongFade: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    height: 24,
+    zIndex: 1,
+  },
+  readAlongFadeTop: {
+    top: 0,
+  },
+  readAlongFadeBottom: {
+    bottom: 0,
   },
   controlsBlock: {
     gap: 24,

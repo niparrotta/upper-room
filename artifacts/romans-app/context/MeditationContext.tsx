@@ -94,8 +94,15 @@ export type MeditationCategory = "Identity" | "Peace" | "Anxiety" | "Healing";
  */
 export type LoopMode = "off" | "one" | "queue" | "timed";
 
-/** Allowed durations (minutes) for the "timed" loop mode preset picker. */
-export const TIMED_DURATION_OPTIONS_MIN: readonly number[] = [5, 10, 15, 20];
+/**
+ * Allowed durations (minutes) for the "timed" loop mode preset picker.
+ *
+ * Task #529 — expanded to 10/15/20/33. Persisted preferences set under
+ * the older [5,10,15,20] options that aren't in this list (i.e. `5`)
+ * snap back to `DEFAULT_TIMED_DURATION_MIN` on hydration so users
+ * don't get stuck with a value the picker can no longer surface.
+ */
+export const TIMED_DURATION_OPTIONS_MIN: readonly number[] = [10, 15, 20, 33];
 /** Default duration (minutes) for the "timed" loop mode. */
 export const DEFAULT_TIMED_DURATION_MIN = 10;
 
@@ -240,6 +247,15 @@ interface MeditationContextType {
    * action.
    */
   startTimedFromHere: (meditationIndex: number) => void;
+  /**
+   * Task #529 — Smart Session Play from a list of meditation ids.
+   * Builds a smart timed queue (sized to the active timed budget,
+   * no back-to-back duplicates) from the given source set and starts
+   * playback. Powers the timed-Play action on built-in playlists,
+   * user playlists, and the Favorites tile. Unknown / locked ids are
+   * skipped before sizing.
+   */
+  loopMeditationsByIdsTimed: (ids: string[]) => void;
 
   /**
    * Used by the upgrade flow once the voice has just been cloned.
@@ -1261,6 +1277,10 @@ const PREPARING_NOTICE = "We're preparing your meditation…";
 // "timed" loop mode (Task #389). Stored as a stringified integer that
 // must be one of TIMED_DURATION_OPTIONS_MIN; anything else is ignored.
 const STORAGE_KEY_TIMED_DURATION_MIN = "romans_timed_duration_min";
+// AsyncStorage key for the smart-queue learned-duration cache
+// (Task #529). Stored as a JSON object: { [meditationId]: durationMs }.
+// Versioned so a future schema change can ignore older entries.
+const STORAGE_KEY_LEARNED_DURATIONS = "romans_learned_durations_v1";
 // Sentinel that records "we have already chosen this device's initial
 // loop mode" — written exactly once on first run. Lets us default new
 // installs to "timed" without ever re-overriding an existing user's
@@ -1409,12 +1429,69 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   // state through refs to avoid re-creating callbacks) can compute end
   // times without depending on React state identity.
   const timedDurationMinRef = useRef<number>(DEFAULT_TIMED_DURATION_MIN);
-  // Wall-clock end time (ms since epoch) of the active timed session.
-  // 0 means "no timed session running". Source of truth for the
-  // boundary checks in the queue end / silence-pad / web wrap paths
-  // that decide whether to advance to the next track or stop. Pausing
-  // burns time intentionally — same as a kitchen timer.
-  const timedEndTimeMsRef = useRef<number>(0);
+  // Task #529 — accumulated-listening timer. Replaces the previous
+  // wall-clock end-time so a paused session does NOT burn the budget;
+  // the timer only counts time the player is actively producing
+  // audio (i.e. `isPlaying === true && isPaused === false`).
+  //
+  // Three pieces of state make up the model:
+  //   • `timedBudgetMsRef` — total budget for the active session in
+  //     milliseconds. `0` means "no timed session armed".
+  //   • `timedAccumulatedMsRef` — frozen credit accumulated across all
+  //     past play→pause/idle transitions for the current session.
+  //   • `timedPlayingSinceMsRef` — wall-clock timestamp of the most
+  //     recent transition INTO the playing state. `0` means "not
+  //     currently accruing". Live elapsed = now - playingSince.
+  //
+  // The single `getTimedAccumulatedMs()` helper folds all three into a
+  // monotonic "ms listened so far" reading that every boundary check
+  // (queue ended, silence-pad gate, web wrap, 1Hz tick) consumes.
+  const timedBudgetMsRef = useRef<number>(0);
+  const timedAccumulatedMsRef = useRef<number>(0);
+  const timedPlayingSinceMsRef = useRef<number>(0);
+  /**
+   * Read the total milliseconds of accumulated listening time for the
+   * currently-armed timed session, including the live in-progress
+   * stretch when the player is currently playing. Returns 0 when no
+   * timed session is armed.
+   */
+  const getTimedAccumulatedMs = useCallback((): number => {
+    if (timedBudgetMsRef.current <= 0) return 0;
+    let total = timedAccumulatedMsRef.current;
+    if (timedPlayingSinceMsRef.current > 0) {
+      total += Date.now() - timedPlayingSinceMsRef.current;
+    }
+    return total;
+  }, []);
+  /**
+   * True when the active timed session has reached or exceeded its
+   * budget. Convenience wrapper over `getTimedAccumulatedMs()` so the
+   * boundary checks in the queue/silence-pad/web paths read cleanly.
+   */
+  const isTimedSessionExpired = useCallback((): boolean => {
+    if (timedBudgetMsRef.current <= 0) return false;
+    return getTimedAccumulatedMs() >= timedBudgetMsRef.current;
+  }, [getTimedAccumulatedMs]);
+  /** Reset all timed-session refs. Used by stop / disarm paths. */
+  const clearTimedSession = useCallback((): void => {
+    timedBudgetMsRef.current = 0;
+    timedAccumulatedMsRef.current = 0;
+    timedPlayingSinceMsRef.current = 0;
+  }, []);
+  /**
+   * Arm (or re-arm) a timed session. Resets accumulated credit and the
+   * playing-since timestamp; the play→pause effect will start the
+   * accumulator on the next playing transition. Pass `0` to disarm.
+   */
+  const armTimedBudget = useCallback((budgetMs: number): void => {
+    if (budgetMs <= 0) {
+      clearTimedSession();
+      return;
+    }
+    timedBudgetMsRef.current = budgetMs;
+    timedAccumulatedMsRef.current = 0;
+    timedPlayingSinceMsRef.current = 0;
+  }, [clearTimedSession]);
   // Latest `runNativeQueue` callback. Held in a ref so the
   // PlaybackQueueEnded listener (subscribed once at mount) can call
   // the up-to-date version without re-subscribing on every render. The
@@ -1796,11 +1873,10 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
                 // mid-sentence.
                 if (
                   loopModeRef.current === "timed" &&
-                  timedEndTimeMsRef.current > 0 &&
-                  Date.now() >= timedEndTimeMsRef.current
+                  isTimedSessionExpired()
                 ) {
                   stoppedRef.current = true;
-                  timedEndTimeMsRef.current = 0;
+                  clearTimedSession();
                   setTimedRemainingMs(0);
                   setIsPlaying(false);
                   setIsPaused(false);
@@ -1909,11 +1985,10 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
               // run another pass exactly like Loop All.
               if (
                 loopModeRef.current === "timed" &&
-                timedEndTimeMsRef.current > 0 &&
-                Date.now() >= timedEndTimeMsRef.current
+                isTimedSessionExpired()
               ) {
                 stoppedRef.current = true;
-                timedEndTimeMsRef.current = 0;
+                clearTimedSession();
                 setTimedRemainingMs(0);
                 setIsPlaying(false);
                 setIsPaused(false);
@@ -2500,18 +2575,21 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     return m;
   }, []);
 
-  // Arm / disarm the timed-mode end time when the user switches into
-  // or out of "timed". Splitting this out keeps `setLoopMode` and
-  // `toggleLoopMode` (and the native repeat-mode push) symmetrical.
+  // Arm / disarm the accumulated-listening budget when the user
+  // switches into or out of "timed". Splitting this out keeps
+  // `setLoopMode` and `toggleLoopMode` (and the native repeat-mode
+  // push) symmetrical. Task #529 — accumulator model: arming resets
+  // the credit to zero; the play→pause effect below starts/stops the
+  // accrual based on actual playing state.
   const armTimedSession = useCallback(() => {
     const ms = timedDurationMinRef.current * 60_000;
-    timedEndTimeMsRef.current = Date.now() + ms;
+    armTimedBudget(ms);
     setTimedRemainingMs(ms);
-  }, []);
+  }, [armTimedBudget]);
   const disarmTimedSession = useCallback(() => {
-    timedEndTimeMsRef.current = 0;
+    clearTimedSession();
     setTimedRemainingMs(0);
-  }, []);
+  }, [clearTimedSession]);
 
   const setLoopMode = useCallback(
     (m: LoopMode) => {
@@ -2558,21 +2636,21 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   }, [effectiveNativeLoopMode, armTimedSession, disarmTimedSession]);
 
   // Persist + apply a new timed-mode window length. Resets the active
-  // session's countdown so the new value takes effect immediately if
-  // the user changes it mid-session.
+  // session's accumulator so the new value takes effect immediately
+  // if the user changes it mid-session.
   const setTimedDurationMin = useCallback((n: number) => {
     if (!TIMED_DURATION_OPTIONS_MIN.includes(n)) return;
     timedDurationMinRef.current = n;
     setTimedDurationMinState(n);
     if (loopModeRef.current === "timed") {
       const ms = n * 60_000;
-      timedEndTimeMsRef.current = Date.now() + ms;
+      armTimedBudget(ms);
       setTimedRemainingMs(ms);
     }
     AsyncStorage.setItem(STORAGE_KEY_TIMED_DURATION_MIN, String(n)).catch(
       () => {},
     );
-  }, []);
+  }, [armTimedBudget]);
 
   // Hydrate the timed-mode preference + decide the initial loop mode
   // for this device. Runs once on provider mount. Fresh installs
@@ -2598,6 +2676,20 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         ) {
           timedDurationMinRef.current = parsed;
           setTimedDurationMinState(parsed);
+        } else if (
+          Number.isFinite(parsed) &&
+          !TIMED_DURATION_OPTIONS_MIN.includes(parsed)
+        ) {
+          // Task #529 — the persisted preference is from an older
+          // options set (e.g. the legacy `5` minute option). Snap to
+          // the current default so the picker can surface it again
+          // and rewrite storage so we don't keep reinterpreting it.
+          timedDurationMinRef.current = DEFAULT_TIMED_DURATION_MIN;
+          setTimedDurationMinState(DEFAULT_TIMED_DURATION_MIN);
+          AsyncStorage.setItem(
+            STORAGE_KEY_TIMED_DURATION_MIN,
+            String(DEFAULT_TIMED_DURATION_MIN),
+          ).catch(() => {});
         }
         if (sentinel !== "1") {
           // Fresh install (or this device hasn't been initialised by
@@ -2608,7 +2700,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           if (firstLaunchRaw !== "1") {
             setLoopModeState("timed");
             const ms = timedDurationMinRef.current * 60_000;
-            timedEndTimeMsRef.current = Date.now() + ms;
+            armTimedBudget(ms);
             setTimedRemainingMs(ms);
           }
           AsyncStorage.setItem(STORAGE_KEY_LOOP_MODE_INITIALIZED, "1").catch(
@@ -2627,25 +2719,52 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
 
   // Refresh the displayed remaining-time once per second while a
   // timed session is active. The ref is the source of truth; this
-  // interval just keeps the visible MM:SS in step. Ticks while paused
-  // too — pausing is intentionally not allowed to "stop the clock"
-  // because the spec is "play X minutes from now", not "X minutes of
-  // listening".
+  // interval just keeps the visible MM:SS in step. Task #529 — the
+  // accumulator-based model means the visible MM:SS pauses with the
+  // audio: while `isPlaying === false` (or paused), `timedPlayingSinceMsRef`
+  // is `0` and `getTimedAccumulatedMs()` returns the frozen credit.
   useEffect(() => {
     if (loopMode !== "timed") return;
     const tick = () => {
-      if (timedEndTimeMsRef.current <= 0) {
+      const budget = timedBudgetMsRef.current;
+      if (budget <= 0) {
         setTimedRemainingMs(0);
         return;
       }
-      setTimedRemainingMs(
-        Math.max(0, timedEndTimeMsRef.current - Date.now()),
-      );
+      const remaining = Math.max(0, budget - getTimedAccumulatedMs());
+      setTimedRemainingMs(remaining);
     };
     tick();
     const interval = setInterval(tick, 1000);
     return () => clearInterval(interval);
-  }, [loopMode]);
+  }, [loopMode, getTimedAccumulatedMs]);
+
+  // Task #529 — accumulator effect. Tracks the actual playing state and
+  // accrues / freezes the timed-session credit accordingly. We accrue
+  // only when `loopMode === "timed"`, audio is playing, and not
+  // paused. Any other state (idle, buffering, paused, stopped) freezes
+  // the accumulator at its current value.
+  useEffect(() => {
+    const isAccruing =
+      loopMode === "timed" &&
+      timedBudgetMsRef.current > 0 &&
+      isPlaying &&
+      !isPaused;
+    if (isAccruing) {
+      // Begin a new accrual stretch if we aren't already in one.
+      if (timedPlayingSinceMsRef.current === 0) {
+        timedPlayingSinceMsRef.current = Date.now();
+      }
+    } else {
+      // Freeze the accumulator: fold any in-progress stretch into the
+      // stored credit and clear the playing-since marker.
+      if (timedPlayingSinceMsRef.current > 0) {
+        timedAccumulatedMsRef.current +=
+          Date.now() - timedPlayingSinceMsRef.current;
+        timedPlayingSinceMsRef.current = 0;
+      }
+    }
+  }, [loopMode, isPlaying, isPaused]);
 
   const voiceForMeditation = useCallback(
     (meditationId: string): "default" | "custom" => {
@@ -3520,10 +3639,10 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     // next startQueue call sets this fresh anyway; this is a safety
     // belt for paths that bypass startQueue (playMeditation, etc.).
     shuffleOnLoopRef.current = false;
-    // Task #389: tear down any in-flight timed session — manual stop
-    // ends the window, and the next "Play X minutes" tap should start
-    // a fresh full-duration countdown.
-    timedEndTimeMsRef.current = 0;
+    // Task #389 + #529: tear down any in-flight timed session — manual
+    // stop ends the budget, and the next "Play X minutes" tap should
+    // start a fresh full-duration accumulator.
+    clearTimedSession();
     setTimedRemainingMs(0);
 
     if (pauseTimerRef.current) {
@@ -3545,7 +3664,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       audioRef.current.pause();
       audioRef.current = null;
     }
-  }, []);
+  }, [clearTimedSession]);
 
   const pause = useCallback(() => {
     if (!isPlaying || isPaused) return;
@@ -3796,10 +3915,9 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           // way but stops once the window has elapsed.
           if (
             loopModeRef.current === "timed" &&
-            timedEndTimeMsRef.current > 0 &&
-            Date.now() >= timedEndTimeMsRef.current
+            isTimedSessionExpired()
           ) {
-            timedEndTimeMsRef.current = 0;
+            clearTimedSession();
             setTimedRemainingMs(0);
             setIsPlaying(false);
             setCurrentMeditationIndex(-1);
@@ -3841,9 +3959,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       // mid-track is honoured). Centralised so the next-track and
       // wrap-around paths agree.
       const timedWindowExpired = () =>
-        mode === "timed" &&
-        timedEndTimeMsRef.current > 0 &&
-        Date.now() >= timedEndTimeMsRef.current;
+        mode === "timed" && isTimedSessionExpired();
       if (mode === "one") {
         runWebQueueFrom(queuePos, 0);
       } else if (nextPos < queue.length) {
@@ -3855,7 +3971,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         });
         if (stoppedRef.current) return;
         if (timedWindowExpired()) {
-          timedEndTimeMsRef.current = 0;
+          clearTimedSession();
           setTimedRemainingMs(0);
           setIsPlaying(false);
           setCurrentMeditationIndex(-1);
@@ -3874,7 +3990,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         });
         if (stoppedRef.current) return;
         if (timedWindowExpired()) {
-          timedEndTimeMsRef.current = 0;
+          clearTimedSession();
           setTimedRemainingMs(0);
           setIsPlaying(false);
           setCurrentMeditationIndex(-1);
@@ -3925,12 +4041,13 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   // Start a queue in an explicit loop mode. Underlies both the legacy
   // boolean-flag `startQueue(loop)` API and the new "timed" entry
   // points (task-389). For "timed" mode the engine is the
-  // authoritative owner of `timedEndTimeMsRef` — we (re-)arm it here
-  // after the inner `stopPlayback()` has torn down any prior session,
-  // so the between-track gates always see a valid window from the
-  // first meditation onward. `loopAllTimed` / `startTimedFromHere`
-  // also pre-arm for symmetry with the visible countdown, but the
-  // engine's arm below is what the gates actually rely on.
+  // authoritative owner of the timed-session refs — we (re-)arm them
+  // here after the inner `stopPlayback()` has torn down any prior
+  // session, so the between-track gates always see a valid budget
+  // from the first meditation onward. `loopAllTimed` /
+  // `startTimedFromHere` also pre-arm for symmetry with the visible
+  // countdown, but the engine's arm below is what the gates actually
+  // rely on.
   const startQueueWithMode = useCallback(
     async (
       indices: number[],
@@ -3951,17 +4068,16 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       // wrap-around control to JS exactly like the queue+shuffle case.
       shuffleOnLoopRef.current =
         (mode === "queue" && shuffleOnLoop) || mode === "timed";
-      // Task #389: the `stopPlayback()` call above intentionally
-      // tears down any prior in-flight timed session by zeroing
-      // `timedEndTimeMsRef`. For a fresh "timed" run we therefore
-      // RE-arm the wall-clock window here (engine-side) so the
-      // between-track / wrap-around gates downstream see a valid
-      // end-time from the very first meditation onward. Callers
+      // Task #389 + #529: the `stopPlayback()` call above intentionally
+      // tears down any prior in-flight timed session. For a fresh
+      // "timed" run we therefore RE-arm the budget here (engine-side)
+      // so the between-track / wrap-around gates downstream see a
+      // valid budget from the very first meditation onward. Callers
       // (`loopAllTimed`, `startTimedFromHere`) also pre-arm for
       // symmetry, but the engine is the authoritative source.
       if (mode === "timed") {
         const ms = timedDurationMinRef.current * 60_000;
-        timedEndTimeMsRef.current = Date.now() + ms;
+        armTimedBudget(ms);
         setTimedRemainingMs(ms);
       }
       setLoopModeState(mode);
@@ -3972,7 +4088,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         runWebQueueFrom(0);
       }
     },
-    [stopPlayback, runNativeQueue, runWebQueueFrom],
+    [stopPlayback, runNativeQueue, runWebQueueFrom, armTimedBudget],
   );
 
   const startQueue = useCallback(
@@ -4428,6 +4544,192 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     startQueue(rotateFromStart(indices, start), false);
   }, [startQueue, pickRandomStartIndex, rotateFromStart, filterPlayableIndices]);
 
+  // ─── Task #529 — smart timed-session queue builder ───────────────
+  //
+  // The smart builder tries to fill a timed budget with meditations
+  // whose total *playing* duration lands just under the budget. We
+  // estimate per-track duration from a learned cache of observed
+  // playback durations, falling back to a coarse text-length heuristic
+  // (≈ 80 words / minute + 4s overhead for opening / closing silence).
+  // Cache entries are keyed by meditation id and persisted via
+  // `AsyncStorage` so estimates improve organically across sessions.
+  //
+  // Selection rules:
+  //   • Random shuffle of the source set, then walk in shuffled order
+  //     packing tracks until the next track would push the running
+  //     estimate past `budgetMs * 1.10`.
+  //   • Avoid back-to-back duplicates by re-shuffling the source if we
+  //     need to wrap (i.e. the source set is shorter than what fits in
+  //     the budget) and skipping any candidate that matches the most
+  //     recently-pushed id.
+  //   • Avoid following the previously-completed session's final track
+  //     (`lastPlayedId`) at the very start of the new queue when the
+  //     source has more than one option.
+  //   • Always emit at least one track when the source is non-empty.
+  // The final id is recorded in `lastSmartTimedFinalIdRef` so the
+  // next session's first track avoids it.
+  const learnedDurationsRef = useRef<Map<string, number>>(new Map());
+  const lastSmartTimedFinalIdRef = useRef<string | null>(null);
+  // Hydrate the learned-duration cache once. Storage key is versioned
+  // so a future schema change can ignore older entries.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(STORAGE_KEY_LEARNED_DURATIONS);
+        if (cancelled || !raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          const next = new Map<string, number>();
+          for (const [id, ms] of Object.entries(parsed)) {
+            if (typeof ms === "number" && ms > 0 && Number.isFinite(ms)) {
+              next.set(id, ms);
+            }
+          }
+          learnedDurationsRef.current = next;
+        }
+      } catch {
+        // Defensive — corrupt cache falls through to empty.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  // Capture observed track durations whenever the player advertises
+  // a positive duration. We only persist when the value differs
+  // meaningfully from the cached estimate (≥ 500 ms drift) to avoid
+  // hammering AsyncStorage during normal playback.
+  useEffect(() => {
+    if (currentMeditationIndex < 0) return;
+    const med = MEDITATIONS[currentMeditationIndex];
+    if (!med) return;
+    if (!Number.isFinite(playbackDurationMs) || playbackDurationMs <= 0) return;
+    const id = med.id;
+    const prior = learnedDurationsRef.current.get(id);
+    if (prior !== undefined && Math.abs(prior - playbackDurationMs) < 500) {
+      return;
+    }
+    learnedDurationsRef.current.set(id, playbackDurationMs);
+    // Also remember this id so the next smart timed queue avoids
+    // opening on the same track that just played.
+    lastSmartTimedFinalIdRef.current = id;
+    const obj: Record<string, number> = {};
+    for (const [k, v] of learnedDurationsRef.current.entries()) obj[k] = v;
+    AsyncStorage.setItem(
+      STORAGE_KEY_LEARNED_DURATIONS,
+      JSON.stringify(obj),
+    ).catch(() => {});
+  }, [currentMeditationIndex, playbackDurationMs]);
+  /**
+   * Estimate a meditation's playable duration in ms. Reads from the
+   * learned cache when present; otherwise approximates from the text
+   * body's word count assuming 80 wpm + 4s of opening/closing silence.
+   * Falls back to 90 s (≈ a typical short Bible meditation) for empty
+   * texts so the planner never picks zero-length entries.
+   */
+  const estimateMeditationDurationMs = useCallback(
+    (m: Meditation | undefined): number => {
+      if (!m) return 90_000;
+      const cached = learnedDurationsRef.current.get(m.id);
+      if (cached && cached > 0) return cached;
+      const text = (m.text ?? "").trim();
+      if (!text) return 90_000;
+      const words = text.split(/\s+/).filter(Boolean).length;
+      // 80 wpm = ~750 ms per word; +4s opening/closing silence pad.
+      const ms = Math.round((words / 80) * 60_000) + 4_000;
+      // Clamp to a sane range so a runaway estimate can't poison the
+      // planner. 30 s minimum, 12 min maximum.
+      return Math.max(30_000, Math.min(12 * 60_000, ms));
+    },
+    [],
+  );
+  /**
+   * Build a smart timed queue from a pool of meditation indices. See
+   * the section header for the selection rules. Returns the queue in
+   * the order it should play.
+   */
+  const buildSmartTimedQueue = useCallback(
+    (
+      sourceIndices: number[],
+      budgetMs: number,
+      lastPlayedId: string | null,
+    ): number[] => {
+      if (sourceIndices.length === 0 || budgetMs <= 0) return [];
+      const cap = budgetMs * 1.1;
+      // Defensively dedupe and snapshot to avoid mutating the caller's
+      // array.
+      const pool = Array.from(new Set(sourceIndices));
+      const queue: number[] = [];
+      let totalMs = 0;
+      let lastPushedId: string | null = lastPlayedId;
+      let workingShuffle = shuffleArray(pool);
+      // Skip the previously-completed final track at the very start
+      // when the source has alternatives — gives variety across runs.
+      if (workingShuffle.length > 1 && lastPlayedId) {
+        const firstIdx = workingShuffle.findIndex(
+          (i) => MEDITATIONS[i]?.id === lastPlayedId,
+        );
+        if (firstIdx === 0) {
+          // Swap with the next candidate so we don't open on the
+          // duplicate.
+          [workingShuffle[0], workingShuffle[1]] = [
+            workingShuffle[1],
+            workingShuffle[0],
+          ];
+        }
+      }
+      let cursor = 0;
+      // Hard ceiling on iterations so a pathological estimate (every
+      // track sub-1s) can't loop forever. 4 × pool.length is plenty.
+      let iterations = 0;
+      const maxIterations = Math.max(8, pool.length * 4);
+      while (totalMs < budgetMs && iterations < maxIterations) {
+        iterations++;
+        if (cursor >= workingShuffle.length) {
+          // Wrap: re-shuffle and continue. If pool has only one entry
+          // and we'd be repeating the same id, accept the duplicate
+          // (better to fill the budget than stall).
+          workingShuffle = shuffleArray(pool);
+          cursor = 0;
+          if (
+            workingShuffle.length > 1 &&
+            lastPushedId &&
+            MEDITATIONS[workingShuffle[0]]?.id === lastPushedId
+          ) {
+            [workingShuffle[0], workingShuffle[1]] = [
+              workingShuffle[1],
+              workingShuffle[0],
+            ];
+          }
+        }
+        const candidate = workingShuffle[cursor++];
+        const candidateId = MEDITATIONS[candidate]?.id;
+        if (!candidateId) continue;
+        // Avoid back-to-back duplicates when the pool offers options.
+        if (candidateId === lastPushedId && pool.length > 1) continue;
+        const dur = estimateMeditationDurationMs(MEDITATIONS[candidate]);
+        if (queue.length === 0) {
+          queue.push(candidate);
+          totalMs += dur;
+          lastPushedId = candidateId;
+          continue;
+        }
+        if (totalMs + dur > cap) {
+          // This candidate would overshoot the soft cap. Stop here so
+          // the running session lands just under (or near) the budget
+          // — the auto-stop gates handle the actual zero-cross.
+          break;
+        }
+        queue.push(candidate);
+        totalMs += dur;
+        lastPushedId = candidateId;
+      }
+      return queue;
+    },
+    [estimateMeditationDurationMs],
+  );
+
   // Task-468 — "Loop continuously" overflow option. Picks a random
   // starting meditation (avoiding the previous Library start) and
   // shuffles the remaining playable catalogue around it. Each
@@ -4439,26 +4741,33 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     startQueue(shuffledFromRandomStart(indices), true, true);
   }, [startQueue, shuffledFromRandomStart, filterPlayableIndices]);
 
-  // Task #389 / task-468 — shuffled "Just X minutes a day" pass over
-  // the full catalogue. Picks a random starting meditation (avoiding
-  // the previous Library start) and shuffles the rest around it; the
-  // queue then auto-stops at the next track boundary after the
-  // user's window elapses. Arming the end-time BEFORE
-  // startQueueWithMode is critical so the very first between-track
-  // gate sees a valid window. Chosen-first pin removed per task-468.
+  // Task #389 / task-468 / #529 — shuffled "Just X minutes a day"
+  // pass over the full catalogue. Now uses the smart-queue builder so
+  // the queue length is sized to the budget (no extra material to
+  // wrap-shuffle through, no back-to-back duplicates). Arming the
+  // budget BEFORE startQueueWithMode is critical so the very first
+  // between-track gate sees a valid window.
   const loopAllTimed = useCallback(() => {
     const indices = filterPlayableIndices(MEDITATIONS.map((_, i) => i));
     if (indices.length === 0) return;
     const ms = timedDurationMinRef.current * 60_000;
-    timedEndTimeMsRef.current = Date.now() + ms;
+    armTimedBudget(ms);
     setTimedRemainingMs(ms);
-    void startQueueWithMode(shuffledFromRandomStart(indices), "timed", true);
-  }, [startQueueWithMode, shuffledFromRandomStart, filterPlayableIndices]);
+    const queue = buildSmartTimedQueue(
+      indices,
+      ms,
+      lastSmartTimedFinalIdRef.current,
+    );
+    void startQueueWithMode(queue, "timed", true);
+  }, [
+    startQueueWithMode,
+    filterPlayableIndices,
+    armTimedBudget,
+    buildSmartTimedQueue,
+  ]);
 
   // task-505 — Today screen's per-category "Start Today's 10 Minutes".
-  // Mirrors loopAllTimed but filters to a single category first. Same
-  // arming pattern (end-time before startQueueWithMode) so the very
-  // first between-track gate sees a valid window.
+  // Mirrors loopAllTimed but filters to a single category first.
   const loopCategoryTimed = useCallback(
     (category: MeditationCategory) => {
       const indices = filterPlayableIndices(
@@ -4468,39 +4777,104 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       );
       if (indices.length === 0) return;
       const ms = timedDurationMinRef.current * 60_000;
-      timedEndTimeMsRef.current = Date.now() + ms;
+      armTimedBudget(ms);
       setTimedRemainingMs(ms);
-      void startQueueWithMode(shuffledFromRandomStart(indices), "timed", true);
+      const queue = buildSmartTimedQueue(
+        indices,
+        ms,
+        lastSmartTimedFinalIdRef.current,
+      );
+      void startQueueWithMode(queue, "timed", true);
     },
-    [startQueueWithMode, shuffledFromRandomStart, filterPlayableIndices],
+    [
+      startQueueWithMode,
+      filterPlayableIndices,
+      armTimedBudget,
+      buildSmartTimedQueue,
+    ],
   );
 
-  // Task #389: per-card "Play X minutes from here" — same timed
-  // shuffle as loopAllTimed, but with the chosen meditation pinned to
-  // the very first slot. Subsequent loop wraps re-shuffle freely so
-  // the chosen track can land anywhere on later passes.
+  // Task #529 — Smart Session Play from a list of meditation ids
+  // (built-in playlist mood / user playlist / Favorites). Mirrors
+  // loopAllTimed but the source set is the playlist's filtered ids.
+  const loopMeditationsByIdsTimed = useCallback(
+    (ids: string[]) => {
+      const indexLookup = new Map<string, number>();
+      MEDITATIONS.forEach((m, i) => indexLookup.set(m.id, i));
+      const sourceIndices = filterPlayableIndices(
+        ids
+          .map((id) => indexLookup.get(id))
+          .filter((i): i is number => typeof i === "number"),
+      );
+      if (sourceIndices.length === 0) return;
+      const ms = timedDurationMinRef.current * 60_000;
+      armTimedBudget(ms);
+      setTimedRemainingMs(ms);
+      const queue = buildSmartTimedQueue(
+        sourceIndices,
+        ms,
+        lastSmartTimedFinalIdRef.current,
+      );
+      void startQueueWithMode(queue, "timed", true);
+    },
+    [
+      startQueueWithMode,
+      filterPlayableIndices,
+      armTimedBudget,
+      buildSmartTimedQueue,
+    ],
+  );
+
+  // Task #389: per-card "Play X minutes from here" — chosen track
+  // pinned to the first slot, smart-builder fills the rest of the
+  // budget from the full catalogue. Subsequent loop wraps re-shuffle
+  // freely so the chosen track can land anywhere on later passes.
   const startTimedFromHere = useCallback(
     (meditationIndex: number) => {
       const allIndices = filterPlayableIndices(
         MEDITATIONS.map((_, i) => i),
       );
       if (allIndices.length === 0) return;
-      // Locked / unknown index → fall back to plain shuffled timed
-      // pass so the user still gets a session.
+      // Locked / unknown index → fall back to plain smart timed pass
+      // so the user still gets a session.
       const orderedFirst = allIndices.includes(meditationIndex)
         ? meditationIndex
         : null;
-      const rest = allIndices.filter((i) => i !== orderedFirst);
-      const queue =
-        orderedFirst !== null
-          ? [orderedFirst, ...shuffleArray(rest)]
-          : shuffleArray(allIndices);
       const ms = timedDurationMinRef.current * 60_000;
-      timedEndTimeMsRef.current = Date.now() + ms;
+      armTimedBudget(ms);
       setTimedRemainingMs(ms);
+      let queue: number[];
+      if (orderedFirst !== null) {
+        const rest = allIndices.filter((i) => i !== orderedFirst);
+        const firstDuration = estimateMeditationDurationMs(
+          MEDITATIONS[orderedFirst],
+        );
+        const remainingBudget = Math.max(0, ms - firstDuration);
+        const tail =
+          rest.length > 0 && remainingBudget > 0
+            ? buildSmartTimedQueue(
+                rest,
+                remainingBudget,
+                MEDITATIONS[orderedFirst].id,
+              )
+            : [];
+        queue = [orderedFirst, ...tail];
+      } else {
+        queue = buildSmartTimedQueue(
+          allIndices,
+          ms,
+          lastSmartTimedFinalIdRef.current,
+        );
+      }
       void startQueueWithMode(queue, "timed", true);
     },
-    [startQueueWithMode, filterPlayableIndices],
+    [
+      startQueueWithMode,
+      filterPlayableIndices,
+      armTimedBudget,
+      buildSmartTimedQueue,
+      estimateMeditationDurationMs,
+    ],
   );
 
   // Task-468 — mood playlist Play. Picks a random starting meditation
@@ -4699,6 +5073,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         loopAllTimed,
         loopCategoryTimed,
         startTimedFromHere,
+        loopMeditationsByIdsTimed,
         toggleLoopMode,
         nextTrack_action,
         previousTrack,

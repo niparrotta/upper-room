@@ -16,6 +16,7 @@ import {
   MEDITATIONS,
   useMeditation,
 } from "@/context/MeditationContext";
+import { useFavorites } from "@/context/FavoritesContext";
 import { useColors } from "@/hooks/useColors";
 
 type Props = {
@@ -50,16 +51,28 @@ export function MeditationActionsMenu({
     startTimedFromHere,
     timedDurationMin,
   } = useMeditation();
+  const { isFavorite, toggleFavorite } = useFavorites();
 
   const meditation =
     meditationIndex !== null && meditationIndex >= 0
       ? MEDITATIONS[meditationIndex]
       : null;
+  const isCurrentFavorited = meditation ? isFavorite(meditation.id) : false;
 
   const handleAddToQueue = () => {
     if (meditationIndex === null) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     addToQueue(meditationIndex);
+    onClose();
+  };
+
+  // Task #529 — heart toggle. Pure UI affordance: never consults
+  // subscription tier or voice generation; persistence is local-only
+  // through `services/favoritesService`.
+  const handleToggleFavorite = () => {
+    if (!meditation) return;
+    Haptics.selectionAsync().catch(() => {});
+    void toggleFavorite(meditation.id);
     onClose();
   };
 
@@ -128,6 +141,13 @@ export function MeditationActionsMenu({
           ) : null}
 
           <ActionRow
+            icon={isCurrentFavorited ? "heart" : "heart"}
+            iconFilled={isCurrentFavorited}
+            label={isCurrentFavorited ? "Remove from Favorites" : "Add to Favorites"}
+            onPress={handleToggleFavorite}
+            colors={colors}
+          />
+          <ActionRow
             icon="plus-circle"
             label="Add to Queue"
             onPress={handleAddToQueue}
@@ -165,6 +185,7 @@ export function MeditationActionsMenu({
 
 function ActionRow({
   icon,
+  iconFilled,
   label,
   onPress,
   disabled,
@@ -172,6 +193,8 @@ function ActionRow({
   colors,
 }: {
   icon: keyof typeof Feather.glyphMap;
+  /** When true, renders the gold-tinted accent for already-active actions (e.g. heart filled). */
+  iconFilled?: boolean;
   label: string;
   onPress?: () => void;
   disabled?: boolean;
@@ -197,8 +220,12 @@ function ActionRow({
         style={[
           styles.actionIcon,
           {
-            backgroundColor: "rgba(212,175,55,0.14)",
-            borderColor: "rgba(212,175,55,0.30)",
+            backgroundColor: iconFilled
+              ? "rgba(212,175,55,0.32)"
+              : "rgba(212,175,55,0.14)",
+            borderColor: iconFilled
+              ? "rgba(212,175,55,0.55)"
+              : "rgba(212,175,55,0.30)",
           },
         ]}
       >

@@ -36,6 +36,7 @@ import {
   useMeditation,
 } from "@/context/MeditationContext";
 import { useAuth } from "@/context/AuthContext";
+import { useFavorites } from "@/context/FavoritesContext";
 import { usePlaylists } from "@/context/PlaylistsContext";
 import { useColors } from "@/hooks/useColors";
 import { awaitServerTierPremium, useSubscription } from "@/lib/revenuecat";
@@ -118,6 +119,7 @@ export default function LibraryScreen() {
     if (customAudioSyncing) setSyncBannerDismissed(false);
   }, [customAudioSyncing]);
   const { playlists } = usePlaylists();
+  const { favoriteIds } = useFavorites();
   const { user, refresh: refreshAuth } = useAuth();
 
   // The Library now shows the full catalogue to every user — including
@@ -288,6 +290,11 @@ export default function LibraryScreen() {
   const handleOpenUserPlaylist = (id: string) => {
     Haptics.selectionAsync();
     router.push(`/playlist/user/${id}`);
+  };
+
+  const handleOpenFavorites = () => {
+    Haptics.selectionAsync();
+    router.push("/playlist/favorites");
   };
 
   const handleAddToPlaylist = (meditationId: string) => {
@@ -597,6 +604,66 @@ export default function LibraryScreen() {
       </View>
 
       <View style={styles.moodGrid}>
+        {/* Favorites pseudo-playlist (Task #529) — sits at the top of
+            the playlist grid so the user's own collection is the first
+            thing they see. The card matches the mood-tile footprint so
+            it wraps cleanly with the curated four. The meta line shows
+            the live favorites count from FavoritesContext (or "Empty
+            favorites" when nothing has been hearted yet — same wording
+            shape as the user-playlist tiles). */}
+        <Pressable
+          key="favorites"
+          onPress={handleOpenFavorites}
+          accessibilityRole="button"
+          accessibilityLabel="Open Favorites"
+          style={({ pressed }) => [
+            styles.moodCard,
+            {
+              borderColor: "rgba(212,175,55,0.40)",
+              opacity: pressed ? 0.92 : 1,
+            },
+          ]}
+        >
+          <LinearGradient
+            colors={["rgba(212,175,55,0.28)", "rgba(212,175,55,0.06)"]}
+            style={StyleSheet.absoluteFillObject}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+          />
+          <View
+            pointerEvents="none"
+            style={styles.moodCardWatermark}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          >
+            <Feather name="heart" size={84} color={colors.gold} />
+          </View>
+          <View style={styles.moodCardIconChip}>
+            <Feather name="heart" size={16} color={colors.gold} />
+          </View>
+          <View style={styles.moodCardBody}>
+            <Text
+              style={[
+                styles.moodCardLabel,
+                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Favorites
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.moodCardSubtitle,
+                { color: colors.gold, fontFamily: "Inter_500Medium" },
+              ]}
+            >
+              {favoriteIds.length === 0
+                ? "Tap the heart"
+                : `${favoriteIds.length} ${favoriteIds.length === 1 ? "meditation" : "meditations"}`}
+            </Text>
+          </View>
+        </Pressable>
+
         {CATEGORIES.map((category) => {
           const label = CATEGORY_LABEL[category];
           const gradient = MOOD_GRADIENTS[category];

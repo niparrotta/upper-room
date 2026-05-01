@@ -70,6 +70,7 @@ import {
   useOnboarding,
 } from "@/context/OnboardingContext";
 import { PlaylistsProvider } from "@/context/PlaylistsContext";
+import { FavoritesProvider } from "@/context/FavoritesContext";
 import { initializeRevenueCat, SubscriptionProvider } from "@/lib/revenuecat";
 import { isPremiumUser } from "@/services/access";
 import { registerPremiumRecovery } from "@/services/api";
@@ -464,10 +465,12 @@ export default function RootLayout() {
                 <AuthAwareSubscriptionProvider>
                   <OnboardingProvider>
                     <PlaylistsProvider>
-                      <MeditationProvider>
-                        <DefaultAudioWarmer />
-                        <GatedNav />
-                      </MeditationProvider>
+                      <FavoritesProvider>
+                        <MeditationProvider>
+                          <DefaultAudioWarmer />
+                          <GatedNav />
+                        </MeditationProvider>
+                      </FavoritesProvider>
                     </PlaylistsProvider>
                   </OnboardingProvider>
                 </AuthAwareSubscriptionProvider>
