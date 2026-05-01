@@ -1,0 +1,219 @@
+TODAY PAGE COMPLETE PREMIUM REORGANIZATION.
+
+The current Today page is cleaner than before, but still lacks intuitive flow and emotional clarity. The category pills feel secondary, the CTA comes too early, and users are not naturally guided into choosing what they need right now.
+
+We are turning this into a premium, habit forming home screen that feels simple, elegant, and obvious.
+
+DO NOT change logic, playback, backend, filters behavior, routes, data, or tab bar logic.
+
+UI / layout / spacing / hierarchy / polish ONLY.
+
+==================================================
+PRIMARY GOAL
+==================================================
+
+A first time user should instantly understand:
+
+1. This helps me reset my mind today
+2. I can choose what I need emotionally
+3. I press one button to begin
+
+==================================================
+NEW PAGE STRUCTURE
+==================================================
+
+1. Hero Header
+2. Focus Pills (always visible)
+3. Main CTA Button
+4. Streak / Progress Card
+5. Renew With Others link
+6. Continue page naturally below fold
+
+==================================================
+1. HERO SECTION
+==================================================
+
+Top spacing premium and breathable.
+
+Label:
+TODAY
+
+Main title:
+Today’s Renewal
+
+Subtitle:
+10 minutes to reset and return to peace.
+
+Typography:
+Large bold title
+Soft secondary subtitle
+Strong left alignment
+More breathing room than current version
+
+==================================================
+2. CATEGORY PILLS MUST ALWAYS SHOW
+==================================================
+
+Remove “More focus options”
+
+Always display all core focus categories immediately.
+
+Heading:
+Choose your focus
+
+Pills:
+
+[ All ]
+[ Identity ]
+[ Peace ]
+[ Anxiety ]
+[ Healing ]
+
+Allow wrapping into 2 rows if needed.
+
+==================================================
+3. PILL DESIGN UPGRADE
+==================================================
+
+Inactive pills:
+dark glass background
+thin gold border with low opacity
+white text
+subtle shadow
+
+Active pill:
+soft gold fill
+dark text
+slightly stronger border
+small outer glow
+
+Dimensions:
+46 to 50px height
+18 to 22px horizontal padding
+full rounded radius
+
+Spacing:
+12px horizontal gap
+12px vertical gap
+
+These must feel premium like Calm / Headspace quality.
+
+==================================================
+4. CTA BUTTON BELOW PILLS
+==================================================
+
+Move CTA under focus pills.
+
+Spacing:
+18 to 22px below pills.
+
+Gold button text:
+Start 10 Minute Renewal
+
+Alternative fallback:
+Start Today’s Renewal
+
+Button style:
+large full width
+gold gradient
+dark text
+bold
+pill radius
+soft shadow
+slight press animation
+
+This should be the visual anchor of page.
+
+==================================================
+5. STREAK CARD REBUILD
+==================================================
+
+Current card feels too large and inefficient.
+
+Use tighter premium summary card:
+
+🔥 Day 0 Streak          Today not completed
+
+Press play once today to begin your streak.
+
+Consistency changes identity.
+
+Style:
+Glass premium card
+Gold outline
+Compact padding
+Clear hierarchy
+Smaller helper text
+No wasted space
+
+If user has streak:
+Show current streak count dynamically.
+
+==================================================
+6. RENEW WITH OTHERS
+==================================================
+
+Move below streak card.
+
+Single elegant row card:
+
+👥 Renew with others →
+Step into today’s renewal with others.
+
+Slim horizontal card style.
+
+==================================================
+7. SPACING RULES
+==================================================
+
+Use consistent spacing system:
+
+Hero to pills: 20px
+Pills to CTA: 18px
+CTA to streak card: 22px
+Card to card: 16px
+Section padding horizontal: 24px
+
+Everything should feel deliberate.
+
+==================================================
+8. VISUAL TONE
+==================================================
+
+Keep current premium navy / black / gold identity.
+
+Background:
+deep premium gradient
+
+Cards:
+glass surfaces with subtle depth
+
+Text:
+strong contrast
+
+Avoid toy feeling.
+Avoid oversized empty containers.
+Avoid clutter.
+
+==================================================
+9. MOBILE FIRST
+==================================================
+
+Must look perfect on iPhone.
+
+No cramped pills.
+No awkward wraps.
+No giant dead zones.
+No tiny touch targets.
+
+==================================================
+10. IMPORTANT
+==================================================
+
+Do not break anything.
+Do not change functionality.
+Do not change filtering logic.
+Do not remove tabs.
+Do not alter playback behavior.
+
+Only redesign the Today page layout and visual hierarchy to feel premium, obvious, and worth paying for.
