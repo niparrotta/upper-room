@@ -576,13 +576,7 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
     }
     chunks.push(binary);
   }
-  if (typeof globalThis.btoa === "function") {
-    return globalThis.btoa(chunks.join(""));
-  }
-  // Node / RN Hermes fallback
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { Buffer } = require("buffer");
-  return Buffer.from(chunks.join(""), "binary").toString("base64");
+  return globalThis.btoa(chunks.join(""));
 }
 
 const styles = StyleSheet.create({
