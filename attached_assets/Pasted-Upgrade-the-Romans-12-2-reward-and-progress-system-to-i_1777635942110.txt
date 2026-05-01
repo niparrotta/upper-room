@@ -1,0 +1,106 @@
+Upgrade the Romans 12:2 reward and progress system to increase first week retention while keeping the app premium, calm, and habit focused.
+
+IMPORTANT:
+Do not break playback, subscriptions, voice generation, Library, Today page, Profile, navigation, or existing streak logic.
+Do not add points, coins, gambling mechanics, noisy game elements, or clutter.
+
+GOAL:
+Make users feel progress immediately, especially during days 1 through 7 when retention matters most.
+
+CORE STRATEGY:
+The first week should feel highly encouraging and rewarding.
+Users should feel seen, progressing, and motivated after each completed day.
+
+FIRST WEEK ENGAGEMENT:
+Create micro celebrations for Days 1 through 7.
+
+Day 1:
+Title: You Began
+Message: Renewal starts with one day.
+
+Day 2:
+Title: Returning Again
+Message: Consistency is being formed.
+
+Day 3:
+Title: Seed Planted
+Message: A new habit has started.
+
+Day 4:
+Title: Staying With It
+Message: Small daily steps change the mind.
+
+Day 5:
+Title: Momentum Rising
+Message: You are building strength daily.
+
+Day 6:
+Title: Nearly One Week
+Message: Keep going. Something is forming.
+
+Day 7:
+Title: First Week Complete
+Message: Seven days of renewal.
+
+After day 7, continue milestone celebrations only at:
+14 days
+33 days
+66 days
+
+LONGER MILESTONES:
+
+14 days:
+Title: Renewed Rhythm
+Message: Your mind is being trained daily.
+
+33 days:
+Title: Mind Renewal
+Message: Thirty three days of renewal.
+
+66 days:
+Title: New Pattern
+Message: A new pattern is forming.
+
+COMPLETION EXPERIENCE:
+After each qualifying daily session:
+- Show subtle success feedback
+- Warm premium animation or glow
+- Encouraging copy
+- Never loud or childish
+
+TODAY PAGE:
+Keep streak card visible.
+Add a small progress line under it:
+“Next milestone: X days”
+
+PROFILE PAGE STATS:
+Add a clean Stats / Progress section to Profile page.
+
+Show:
+- Current streak
+- Best streak
+- Total renewal days completed
+- Total listening minutes
+- Total sessions completed
+- Badges earned
+- Join date if available
+
+Optional visual:
+- 7 day activity row
+- Monthly consistency percentage if easy to calculate
+
+PROFILE DESIGN:
+Keep elegant and minimal.
+Use cards matching current dark navy and gold style.
+
+BADGES:
+Keep earned milestones visible in Profile page as trophy history.
+
+TECHNICAL:
+Use existing safest storage method.
+Each reward shown once only unless intentionally revisited in Profile.
+No unnecessary database changes.
+No new dependencies unless required.
+Keep implementation reversible.
+
+Deliver production ready implementation.
