@@ -61,6 +61,11 @@ import {
   apiDeleteVoiceById,
   apiPreviewClonedVoice,
 } from "@/services/api";
+import {
+  AnalyticsEvents,
+  track,
+  type VoiceSampleFlow,
+} from "@/services/analytics";
 
 type Stage =
   | "uploading"
@@ -87,6 +92,10 @@ export default function UpgradeReviewSampleScreen() {
   const params = useLocalSearchParams<{ mode?: string }>();
   const rawMode = Array.isArray(params.mode) ? params.mode[0] : params.mode;
   const isVoiceOnly = rawMode === "voice-only";
+  // `flow` is included as a property on every voice-sample analytics
+  // event so the funnel can be sliced by entry path (free upgrade
+  // vs. Premium voice-only re-record from Profile).
+  const flow: VoiceSampleFlow = isVoiceOnly ? "voice_only" : "free_upgrade";
 
   const [stage, setStage] = useState<Stage>("uploading");
   const [error, setError] = useState<string | null>(null);
@@ -204,6 +213,12 @@ export default function UpgradeReviewSampleScreen() {
       });
       setIsPlaying(true);
       setStage("ready");
+      // Funnel-top event: the screen successfully rendered the
+      // preview clip. Paired with VOICE_SAMPLE_ACCEPTED /
+      // VOICE_SAMPLE_RERECORDED downstream. `startedRef` already
+      // ensures `run()` only fires once per mount, so this won't
+      // double-count.
+      track(AnalyticsEvents.VOICE_SAMPLE_REVIEWED, { flow });
     } catch (err) {
       console.error("[upgrade/review-sample] failed:", err);
       setError(sanitizeErrorMessage(err));
@@ -230,17 +245,24 @@ export default function UpgradeReviewSampleScreen() {
     try {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     } catch {}
+    // Conversion event for the review funnel. Fired before nav so
+    // it isn't lost if the screen unmounts before the sink flushes.
+    track(AnalyticsEvents.VOICE_SAMPLE_ACCEPTED, { flow });
     void unloadSound();
     // The downstream screen reads clonedVoiceId from upgrade context
     // and skips its own clone-voice call. Use replace so a back
     // gesture from the destination skips this preview screen.
     router.replace(isVoiceOnly ? "/upgrade/save-voice" : "/upgrade/generate");
-  }, [isVoiceOnly, router]);
+  }, [flow, isVoiceOnly, router]);
 
   const handleRecordAgain = useCallback(async () => {
     try {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     } catch {}
+    // Reject event for the review funnel. Fired up-front (before the
+    // best-effort orphan cleanup) so the metric still lands even if
+    // the cleanup network call hangs.
+    track(AnalyticsEvents.VOICE_SAMPLE_RERECORDED, { flow });
     await unloadSound();
     // Best-effort orphan cleanup. Failures (network, ElevenLabs
     // hiccup, voice already gone) are logged and swallowed so the
@@ -278,6 +300,7 @@ export default function UpgradeReviewSampleScreen() {
     setRecordingUri,
     isVoiceOnly,
     router,
+    flow,
   ]);
 
   const handleClose = () => {

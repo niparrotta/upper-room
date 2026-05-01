@@ -102,7 +102,35 @@ export const AnalyticsEvents = {
    * attributed back to the prompt that triggered the flow.
    */
   UPGRADE_COMPLETED: "upgrade_completed",
+  /**
+   * The "Review Your Voice Sample" screen successfully rendered the
+   * TTS preview clip in the user's just-cloned voice. Fired once per
+   * mount of the screen, after the clone + preview round-trip
+   * finishes. Carries `flow` so the funnel can be sliced by
+   * free-upgrade vs Premium voice-only re-record.
+   */
+  VOICE_SAMPLE_REVIEWED: "voice_sample_reviewed",
+  /**
+   * User tapped Continue on the review screen — i.e. accepted the
+   * first take of their cloned voice. Pairs with
+   * `voice_sample_reviewed` for the accept-rate funnel.
+   */
+  VOICE_SAMPLE_ACCEPTED: "voice_sample_accepted",
+  /**
+   * User tapped Record Again on the review screen — i.e. rejected
+   * the first take and went back to re-record. Pairs with
+   * `voice_sample_reviewed` for the accept-rate funnel.
+   */
+  VOICE_SAMPLE_RERECORDED: "voice_sample_rerecorded",
 } as const;
+
+/**
+ * Which entry into the Review Your Voice Sample screen the user is
+ * in. `free_upgrade` is the new-Premium flow that ends in a generated
+ * meditation; `voice_only` is the Premium voice-only re-record flow
+ * launched from Profile.
+ */
+export type VoiceSampleFlow = "free_upgrade" | "voice_only";
 
 // ─── Server-side analytics tracker ─────────────────────────────────────────
 //
