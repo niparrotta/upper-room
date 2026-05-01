@@ -1,0 +1,92 @@
+Redesign the onboarding flow for Romans 12:2 to maximize conversions, reduce friction, and feel premium. We are replacing the current 7-screen onboarding with ONLY 3 screens.
+
+IMPORTANT:
+Do not break auth, subscriptions, voice generation logic, navigation, analytics, or existing styling system.
+Only update onboarding flow, copy, and screen order.
+Keep current dark luxury premium design language with gold accents.
+Make transitions smooth and modern.
+
+GOAL:
+Get users to value faster.
+Less reading.
+Less explanation.
+More emotion + action.
+
+NEW 3 SCREEN FLOW:
+
+-----------------------------------
+SCREEN 1
+Headline:
+Renew your mind in 10 minutes a day
+
+Subheadline:
+Scripture based meditations that restore peace, identity, and focus.
+
+CTA Button:
+Start Free
+
+Secondary small text:
+Already have an account? Sign in
+
+Optional subtle skip top right.
+
+-----------------------------------
+SCREEN 2
+Headline:
+Hear truth in your own voice
+
+Subheadline:
+Record once and unlock personalized meditations created from your voice.
+
+CTA Button:
+Continue
+
+Secondary small text:
+Use default voices anytime
+
+(Show elegant microphone / waveform visual if available)
+
+-----------------------------------
+SCREEN 3
+Headline:
+Choose how to begin
+
+Subheadline:
+Start listening now or create your voice for the deepest experience.
+
+Primary CTA:
+Start Listening Now
+
+Secondary CTA text button:
+Create My Voice Now
+
+Small tertiary text:
+You can switch anytime in Profile
+
+-----------------------------------
+
+REMOVE COMPLETELY:
+- Why This Works screen
+- Your Daily Practice screen
+- Stay Consistent Daily screen
+- Any long psychology explanations
+- Any repetitive copy
+- Any clutter
+
+UX RULES:
+- Fast swipe or tap transitions
+- Progress indicator should show only 3 dots
+- Buttons large and premium
+- Perfect spacing
+- Mobile first
+- Clean hierarchy
+- No walls of text
+
+CONVERSION PRIORITY:
+User should reach app experience in under 10 seconds.
+
+After completion:
+If user taps Start Listening Now -> go into app immediately.
+If user taps Create My Voice Now -> go to voice setup flow.
+
+Keep everything polished and App Store ready.
