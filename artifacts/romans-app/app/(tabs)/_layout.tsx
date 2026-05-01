@@ -13,6 +13,10 @@ import { useColors } from "@/hooks/useColors";
 function NativeTabLayout() {
   return (
     <NativeTabs>
+      <NativeTabs.Trigger name="today">
+        <Icon sf={{ default: "sun.max", selected: "sun.max.fill" }} />
+        <Label>Today</Label>
+      </NativeTabs.Trigger>
       <NativeTabs.Trigger name="index">
         <Icon sf={{ default: "books.vertical", selected: "books.vertical.fill" }} />
         <Label>Library</Label>
@@ -38,6 +42,7 @@ function ClassicTabLayout() {
 
   return (
     <Tabs
+      initialRouteName="today"
       screenOptions={{
         tabBarActiveTintColor: colors.gold,
         tabBarInactiveTintColor: colors.mutedForeground,
@@ -67,6 +72,18 @@ function ClassicTabLayout() {
           ) : null,
       }}
     >
+      <Tabs.Screen
+        name="today"
+        options={{
+          title: "Today",
+          tabBarIcon: ({ color }) =>
+            isIOS ? (
+              <SymbolView name="sun.max" tintColor={color} size={22} />
+            ) : (
+              <Feather name="sun" size={22} color={color} />
+            ),
+        }}
+      />
       <Tabs.Screen
         name="index"
         options={{

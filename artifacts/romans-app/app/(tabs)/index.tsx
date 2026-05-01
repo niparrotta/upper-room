@@ -7,7 +7,6 @@ import {
   ActivityIndicator,
   Image,
   LayoutAnimation,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -33,7 +32,6 @@ import {
   CATEGORY_LABEL,
   MEDITATIONS,
   MeditationCategory,
-  TIMED_DURATION_OPTIONS_MIN,
   meditationIndexById,
   useMeditation,
 } from "@/context/MeditationContext";
@@ -90,11 +88,6 @@ export default function LibraryScreen() {
     isPreparing,
     preparingTitle,
     loopAll,
-    loopAllTimed,
-    playAll,
-    timedDurationMin,
-    setTimedDurationMin,
-    timedRemainingMs,
     stopPlayback,
     customAudioSyncing,
     bulkGenStatus,
@@ -264,42 +257,10 @@ export default function LibraryScreen() {
     queuesMatch(currentQueue, playableAllIndices) &&
     loopMode === "queue";
 
-  // Active when the user is mid-session on the timed "Just X minutes"
-  // shuffle started from the Library primary. The queue is the full
-  // playable catalogue (in shuffled order) and loopMode is "timed".
-  // Timed sessions started from a card via "Play X minutes from here"
-  // share the same playable queue (same set, different order) and so
-  // also flip this active — which is the right behavior since the
-  // primary's pause control should stop any in-flight timed session.
-  const isTimedAllActive =
-    isPlaying &&
-    currentQueue.length === playableAllIndices.length &&
-    loopMode === "timed";
-
-  // "Just X minutes" — primary library entry point (task #389). Calls
-  // `loopAllTimed`, which shuffles the playable catalogue and
-  // auto-stops at the first track boundary after the user's window
-  // (default 10 min) elapses. Tapping again while a timed session is
-  // active stops playback so the button doubles as a pause control.
-  const handleTimedAll = () => {
-    // Suppress the synthetic onPress that some platforms fire on
-    // release after a long-press. The long-press has already opened
-    // the session options sheet — we must NOT also toggle playback.
-    if (longPressedTimedRef.current) {
-      longPressedTimedRef.current = false;
-      return;
-    }
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    if (isTimedAllActive) {
-      stopPlayback();
-      return;
-    }
-    loopAllTimed();
-  };
-
-  // "Loop continuously" — overflow option that preserves the legacy
-  // Loop-All-Meditations behavior for users who want an open-ended
-  // session without a timer.
+  // task-505 — Library no longer hosts the duplicated 10-minute hero
+  // (Today is the canonical entry point now). The signed-out branch
+  // still uses `handleLoopAll` as its primary "Play — loops
+  // continuously" affordance, so that helper stays.
   const handleLoopAll = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     if (isLoopAllActive) {
@@ -312,42 +273,6 @@ export default function LibraryScreen() {
     // chosen-meditation-first ordering for users with a custom voice,
     // so this stays a single call.
     loopAll();
-  };
-
-  // "Play once" — overflow option that walks the playable catalogue
-  // a single time and stops naturally at the end (no looping, no
-  // timer). Reuses the existing `playAll` helper.
-  const handlePlayOnce = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    playAll();
-  };
-
-  // Overflow chevron sits next to the primary "Play X minutes" button
-  // and opens a small modal with the two alternative session shapes.
-  const [showSessionOptions, setShowSessionOptions] = React.useState(false);
-  // Tracks a long-press on the timed primary so the trailing onPress
-  // (fired on release in some React Native versions / web) doesn't
-  // also start/stop the timed session. Reset shortly after open so
-  // the next legitimate tap still works. See task #395 review notes.
-  const longPressedTimedRef = React.useRef(false);
-  const openSessionOptions = () => {
-    Haptics.selectionAsync();
-    setShowSessionOptions(true);
-  };
-  const handleTimedPrimaryLongPress = () => {
-    longPressedTimedRef.current = true;
-    openSessionOptions();
-  };
-  const closeSessionOptions = () => setShowSessionOptions(false);
-
-  // Live MM:SS countdown shown under the primary button while a timed
-  // session is in flight. Mirrors the player's loop pill so the
-  // remaining-time signal is consistent across surfaces.
-  const formatRemaining = (ms: number) => {
-    const total = Math.max(0, Math.ceil(ms / 1000));
-    const m = Math.floor(total / 60);
-    const s = total % 60;
-    return `${m}:${s.toString().padStart(2, "0")}`;
   };
 
   const handleCreatePlaylist = () => {
@@ -1142,26 +1067,18 @@ export default function LibraryScreen() {
           </>
         ) : null}
 
-        {/* Library primary CTA. Task #389 swaps this from "Loop All
-            Meditations" to "Just X minutes" — a shuffled, timed
-            session over the full playable catalogue that auto-stops
-            after the user's window (default 10 min). The chevron
-            sitting flush to the right opens a small overflow menu
-            with the alternative session shapes ("Loop continuously"
-            and "Play once") so users who want the legacy behaviors
-            still have a single-tap path to them. Signed-out visitors
-            get the same gold-gradient hero treatment (task-453) but
-            without the chevron overflow, since the voice CTA above
-            already owns their primary slot and the loop is the only
-            session shape they have access to (see task-215). */}
+        {/* Library primary CTA — signed-out only as of task-505.
+            Signed-in users no longer see a Library hero; the Today
+            tab now owns the canonical 10-minute session entry point.
+            Signed-out visitors still get a gold-gradient hero so the
+            empty-state above the catalogue isn't bare, and "Play —
+            loops continuously" remains their only session shape
+            (see task-215). */}
         {isSignedOut ? (
-          // Signed-out hero primary. Mirrors the signed-in
-          // "Hear today's truth" hero so first-time visitors get the
-          // same refreshed premium treatment (task-484) — soft gold
+          // Signed-out hero primary. Carries the same gold-gradient
+          // premium treatment introduced in task-484 — soft gold
           // gradient, hairline edges, calmer inverted active state.
-          // The looping behavior still lives in the label copy here
-          // because signed-out users don't get the separate caption
-          // row below.
+          // The looping behavior lives in the label copy itself.
           <View style={styles.heroPrimaryRow}>
             <Pressable
               onPress={handleLoopAll}
@@ -1237,143 +1154,13 @@ export default function LibraryScreen() {
               </Text>
             </Pressable>
           </View>
-        ) : (
-          <View style={styles.heroPrimaryRow}>
-            <Pressable
-              onPress={handleTimedAll}
-              onLongPress={handleTimedPrimaryLongPress}
-              delayLongPress={350}
-              accessibilityRole="button"
-              accessibilityLabel={
-                isTimedAllActive
-                  ? `Stop — ${timedDurationMin} minute session in progress`
-                  : "Hear today's truth"
-              }
-              accessibilityHint={
-                isTimedAllActive
-                  ? "Tap to stop the session. Long-press to change session length."
-                  : `Shuffles meditations and auto-loops for ${timedDurationMin} minutes. Long-press to change session length.`
-              }
-              accessibilityState={{ selected: isTimedAllActive }}
-              style={({ pressed }) => [
-                styles.heroPrimaryBtn,
-                isTimedAllActive
-                  ? styles.heroPrimaryBtnActive
-                  : styles.heroPrimaryBtnIdle,
-                {
-                  opacity: pressed ? 0.94 : 1,
-                  transform: [{ scale: pressed ? 0.985 : 1 }],
-                },
-              ]}
-            >
-              {isTimedAllActive ? (
-                // Active "Stop listening": inverted navy with a gold
-                // hairline border + gold text. Calmer surface, calmer
-                // shadow — clearly distinct from the idle gold fill
-                // without competing with it visually.
-                <LinearGradient
-                  colors={["#1E2A40", "#131929"]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 0, y: 1 }}
-                  style={StyleSheet.absoluteFillObject}
-                />
-              ) : (
-                <>
-                  {/* Two-stop gold gradient — refined and quieter than
-                      the prior three-stop ramp so the button reads as
-                      a modern premium CTA instead of a glossy 2011
-                      pill. Stays inside the app's gold-on-navy
-                      palette. */}
-                  <LinearGradient
-                    colors={["#D9BB7E", "#B08344"]}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 0, y: 1 }}
-                    style={StyleSheet.absoluteFillObject}
-                  />
-                  {/* Crisp 1px top-edge highlight replaces the legacy
-                      wide white sheen band. Reads as a brushed-metal
-                      edge, adds depth without the dated gloss. Pure
-                      cosmetic, hidden from a11y. */}
-                  <View
-                    pointerEvents="none"
-                    style={styles.heroPrimaryEdgeHighlight}
-                    accessibilityElementsHidden
-                    importantForAccessibility="no-hide-descendants"
-                  />
-                </>
-              )}
-              <Text
-                style={[
-                  styles.heroPrimaryBtnText,
-                  {
-                    color: isTimedAllActive ? colors.gold : colors.deepNavy,
-                    fontFamily: "Inter_700Bold",
-                  },
-                ]}
-                numberOfLines={1}
-              >
-                {isTimedAllActive
-                  ? "Stop listening"
-                  : "Hear today's truth"}
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={openSessionOptions}
-              accessibilityRole="button"
-              accessibilityLabel="More session options"
-              accessibilityHint="Change session length or pick Loop continuously / Play once"
-              hitSlop={8}
-              style={({ pressed }) => [
-                styles.heroPrimaryOverflow,
-                {
-                  opacity: pressed ? 0.7 : 1,
-                },
-              ]}
-            >
-              <Feather name="chevron-down" size={18} color={colors.gold} />
-            </Pressable>
-          </View>
-        )}
-        {/* Caption row. Three states:
-              • signed-in + timed session running → live "X:XX left" countdown
-              • signed-in + loop-all running → "Looping continuously — tap to stop"
-              • signed-in + idle → short helper for the timed primary
-            Signed-out users keep the message baked into their button label
-            so we don't render a redundant caption for them. */}
-        {!isSignedOut ? (
-          <View
-            style={styles.loopAllCaption}
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-          >
-            <Feather
-              name={
-                isTimedAllActive
-                  ? "clock"
-                  : isLoopAllActive
-                    ? "refresh-cw"
-                    : "clock"
-              }
-              size={11}
-              color={colors.creamMuted}
-            />
-            <Text
-              style={[
-                styles.loopAllCaptionText,
-                {
-                  color: colors.creamMuted,
-                  fontFamily: "Inter_400Regular",
-                },
-              ]}
-            >
-              {isTimedAllActive
-                ? `${formatRemaining(timedRemainingMs)} left — tap to stop`
-                : isLoopAllActive
-                  ? "Looping continuously — tap to stop"
-                  : `auto loops for ${timedDurationMin} minutes`}
-            </Text>
-          </View>
         ) : null}
+        {/* task-505 — Removed: the signed-in "Hear today's truth"
+            timed hero, its overflow chevron / session-length modal,
+            and the live "X:XX left" caption. The Today tab now owns
+            the canonical 10-minute entry point so we don't duplicate
+            it here. Per-card "Play X minutes from here" actions and
+            every other Library affordance are unchanged. */}
 
         {/* Post-upgrade nudge — visible only when a Premium user with a
             voice on file still has missing in-voice audio AND no bulk
@@ -1647,208 +1434,6 @@ export default function LibraryScreen() {
         onClose={() => setUpgradePromptFor(null)}
       />
 
-      {/* Overflow modal for the Library primary — surfaces the legacy
-          "Loop continuously" and "Play once" session shapes alongside
-          the new timed default (task #389). Bottom-sheet style so it
-          feels like a contextual menu rather than a full-screen route. */}
-      <Modal
-        visible={showSessionOptions}
-        animationType="fade"
-        transparent
-        onRequestClose={closeSessionOptions}
-      >
-        <Pressable
-          style={styles.sessionModalBackdrop}
-          onPress={closeSessionOptions}
-        >
-          <Pressable
-            style={[
-              styles.sessionModalSheet,
-              {
-                backgroundColor: colors.deepNavy,
-                borderColor: colors.border,
-              },
-            ]}
-            onPress={(e) => e.stopPropagation()}
-          >
-            <Text
-              style={[
-                styles.sessionModalTitle,
-                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              Session options
-            </Text>
-
-            {/* Inline duration picker — surfaces the timed window
-                length here so users can change "Just X minutes"
-                without opening the player and pausing. Mirrors the
-                player's DurationPickerModal options (5/10/15/20) and
-                writes through `setTimedDurationMin`, which persists
-                the value and re-renders the Library primary label.
-                Picking a value keeps the sheet open so the user can
-                see the active chip update and (optionally) chain a
-                "Loop continuously" or "Play once" choice — see
-                task #395. */}
-            <View style={styles.sessionModalDurationGroup}>
-              <Text
-                style={[
-                  styles.sessionModalSectionLabel,
-                  {
-                    color: colors.creamMuted,
-                    fontFamily: "Inter_600SemiBold",
-                  },
-                ]}
-              >
-                Session length
-              </Text>
-              <View style={styles.sessionModalDurationChips}>
-                {TIMED_DURATION_OPTIONS_MIN.map((n) => {
-                  const selected = n === timedDurationMin;
-                  return (
-                    <Pressable
-                      key={n}
-                      onPress={() => {
-                        Haptics.selectionAsync();
-                        setTimedDurationMin(n);
-                      }}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Set session length to ${n} minutes`}
-                      accessibilityState={{ selected }}
-                      style={({ pressed }) => [
-                        styles.sessionModalDurationChip,
-                        {
-                          backgroundColor: selected
-                            ? "rgba(212,175,55,0.18)"
-                            : "rgba(255,255,255,0.04)",
-                          borderColor: selected
-                            ? "rgba(212,175,55,0.55)"
-                            : colors.border,
-                          opacity: pressed ? 0.8 : 1,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.sessionModalDurationChipText,
-                          {
-                            color: selected ? colors.gold : colors.cream,
-                            fontFamily: "Inter_600SemiBold",
-                          },
-                        ]}
-                      >
-                        {n} min
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-              <Text
-                style={[
-                  styles.sessionModalDurationHint,
-                  {
-                    color: colors.creamMuted,
-                    fontFamily: "Inter_400Regular",
-                  },
-                ]}
-              >
-                Updates the “Hear today's truth” auto-loop length
-              </Text>
-            </View>
-
-            <Text
-              style={[
-                styles.sessionModalSectionLabel,
-                styles.sessionModalSectionLabelSpaced,
-                {
-                  color: colors.creamMuted,
-                  fontFamily: "Inter_600SemiBold",
-                },
-              ]}
-            >
-              Listen another way
-            </Text>
-            <Pressable
-              onPress={() => {
-                closeSessionOptions();
-                handleLoopAll();
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Loop continuously"
-              accessibilityHint="Plays every meditation and loops until you stop."
-              style={({ pressed }) => [
-                styles.sessionModalOption,
-                {
-                  borderColor: colors.border,
-                  opacity: pressed ? 0.7 : 1,
-                },
-              ]}
-            >
-              <Feather name="repeat" size={18} color={colors.gold} />
-              <View style={styles.sessionModalOptionText}>
-                <Text
-                  style={[
-                    styles.sessionModalOptionTitle,
-                    { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-                  ]}
-                >
-                  Loop continuously
-                </Text>
-                <Text
-                  style={[
-                    styles.sessionModalOptionHint,
-                    {
-                      color: colors.creamMuted,
-                      fontFamily: "Inter_400Regular",
-                    },
-                  ]}
-                >
-                  Wraps from the last meditation back to the first
-                </Text>
-              </View>
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                closeSessionOptions();
-                handlePlayOnce();
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Play once"
-              accessibilityHint="Plays every meditation a single time and stops."
-              style={({ pressed }) => [
-                styles.sessionModalOption,
-                {
-                  borderColor: colors.border,
-                  opacity: pressed ? 0.7 : 1,
-                },
-              ]}
-            >
-              <Feather name="play" size={18} color={colors.gold} />
-              <View style={styles.sessionModalOptionText}>
-                <Text
-                  style={[
-                    styles.sessionModalOptionTitle,
-                    { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-                  ]}
-                >
-                  Play once
-                </Text>
-                <Text
-                  style={[
-                    styles.sessionModalOptionHint,
-                    {
-                      color: colors.creamMuted,
-                      fontFamily: "Inter_400Regular",
-                    },
-                  ]}
-                >
-                  Walks the catalogue a single time and stops
-                </Text>
-              </View>
-            </Pressable>
-          </Pressable>
-        </Pressable>
-      </Modal>
     </View>
   );
 }
@@ -2110,102 +1695,6 @@ const styles = StyleSheet.create({
     right: 0,
     height: StyleSheet.hairlineWidth,
     backgroundColor: "rgba(255,255,255,0.55)",
-  },
-  // Chevron overflow — paired secondary control. Matches the
-  // primary's corner radius and hairline finish so the two read as
-  // one cohesive cluster, while the muted gold-tinted fill keeps it
-  // visually subordinate to the gold primary. Stretches vertically
-  // to match the primary's height.
-  heroPrimaryOverflow: {
-    width: 48,
-    borderRadius: 20,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "rgba(201,169,110,0.45)",
-    backgroundColor: "rgba(201,169,110,0.10)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  sessionModalBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.55)",
-    justifyContent: "flex-end",
-  },
-  sessionModalSheet: {
-    paddingHorizontal: 20,
-    paddingTop: 20,
-    paddingBottom: 36,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    borderTopWidth: 1,
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
-    gap: 10,
-  },
-  sessionModalTitle: {
-    fontSize: 16,
-    lineHeight: 22,
-    letterSpacing: -0.1,
-    marginBottom: 4,
-  },
-  // Wrapper for the inline duration chips at the top of the session
-  // options sheet (task #395). Stays loose vertically so the
-  // section label, chip row, and helper hint each get a little
-  // breathing room without inflating the modal height.
-  sessionModalDurationGroup: {
-    gap: 8,
-    paddingHorizontal: 2,
-    paddingBottom: 4,
-  },
-  sessionModalSectionLabel: {
-    fontSize: 11,
-    letterSpacing: 1.4,
-    textTransform: "uppercase",
-  },
-  // Adds a little space above the second "Listen another way" label
-  // so it visually separates from the duration group above.
-  sessionModalSectionLabelSpaced: {
-    marginTop: 8,
-  },
-  sessionModalDurationChips: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  sessionModalDurationChip: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  sessionModalDurationChipText: {
-    fontSize: 14,
-    letterSpacing: 0.1,
-  },
-  sessionModalDurationHint: {
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  sessionModalOption: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    paddingVertical: 14,
-    paddingHorizontal: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
-  sessionModalOptionText: {
-    flex: 1,
-    gap: 2,
-  },
-  sessionModalOptionTitle: {
-    fontSize: 15,
-    letterSpacing: 0.1,
-  },
-  sessionModalOptionHint: {
-    fontSize: 12,
-    lineHeight: 16,
   },
   // Caption sitting just under the Loop All Meditations button. Pairs a
   // small repeat/refresh glyph with a short line of helper copy so users

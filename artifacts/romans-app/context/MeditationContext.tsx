@@ -223,6 +223,14 @@ interface MeditationContextType {
    */
   loopAllTimed: () => void;
   /**
+   * Like `loopAllTimed` but restricted to a single category. Powers
+   * the Today screen's per-category "Start Today's 10 Minutes" action
+   * (task-505). Mirrors `loopAllTimed`'s shuffle + timed-window
+   * arming pattern; the playable subset is filtered down to
+   * `MEDITATIONS[i].category === category` first.
+   */
+  loopCategoryTimed: (category: MeditationCategory) => void;
+  /**
    * Start a timed shuffle of the catalogue with the given meditation
    * playing first. Powers the per-card "Play X minutes from here"
    * action.
@@ -4377,6 +4385,26 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     void startQueueWithMode(shuffledFromRandomStart(indices), "timed", true);
   }, [startQueueWithMode, shuffledFromRandomStart, filterPlayableIndices]);
 
+  // task-505 — Today screen's per-category "Start Today's 10 Minutes".
+  // Mirrors loopAllTimed but filters to a single category first. Same
+  // arming pattern (end-time before startQueueWithMode) so the very
+  // first between-track gate sees a valid window.
+  const loopCategoryTimed = useCallback(
+    (category: MeditationCategory) => {
+      const indices = filterPlayableIndices(
+        MEDITATIONS.map((m, i) => (m.category === category ? i : -1)).filter(
+          (i) => i !== -1,
+        ),
+      );
+      if (indices.length === 0) return;
+      const ms = timedDurationMinRef.current * 60_000;
+      timedEndTimeMsRef.current = Date.now() + ms;
+      setTimedRemainingMs(ms);
+      void startQueueWithMode(shuffledFromRandomStart(indices), "timed", true);
+    },
+    [startQueueWithMode, shuffledFromRandomStart, filterPlayableIndices],
+  );
+
   // Task #389: per-card "Play X minutes from here" — same timed
   // shuffle as loopAllTimed, but with the chosen meditation pinned to
   // the very first slot. Subsequent loop wraps re-shuffle freely so
@@ -4599,6 +4627,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         setTimedDurationMin,
         timedRemainingMs,
         loopAllTimed,
+        loopCategoryTimed,
         startTimedFromHere,
         toggleLoopMode,
         nextTrack_action,
