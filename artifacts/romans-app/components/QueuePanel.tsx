@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { BottomSheetSurface } from "@/components/ui";
 import { MEDITATIONS, useMeditation } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
 
@@ -89,14 +90,10 @@ export function QueuePanel({ visible, onClose }: Props) {
       onRequestClose={onClose}
     >
       <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable
-          // Stop propagation so taps inside the sheet don't dismiss it.
-          onPress={() => {}}
+        <BottomSheetSurface
           style={[
             styles.sheet,
             {
-              backgroundColor: colors.midNavy,
-              borderColor: "rgba(212,175,55,0.28)",
               paddingBottom: Platform.OS === "web" ? 24 : insets.bottom + 16,
             },
           ]}
@@ -427,7 +424,7 @@ export function QueuePanel({ visible, onClose }: Props) {
               </Text>
             </Pressable>
           ) : null}
-        </Pressable>
+        </BottomSheetSurface>
       </Pressable>
     </Modal>
   );
@@ -440,11 +437,6 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
   },
   sheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    borderTopWidth: 1,
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
     paddingHorizontal: 18,
     paddingTop: 8,
     maxHeight: "85%",

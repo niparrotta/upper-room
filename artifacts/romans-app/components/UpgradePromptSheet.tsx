@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { BottomSheetSurface, GoldButton } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
 import {
@@ -168,13 +169,10 @@ export function UpgradePromptSheet({
           The sheet itself stops the press from propagating so taps on
           buttons inside don't accidentally close it. */}
       <Pressable style={styles.backdrop} onPress={handleBackdropDismiss}>
-        <Pressable
-          onPress={() => {}}
+        <BottomSheetSurface
           style={[
             styles.sheet,
             {
-              backgroundColor: colors.midNavy,
-              borderColor: "rgba(212,175,55,0.40)",
               paddingBottom: Platform.OS === "web" ? 24 : insets.bottom + 16,
             },
           ]}
@@ -239,25 +237,13 @@ export function UpgradePromptSheet({
             {trustLine.text}
           </Text>
 
-          <Pressable
+          <GoldButton
+            label="Upgrade"
+            icon="star"
             onPress={handleUpgrade}
-            accessibilityRole="button"
             accessibilityLabel="Upgrade to Premium"
-            style={({ pressed }) => [
-              styles.cta,
-              { backgroundColor: colors.gold, opacity: pressed ? 0.85 : 1 },
-            ]}
-          >
-            <Feather name="star" size={16} color={colors.deepNavy} />
-            <Text
-              style={[
-                styles.ctaText,
-                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              Upgrade
-            </Text>
-          </Pressable>
+            style={styles.cta}
+          />
 
           <Pressable
             onPress={handleClose}
@@ -278,7 +264,7 @@ export function UpgradePromptSheet({
               Maybe later
             </Text>
           </Pressable>
-        </Pressable>
+        </BottomSheetSurface>
       </Pressable>
     </Modal>
   );
@@ -291,11 +277,6 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
   },
   sheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    borderTopWidth: 1,
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
     paddingHorizontal: 22,
     paddingTop: 8,
     gap: 10,
@@ -343,16 +324,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   cta: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    paddingVertical: 14,
-    borderRadius: 14,
-  },
-  ctaText: {
-    fontSize: 15,
-    letterSpacing: 0.2,
+    marginTop: 4,
   },
   dismiss: {
     alignSelf: "center",

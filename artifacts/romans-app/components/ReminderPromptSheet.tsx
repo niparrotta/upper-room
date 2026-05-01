@@ -28,6 +28,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { BottomSheetSurface, GoldButton } from "@/components/ui";
 import { useColors } from "@/hooks/useColors";
 import { PROMPT_COPY } from "@/services/notificationsCopy";
 
@@ -49,13 +50,10 @@ export function ReminderPromptSheet({ visible, onEnable, onLater }: Props) {
       onRequestClose={onLater}
     >
       <Pressable style={styles.backdrop} onPress={onLater}>
-        <Pressable
-          onPress={() => {}}
+        <BottomSheetSurface
           style={[
             styles.sheet,
             {
-              backgroundColor: colors.midNavy,
-              borderColor: "rgba(212,175,55,0.28)",
               paddingBottom: Platform.OS === "web" ? 24 : insets.bottom + 16,
             },
           ]}
@@ -93,27 +91,12 @@ export function ReminderPromptSheet({ visible, onEnable, onLater }: Props) {
             {PROMPT_COPY.body}
           </Text>
 
-          <Pressable
+          <GoldButton
+            label={PROMPT_COPY.enable}
             onPress={onEnable}
-            accessibilityRole="button"
             accessibilityLabel={PROMPT_COPY.enable}
-            style={({ pressed }) => [
-              styles.btnPrimary,
-              {
-                backgroundColor: colors.gold,
-                opacity: pressed ? 0.85 : 1,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.btnPrimaryText,
-                { color: colors.deepNavy, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              {PROMPT_COPY.enable}
-            </Text>
-          </Pressable>
+            style={styles.primaryBtn}
+          />
 
           <Pressable
             onPress={onLater}
@@ -136,7 +119,7 @@ export function ReminderPromptSheet({ visible, onEnable, onLater }: Props) {
               {PROMPT_COPY.later}
             </Text>
           </Pressable>
-        </Pressable>
+        </BottomSheetSurface>
       </Pressable>
     </Modal>
   );
@@ -149,9 +132,6 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
   },
   sheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    borderWidth: 1,
     paddingHorizontal: 22,
     paddingTop: 8,
     gap: 14,
@@ -173,14 +153,9 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     marginBottom: 6,
   },
-  btnPrimary: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 14,
-    borderRadius: 12,
+  primaryBtn: {
+    marginTop: 4,
   },
-  btnPrimaryText: { fontSize: 14, letterSpacing: 0.2 },
   btnSecondary: {
     flexDirection: "row",
     alignItems: "center",

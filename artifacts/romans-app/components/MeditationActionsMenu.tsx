@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { BottomSheetSurface } from "@/components/ui";
 import {
   CATEGORY_LABEL,
   MEDITATIONS,
@@ -101,13 +102,10 @@ export function MeditationActionsMenu({
       onRequestClose={onClose}
     >
       <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable
-          onPress={() => {}}
+        <BottomSheetSurface
           style={[
             styles.sheet,
             {
-              backgroundColor: colors.midNavy,
-              borderColor: "rgba(212,175,55,0.28)",
               paddingBottom: Platform.OS === "web" ? 16 : insets.bottom + 12,
             },
           ]}
@@ -177,7 +175,7 @@ export function MeditationActionsMenu({
               colors={colors}
             />
           ) : null}
-        </Pressable>
+        </BottomSheetSurface>
       </Pressable>
     </Modal>
   );
@@ -267,11 +265,6 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
   },
   sheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    borderTopWidth: 1,
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
     paddingHorizontal: 18,
     paddingTop: 8,
     gap: 8,

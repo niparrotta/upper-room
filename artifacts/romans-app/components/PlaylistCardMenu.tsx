@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { BottomSheetSurface, GoldButton } from "@/components/ui";
 import { usePlaylists } from "@/context/PlaylistsContext";
 import { useColors } from "@/hooks/useColors";
 
@@ -118,13 +119,10 @@ export function PlaylistCardMenu({ visible, playlistId, onClose }: Props) {
         pointerEvents="box-none"
       >
         <Pressable style={styles.backdrop} onPress={handleClose}>
-          <Pressable
-            onPress={() => {}}
+          <BottomSheetSurface
             style={[
               styles.sheet,
               {
-                backgroundColor: colors.midNavy,
-                borderColor: "rgba(212,175,55,0.28)",
                 paddingBottom: Platform.OS === "web" ? 16 : insets.bottom + 12,
               },
             ]}
@@ -209,29 +207,14 @@ export function PlaylistCardMenu({ visible, playlistId, onClose }: Props) {
                     Cancel
                   </Text>
                 </Pressable>
-                <Pressable
+                <GoldButton
+                  label="Save"
                   onPress={handleSubmitRename}
                   disabled={!name.trim()}
-                  style={({ pressed }) => [
-                    styles.saveBtn,
-                    {
-                      backgroundColor: colors.gold,
-                      opacity: !name.trim() ? 0.5 : pressed ? 0.85 : 1,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.saveText,
-                      {
-                        color: colors.deepNavy,
-                        fontFamily: "Inter_600SemiBold",
-                      },
-                    ]}
-                  >
-                    Save
-                  </Text>
-                </Pressable>
+                  size="compact"
+                  block={false}
+                  accessibilityLabel="Save playlist name"
+                />
               </View>
             </View>
           ) : (
@@ -251,7 +234,7 @@ export function PlaylistCardMenu({ visible, playlistId, onClose }: Props) {
               />
             </>
           )}
-          </Pressable>
+          </BottomSheetSurface>
         </Pressable>
       </KeyboardAvoidingView>
     </Modal>
@@ -323,11 +306,6 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
   },
   sheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    borderTopWidth: 1,
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
     paddingHorizontal: 18,
     paddingTop: 8,
     gap: 8,
@@ -383,12 +361,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   cancelText: { fontSize: 13 },
-  saveBtn: {
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 10,
-  },
-  saveText: { fontSize: 13, letterSpacing: 0.2 },
   actionRow: {
     flexDirection: "row",
     alignItems: "center",

@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { BottomSheetSurface, GoldButton } from "@/components/ui";
 import { MEDITATIONS } from "@/context/MeditationContext";
 import { usePlaylists } from "@/context/PlaylistsContext";
 import { useColors } from "@/hooks/useColors";
@@ -105,13 +106,10 @@ export function AddToPlaylistSheet({ visible, meditationId, onClose }: Props) {
         pointerEvents="box-none"
       >
         <Pressable style={styles.backdrop} onPress={handleClose}>
-          <Pressable
-            onPress={() => {}}
+          <BottomSheetSurface
             style={[
               styles.sheet,
               {
-                backgroundColor: colors.midNavy,
-                borderColor: "rgba(212,175,55,0.28)",
                 paddingBottom: Platform.OS === "web" ? 24 : insets.bottom + 16,
               },
             ]}
@@ -227,29 +225,14 @@ export function AddToPlaylistSheet({ visible, meditationId, onClose }: Props) {
                       Cancel
                     </Text>
                   </Pressable>
-                  <Pressable
+                  <GoldButton
+                    label="Create"
                     onPress={handleCreate}
                     disabled={!newName.trim()}
-                    style={({ pressed }) => [
-                      styles.actionBtnPrimary,
-                      {
-                        backgroundColor: colors.gold,
-                        opacity: !newName.trim() ? 0.5 : pressed ? 0.85 : 1,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.actionBtnPrimaryText,
-                        {
-                          color: colors.deepNavy,
-                          fontFamily: "Inter_600SemiBold",
-                        },
-                      ]}
-                    >
-                      Create
-                    </Text>
-                  </Pressable>
+                    size="compact"
+                    block={false}
+                    accessibilityLabel="Create playlist"
+                  />
                 </View>
               </View>
             ) : (
@@ -386,7 +369,7 @@ export function AddToPlaylistSheet({ visible, meditationId, onClose }: Props) {
               </Text>
             )}
           </ScrollView>
-          </Pressable>
+          </BottomSheetSurface>
         </Pressable>
       </KeyboardAvoidingView>
     </Modal>
@@ -403,11 +386,6 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
   },
   sheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    borderTopWidth: 1,
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
     paddingHorizontal: 18,
     paddingTop: 8,
     maxHeight: "85%",
@@ -508,14 +486,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   actionBtnSecondaryText: {
-    fontSize: 13,
-  },
-  actionBtnPrimary: {
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 10,
-  },
-  actionBtnPrimaryText: {
     fontSize: 13,
   },
   sectionLabel: {
