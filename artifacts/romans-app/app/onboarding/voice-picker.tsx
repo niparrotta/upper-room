@@ -28,7 +28,7 @@ export default function VoicePickerScreen() {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     } catch {}
     await setDefaultVoice(v);
-    router.replace("/(tabs)");
+    router.replace("/");
   };
 
   return (

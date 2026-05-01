@@ -506,7 +506,7 @@ export default function UpgradeRecordScreen() {
     } catch {}
     resetUpgradeContext();
     router.dismissAll();
-    router.navigate(isVoiceOnly ? "/(tabs)/profile" : "/(tabs)");
+    router.navigate(isVoiceOnly ? "/(tabs)/profile" : "/");
   }, [router, isVoiceOnly, resetUpgradeContext]);
 
   // Task #369: surface the existing "please grant mic access" alert

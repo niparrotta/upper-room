@@ -42,7 +42,7 @@ export default function NewPlaylistScreen() {
   const handleBack = () => {
     Haptics.selectionAsync();
     if (router.canGoBack()) router.back();
-    else router.replace("/(tabs)");
+    else router.replace("/");
   };
 
   const handleCreate = async () => {

@@ -77,7 +77,7 @@ export default function UpgradePrepareScreen() {
     if (router.canDismiss()) {
       router.dismissAll();
     }
-    router.navigate(isVoiceOnly ? "/(tabs)/profile" : "/(tabs)");
+    router.navigate(isVoiceOnly ? "/(tabs)/profile" : "/");
   };
 
   return (

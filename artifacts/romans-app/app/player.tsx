@@ -75,7 +75,7 @@ export default function PlayerScreen() {
     if (router.canGoBack()) {
       router.back();
     } else {
-      router.replace("/(tabs)");
+      router.replace("/");
     }
   };
 

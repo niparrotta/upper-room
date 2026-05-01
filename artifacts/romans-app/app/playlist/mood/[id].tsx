@@ -144,7 +144,7 @@ export default function MoodPlaylistScreen() {
   const handleBack = () => {
     Haptics.selectionAsync();
     if (router.canGoBack()) router.back();
-    else router.replace("/(tabs)");
+    else router.replace("/");
   };
 
   const handlePlay = () => {

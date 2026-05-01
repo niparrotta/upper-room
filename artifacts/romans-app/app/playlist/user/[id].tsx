@@ -119,7 +119,7 @@ export default function UserPlaylistScreen() {
   const handleBack = useCallback(() => {
     Haptics.selectionAsync();
     if (router.canGoBack()) router.back();
-    else router.replace("/(tabs)");
+    else router.replace("/");
   }, [router]);
 
   // Hooks that depend on `playlist` need stable references even on the
@@ -152,7 +152,7 @@ export default function UserPlaylistScreen() {
     if (!playlist) return;
     await deletePlaylist(playlist.id);
     if (router.canGoBack()) router.back();
-    else router.replace("/(tabs)");
+    else router.replace("/");
   }, [playlist, deletePlaylist, router]);
 
   const confirmDelete = useCallback(() => {
@@ -282,7 +282,7 @@ export default function UserPlaylistScreen() {
             It may have been deleted.
           </Text>
           <Pressable
-            onPress={() => router.replace("/(tabs)")}
+            onPress={() => router.replace("/")}
             style={({ pressed }) => [
               styles.backToLibBtn,
               {

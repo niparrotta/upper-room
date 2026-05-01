@@ -173,7 +173,7 @@ export default function ResetPasswordScreen() {
                 </Text>
               </Pressable>
               <Pressable
-                onPress={() => router.replace("/(tabs)")}
+                onPress={() => router.replace("/")}
                 style={({ pressed }) => [
                   styles.linkRow,
                   { opacity: pressed ? 0.7 : 1 },
