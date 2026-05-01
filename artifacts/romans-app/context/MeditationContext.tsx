@@ -37,6 +37,10 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useRouter } from "expo-router";
 
 import { recordListened } from "@/services/listeningTracker";
+import {
+  addListeningMinutes as addStreakListeningMinutes,
+  markQualifyingEvent as markStreakQualifyingEvent,
+} from "@/services/streakTracker";
 import { scheduleNextSmartReminder } from "@/services/notifications";
 import { useAuth } from "@/context/AuthContext";
 import { useOnboarding } from "@/context/OnboardingContext";
@@ -1353,6 +1357,15 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   const sessionEndedPulseRef = useRef<Animated.CompositeAnimation | null>(null);
   const markTimedSessionEnded = useCallback(() => {
     setSessionEndedTick((n) => n + 1);
+    // Streak qualifying event #1 — a timed session has run to its
+    // natural end. Fire-and-forget; the tracker swallows storage
+    // errors so this can never break the playback path.
+    try {
+      void markStreakQualifyingEvent("today_session");
+    } catch {
+      // Defensive — markStreakQualifyingEvent already swallows
+      // internally, this is belt-and-braces.
+    }
   }, []);
   // Task #470 — tap-to-dismiss for the celebration overlay. Stops the
   // ongoing entrance/hold sequence and the breathing pulse, then runs
@@ -1526,6 +1539,21 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
           meditationId: prevMed.id,
           meditationTitle: prevMed.title,
         });
+      }
+      // Streak qualifying event #3 — a queued/playlist session ran
+      // its course. The natural-end ref is true ONLY when the audio
+      // path itself signalled a clean end (web `audio.onended`,
+      // native silence-pad transition, native PlaybackQueueEnded);
+      // manual stops and skips leave it false, so this only fires
+      // for genuine end-to-end completions. The "today_session"
+      // earn already covers timed sessions, but markQualifyingEvent
+      // is idempotent per day so an overlap is a no-op.
+      if (curr < 0) {
+        try {
+          void markStreakQualifyingEvent("playlist_complete");
+        } catch {
+          // Defensive — internal helper already swallows.
+        }
       }
       // Bump the persisted lifetime completion count for the active
       // user. Fire-and-forget — a storage write failure here must not
@@ -2276,6 +2304,48 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
       clearInterval(interval);
     };
   }, [isPlaying, currentMeditationIndex]);
+
+  // ─── Streak listening accumulator ────────────────────────────────────────
+  // Streak qualifying event #2 — accumulate ten total minutes of
+  // real listening on a calendar day. We piggy-back on the existing
+  // playback-position updates (web polls every 250ms; native fires
+  // the RNTP PlaybackProgressUpdated event at a similar cadence)
+  // rather than starting a fresh timer loop. Each tick we add the
+  // forward delta in ms to the streak service. Deltas are clamped
+  // to ≤ 2000ms so a seek, a track jump, or a backgrounded resume
+  // can never inflate the counter; negative deltas (back-seeks /
+  // new track resets to 0) are dropped entirely.
+  const lastStreakPositionRef = useRef<number>(0);
+  const lastStreakTrackIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const trackId =
+      currentMeditationIndex >= 0
+        ? MEDITATIONS[currentMeditationIndex]?.id ?? null
+        : null;
+    // Reset the baseline whenever playback is not actively running
+    // or the active track changes — both invalidate any in-flight
+    // delta. The next position update on a real playing track will
+    // then start a fresh window.
+    if (!isPlaying || isPaused || !trackId) {
+      lastStreakPositionRef.current = playbackPositionMs;
+      lastStreakTrackIdRef.current = trackId;
+      return;
+    }
+    if (trackId !== lastStreakTrackIdRef.current) {
+      lastStreakTrackIdRef.current = trackId;
+      lastStreakPositionRef.current = playbackPositionMs;
+      return;
+    }
+    const delta = playbackPositionMs - lastStreakPositionRef.current;
+    lastStreakPositionRef.current = playbackPositionMs;
+    if (delta > 0 && delta <= 2000) {
+      try {
+        void addStreakListeningMinutes(delta / 60000);
+      } catch {
+        // Defensive — internal helper already swallows.
+      }
+    }
+  }, [playbackPositionMs, isPlaying, isPaused, currentMeditationIndex]);
 
   // ─── Toast helpers ────────────────────────────────────────────────────────
 

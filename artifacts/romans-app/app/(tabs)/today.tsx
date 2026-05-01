@@ -19,6 +19,8 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect } from "expo-router";
 import React from "react";
 import {
+  Animated,
+  Easing,
   Image,
   Platform,
   Pressable,
@@ -34,10 +36,32 @@ import { CATEGORY_LABEL, useMeditation } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
 import { hasListenedToday } from "@/services/listeningTracker";
 import {
+  consumePendingCelebration,
+  getStreakSummary,
+  subscribeToStreak,
+  type PendingCelebration,
+  type StreakSummary,
+} from "@/services/streakTracker";
+import {
   getTodayFocus,
   setTodayFocus as persistTodayFocus,
   type TodayFocus,
 } from "@/services/todayPreferences";
+
+/**
+ * Default copy for the earn celebration banner. Milestone counts
+ * (3 / 7 / 14 / 33 / 66) swap the subtitle for the milestone line.
+ */
+const DEFAULT_CELEBRATION_TITLE = "Day complete.";
+const DEFAULT_CELEBRATION_SUBTITLE = "Your renewal streak continues.";
+const MILESTONE_SUBTITLES: Record<number, string> = {
+  3: "You're building the habit.",
+  7: "One week of renewal.",
+  14: "Your mind is being trained daily.",
+  33: "Thirty three days of renewal.",
+  66: "A new pattern is forming.",
+};
+const CELEBRATION_HOLD_MS = 4000;
 
 // Today's session is fixed at the existing 10-minute default per the
 // task spec. The length selector for other surfaces lives elsewhere
@@ -79,6 +103,18 @@ export default function TodayScreen() {
   // the user picks a different chip — surviving full app restarts.
   const [focus, setFocus] = React.useState<TodayFocus>("all");
   const [renewalComplete, setRenewalComplete] = React.useState(false);
+  const [streak, setStreak] = React.useState<StreakSummary>({
+    currentStreak: 0,
+    bestStreak: 0,
+  });
+  const [celebration, setCelebration] =
+    React.useState<PendingCelebration | null>(null);
+
+  // Calm fade-in / fade-out for the success banner. Native driver
+  // throughout — opacity + transform only — so the rest of the page
+  // is never blocked while it shows.
+  const celebrationOpacity = React.useRef(new Animated.Value(0)).current;
+  const celebrationScale = React.useRef(new Animated.Value(0.96)).current;
 
   React.useEffect(() => {
     let cancelled = false;
@@ -147,6 +183,98 @@ export default function TodayScreen() {
     }
     prevRemainingRef.current = timedRemainingMs;
   }, [timedRemainingMs, refreshRenewalState]);
+
+  // ── Streak summary + pending celebration ────────────────────────
+  // Re-read the streak summary on focus and whenever the streak
+  // service signals an earn so the small streak card stays in sync
+  // without polling. Drains any pending celebration on the same
+  // beat — if the user earned the streak from another tab, the
+  // banner shows the next time they open Today.
+  const refreshStreakState = React.useCallback(() => {
+    let cancelled = false;
+    getStreakSummary()
+      .then((summary) => {
+        if (!cancelled) setStreak(summary);
+      })
+      .catch(() => {});
+    consumePendingCelebration()
+      .then((pending) => {
+        if (!cancelled && pending) setCelebration(pending);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useFocusEffect(
+    React.useCallback(() => {
+      const cleanup = refreshStreakState();
+      // Subscribe so an earn event that happens while Today is the
+      // active tab (the most common case) updates the card and pops
+      // the banner without waiting for a focus change.
+      const unsubscribe = subscribeToStreak(() => {
+        refreshStreakState();
+      });
+      return () => {
+        cleanup();
+        unsubscribe();
+      };
+    }, [refreshStreakState]),
+  );
+
+  // Drive the calm fade/scale on the celebration banner. When a new
+  // celebration arrives, fade in, hold for ~4s, then fade out and
+  // clear. A single light haptic fires on display — matches the
+  // app's existing success vocabulary in MeditationContext.
+  React.useEffect(() => {
+    if (!celebration) return;
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
+      () => {},
+    );
+    celebrationOpacity.setValue(0);
+    celebrationScale.setValue(0.96);
+    const sequence = Animated.sequence([
+      Animated.parallel([
+        Animated.timing(celebrationOpacity, {
+          toValue: 1,
+          duration: 280,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(celebrationScale, {
+          toValue: 1,
+          duration: 320,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: true,
+        }),
+      ]),
+      Animated.delay(CELEBRATION_HOLD_MS),
+      Animated.timing(celebrationOpacity, {
+        toValue: 0,
+        duration: 360,
+        easing: Easing.in(Easing.quad),
+        useNativeDriver: true,
+      }),
+    ]);
+    sequence.start(({ finished }) => {
+      if (finished) setCelebration(null);
+    });
+    return () => {
+      sequence.stop();
+    };
+  }, [celebration, celebrationOpacity, celebrationScale]);
+
+  const celebrationSubtitle = React.useMemo(() => {
+    if (!celebration) return DEFAULT_CELEBRATION_SUBTITLE;
+    if (celebration.isMilestone && celebration.milestone != null) {
+      return (
+        MILESTONE_SUBTITLES[celebration.milestone] ??
+        DEFAULT_CELEBRATION_SUBTITLE
+      );
+    }
+    return DEFAULT_CELEBRATION_SUBTITLE;
+  }, [celebration]);
 
   // Active when the engine is mid-timed-session. We don't try to
   // distinguish "session started from Today" from "session started
@@ -240,6 +368,98 @@ export default function TodayScreen() {
             10 minutes to renew your mind
           </Text>
         </View>
+
+        {/* Streak card — small premium summary of the user's daily
+            listening streak. Reads from the local streak service;
+            nothing here writes. The earn paths fire from
+            MeditationContext (timed-session end, ten minutes of real
+            listening, full queue completion). */}
+        <View
+          style={[
+            styles.streakCard,
+            {
+              backgroundColor: "rgba(212,175,55,0.07)",
+              borderColor: "rgba(212,175,55,0.40)",
+            },
+          ]}
+          accessibilityRole="summary"
+          accessibilityLabel={
+            streak.currentStreak > 0
+              ? `Current streak ${streak.currentStreak} days. Best ${streak.bestStreak} days.`
+              : "Start your streak today."
+          }
+        >
+          <View style={styles.streakRow}>
+            <Text
+              style={[
+                styles.streakPrimary,
+                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              {streak.currentStreak === 0 && streak.bestStreak === 0
+                ? "🔥 Start your streak today"
+                : `🔥 ${streak.currentStreak} Day Streak`}
+            </Text>
+            {streak.currentStreak === 0 && streak.bestStreak === 0 ? null : (
+              <Text
+                style={[
+                  styles.streakSecondary,
+                  { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
+                ]}
+              >
+                Best: {streak.bestStreak}
+              </Text>
+            )}
+          </View>
+        </View>
+
+        {/* Earn celebration banner — appears once when the streak
+            flips from "not earned today" to "earned today". Calm
+            fade/scale, non-blocking, auto-dismisses after a few
+            seconds. Milestone counts swap the subtitle. */}
+        {celebration ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.celebrationBanner,
+              {
+                opacity: celebrationOpacity,
+                transform: [{ scale: celebrationScale }],
+                backgroundColor: "rgba(80, 200, 120, 0.10)",
+                borderColor: "rgba(80, 200, 120, 0.45)",
+              },
+            ]}
+            accessibilityLiveRegion="polite"
+            accessibilityRole="alert"
+          >
+            <Feather
+              name="check-circle"
+              size={16}
+              color="rgb(80, 200, 120)"
+            />
+            <View style={styles.celebrationText}>
+              <Text
+                style={[
+                  styles.celebrationTitle,
+                  { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                {DEFAULT_CELEBRATION_TITLE}
+              </Text>
+              <Text
+                style={[
+                  styles.celebrationSubtitle,
+                  {
+                    color: colors.creamMuted,
+                    fontFamily: "Inter_400Regular",
+                  },
+                ]}
+              >
+                {celebrationSubtitle}
+              </Text>
+            </View>
+          </Animated.View>
+        ) : null}
 
         {/* Cue line / completion line. Swaps copy after a session
             ends so the user gets a calm "you're done for today"
@@ -446,6 +666,62 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
     marginTop: 2,
+  },
+
+  // Streak card — small premium navy + gold surface that mirrors
+  // the cue card treatment so it feels like part of the same
+  // family. Sits directly above the cue line.
+  streakCard: {
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginBottom: 10,
+  },
+  streakRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  streakPrimary: {
+    fontSize: 15,
+    lineHeight: 20,
+    letterSpacing: 0.1,
+    flexShrink: 1,
+  },
+  streakSecondary: {
+    fontSize: 12,
+    lineHeight: 16,
+    letterSpacing: 0.4,
+  },
+
+  // Earn celebration banner — calm green-tinted pill that appears
+  // once per earn. Same border-radius family as the other cards so
+  // it nests cleanly with the surrounding stack.
+  celebrationBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginBottom: 10,
+  },
+  celebrationText: {
+    flex: 1,
+  },
+  celebrationTitle: {
+    fontSize: 13,
+    lineHeight: 18,
+    letterSpacing: 0.1,
+  },
+  celebrationSubtitle: {
+    fontSize: 12,
+    lineHeight: 16,
+    letterSpacing: 0.1,
+    marginTop: 1,
   },
 
   // Cue / completion card. Soft surface so it reads as a calm hint,
