@@ -771,6 +771,61 @@ export async function apiDeleteVoice(token: string): Promise<void> {
 }
 
 /**
+ * Render a short TTS preview clip in the user's freshly-cloned voice
+ * (Task #538). Used by the post-record review-sample screen so the
+ * user can hear themselves before committing the voice to their
+ * account / generating a meditation.
+ *
+ * The server requires that the supplied `voiceId` belongs to the
+ * caller (the clone-voice route stamps the caller's user id into the
+ * ElevenLabs voice metadata) so this is safe to expose under the
+ * standard auth middleware. Returns the raw MP3 bytes.
+ */
+export async function apiPreviewClonedVoice(
+  token: string,
+  voiceId: string,
+): Promise<ArrayBuffer> {
+  const res = await apiFetch(`${BASE_URL}/api/meditations/preview-voice`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ voiceId }),
+  });
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Voice preview failed");
+  }
+  return res.arrayBuffer();
+}
+
+/**
+ * Delete a specific ElevenLabs voice by id (Task #538). Used by the
+ * review-sample screen's "Record Again" path to clean up the orphan
+ * clone we just created — without this call ElevenLabs would
+ * accumulate one zombie voice per Record Again tap. The server only
+ * allows deletion of voices that belong to the caller; failures are
+ * deliberately swallowed by the client (the orphan is a billing /
+ * housekeeping concern, not a user-blocking error).
+ */
+export async function apiDeleteVoiceById(
+  token: string,
+  voiceId: string,
+): Promise<void> {
+  const res = await apiFetch(
+    `${BASE_URL}/api/meditations/voice/${encodeURIComponent(voiceId)}`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  );
+  if (!res.ok) {
+    const body = await readJson<ApiError>(res);
+    throw new Error(body.message || body.error || "Voice removal failed");
+  }
+}
+
+/**
  * One stored meditation render belonging to the signed-in user. Returned
  * by `apiListUserAudio` so the rehydrate flow can decide which tracks
  * are missing locally and need a download (vs. a full ElevenLabs

@@ -43,19 +43,30 @@ export default function UpgradeSaveVoiceScreen() {
   const colors = useColors();
   const router = useRouter();
   const { token, refresh, user } = useAuth();
-  const { recordingUri, recordingMimeType, reset } = useUpgrade();
+  const { recordingUri, recordingMimeType, clonedVoiceId, reset } = useUpgrade();
   const { setVoicePreference } = useOnboarding();
 
   const [stage, setStage] = useState<Stage>("idle");
   const [error, setError] = useState<string | null>(null);
   const startedRef = useRef(false);
 
+  // Task #538: when the review-sample screen has already cloned the
+  // voice (clonedVoiceId in context), the upload + clone steps are
+  // already done. We just need to refresh AuthContext and flip the
+  // voice preference. Without a recording uri AND without a pre-cloned
+  // voice id there's literally nothing to save.
+  const hasPreClonedVoice = !!clonedVoiceId;
+
   useEffect(() => {
     if (startedRef.current) return;
-    if (!recordingUri || !token) {
+    if (!hasPreClonedVoice && (!recordingUri || !token)) {
       // Defensive: nothing to save → bounce back to Profile (the only
       // entry point for voice-only mode). Going to /upgrade would bury
       // the user in the picker they were trying to skip.
+      router.replace("/(tabs)/profile");
+      return;
+    }
+    if (!token) {
       router.replace("/(tabs)/profile");
       return;
     }
@@ -72,24 +83,26 @@ export default function UpgradeSaveVoiceScreen() {
 
   const run = async () => {
     setError(null);
-    setStage("uploading");
     let currentStage: Stage = "uploading";
     try {
-      const base64 = await readRecordingAsBase64(recordingUri!);
+      if (!hasPreClonedVoice) {
+        setStage("uploading");
+        const base64 = await readRecordingAsBase64(recordingUri!);
 
-      currentStage = "cloning";
-      setStage("cloning");
-      // meditationId is intentionally null: a Premium user re-recording
-      // their voice should not have a meditation stamped as their
-      // "chosen" one (that field is part of the free-trial flow).
-      await apiCloneVoice(
-        token!,
-        base64,
-        null,
-        deriveVoiceName(user?.email),
-        recordingMimeType ??
-          (Platform.OS === "web" ? "audio/webm" : "audio/mp4"),
-      );
+        currentStage = "cloning";
+        setStage("cloning");
+        // meditationId is intentionally null: a Premium user re-recording
+        // their voice should not have a meditation stamped as their
+        // "chosen" one (that field is part of the free-trial flow).
+        await apiCloneVoice(
+          token!,
+          base64,
+          null,
+          deriveVoiceName(user?.email),
+          recordingMimeType ??
+            (Platform.OS === "web" ? "audio/webm" : "audio/mp4"),
+        );
+      }
 
       currentStage = "saving";
       setStage("saving");

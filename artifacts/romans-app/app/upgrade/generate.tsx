@@ -32,6 +32,7 @@ export default function UpgradeGenerateScreen() {
     chosenMeditationId,
     recordingUri,
     recordingMimeType,
+    clonedVoiceId,
     originatingContext,
     reset,
   } = useUpgrade();
@@ -56,8 +57,15 @@ export default function UpgradeGenerateScreen() {
   // /upgrade/auth replaces straight into this screen for them with
   // recordingUri = null. The clone-voice call is also skipped — we
   // generate against the existing customVoiceId instead.
+  //
+  // Task #538 extends the same idea to the "review-sample" handoff:
+  // when the review screen has already cloned the voice, `clonedVoiceId`
+  // is set in upgrade context and we generate against it directly
+  // instead of cloning a second time. The upload + clone progress
+  // rows are also skipped.
   const hasExistingVoice = Boolean(user?.customVoiceId);
-  const skipClone = !recordingUri && hasExistingVoice;
+  const hasPreClonedVoice = Boolean(clonedVoiceId);
+  const skipClone = hasPreClonedVoice || (!recordingUri && hasExistingVoice);
 
   useEffect(() => {
     if (startedRef.current) return;
@@ -122,7 +130,11 @@ export default function UpgradeGenerateScreen() {
       // generate the chosen meditation against the existing voice.
       let voiceIdForGeneration: string;
       if (skipClone) {
-        voiceIdForGeneration = user!.customVoiceId!;
+        // Prefer the freshly-cloned voice id from the review-sample
+        // handoff (#538) if present; otherwise fall back to the
+        // returning-user voice already on the user row (#350). Both
+        // ids point at a real ElevenLabs voice owned by the caller.
+        voiceIdForGeneration = clonedVoiceId ?? user!.customVoiceId!;
       } else {
         const base64 = await readRecordingAsBase64(recordingUri!);
 

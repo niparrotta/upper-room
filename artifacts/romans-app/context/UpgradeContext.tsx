@@ -2,7 +2,9 @@
  * UpgradeContext
  * ──────────────
  * Holds transient state for the multi-step upgrade flow:
- * the chosen meditation id and the URI of the recorded voice sample.
+ * the chosen meditation id, the URI of the recorded voice sample,
+ * and (post-#538) the freshly-cloned voice id so the review-sample
+ * screen can hand off to save-voice / generate without re-cloning.
  * Reset whenever the flow completes or the user backs out.
  */
 
@@ -42,6 +44,16 @@ interface UpgradeState {
    */
   recordingMimeType: string | null;
   /**
+   * Voice id returned by the clone-voice call performed in the
+   * post-record review-sample screen (Task #538). When present, the
+   * downstream save-voice / generate screens skip their own
+   * clone-voice call and use this id directly so the user is not
+   * billed twice for the same recording. Cleared by `reset()` and
+   * also cleared whenever the recording uri changes (a re-record
+   * invalidates any previously-cloned voice).
+   */
+  clonedVoiceId: string | null;
+  /**
    * What triggered the user to enter the upgrade flow. Set once on the
    * upgrade index screen from forwarded router params and read by the
    * generate screen when firing `upgrade_completed`. Null when the
@@ -54,6 +66,7 @@ interface UpgradeState {
 interface UpgradeContextValue extends UpgradeState {
   setChosenMeditationId: (id: string | null) => void;
   setRecordingUri: (uri: string | null, mimeType?: string | null) => void;
+  setClonedVoiceId: (voiceId: string | null) => void;
   setOriginatingContext: (ctx: UpgradeOriginatingContext | null) => void;
   reset: () => void;
 }
@@ -65,6 +78,7 @@ export function UpgradeProvider({ children }: { children: React.ReactNode }) {
     chosenMeditationId: null,
     recordingUri: null,
     recordingMimeType: null,
+    clonedVoiceId: null,
     originatingContext: null,
   });
 
@@ -80,10 +94,18 @@ export function UpgradeProvider({ children }: { children: React.ReactNode }) {
         // When the recording is cleared (uri === null) we also clear the
         // mime so a stale value can't leak into the next attempt.
         recordingMimeType: uri === null ? null : mimeType ?? prev.recordingMimeType,
+        // Any change to the recording (including clearing it) invalidates
+        // a previously-cloned voice id — the next flow must re-clone
+        // against the new recording.
+        clonedVoiceId: null,
       }));
     },
     [],
   );
+
+  const setClonedVoiceId = useCallback((voiceId: string | null) => {
+    setState((prev) => ({ ...prev, clonedVoiceId: voiceId }));
+  }, []);
 
   const setOriginatingContext = useCallback(
     (ctx: UpgradeOriginatingContext | null) => {
@@ -97,6 +119,7 @@ export function UpgradeProvider({ children }: { children: React.ReactNode }) {
       chosenMeditationId: null,
       recordingUri: null,
       recordingMimeType: null,
+      clonedVoiceId: null,
       originatingContext: null,
     });
   }, []);
@@ -106,10 +129,18 @@ export function UpgradeProvider({ children }: { children: React.ReactNode }) {
       ...state,
       setChosenMeditationId,
       setRecordingUri,
+      setClonedVoiceId,
       setOriginatingContext,
       reset,
     }),
-    [state, setChosenMeditationId, setRecordingUri, setOriginatingContext, reset],
+    [
+      state,
+      setChosenMeditationId,
+      setRecordingUri,
+      setClonedVoiceId,
+      setOriginatingContext,
+      reset,
+    ],
   );
 
   return (

@@ -2174,6 +2174,163 @@ router.post(
   },
 );
 
+/**
+ * POST /api/meditations/preview-voice
+ * ───────────────────────────────────
+ * Render a short TTS sample in the user's freshly-cloned voice so the
+ * post-record review-sample screen (Task #538) can play back what the
+ * clone sounds like before the user commits to it.
+ *
+ * Authorization model: the supplied `voiceId` MUST equal the caller's
+ * currently-stored `customVoiceId`. Because /clone-voice writes the
+ * new voice id into the user row before returning, this is naturally
+ * scoped to "the voice you just made (or already own)" and prevents
+ * a malicious caller from previewing arbitrary voices on someone
+ * else's ElevenLabs account.
+ *
+ * Sample text is fixed and short (~280 chars / ~12 sec) to keep
+ * ElevenLabs spend bounded — the review screen caches the resulting
+ * MP3 on-device, so even a user who taps Continue then comes back
+ * only ever pays for one preview render per recording.
+ */
+const PREVIEW_VOICE_SAMPLE_TEXT =
+  "Be still and know. Let your breath slow, and let these words settle gently in your heart. " +
+  "This is the voice that will guide your meditations — calm, familiar, and entirely your own.";
+
+router.post("/preview-voice", requireAuth, async (req, res) => {
+  const user = req.user!;
+  const { voiceId } = (req.body ?? {}) as { voiceId?: unknown };
+
+  if (typeof voiceId !== "string" || voiceId.length === 0) {
+    res.status(400).json({ error: "voiceId required" });
+    return;
+  }
+
+  // Ownership gate. Because clone-voice persists the new voice id to
+  // the user row before returning success, the review-sample screen
+  // can only ever call this with a voice that belongs to the caller.
+  if (!user.customVoiceId || user.customVoiceId !== voiceId) {
+    req.log.warn(
+      {
+        userId: user.id,
+        email: user.email,
+        suppliedVoiceId: voiceId,
+        currentVoiceId: user.customVoiceId,
+      },
+      "[preview-voice] voiceId does not match caller's customVoiceId",
+    );
+    res.status(403).json({ error: "voice_not_owned" });
+    return;
+  }
+
+  const result = await ttsWithBitrateFallback(
+    voiceId,
+    PREVIEW_VOICE_SAMPLE_TEXT,
+    // Match the custom-voice settings used for full meditation
+    // renders (see /generate above) so the preview faithfully
+    // represents what the saved voice will sound like in production.
+    {
+      stability: 0.75,
+      similarity_boost: 0.9,
+      style: 0,
+      use_speaker_boost: false,
+      speed: 0.9,
+    },
+    req.log,
+  );
+
+  if (!result.ok) {
+    req.log.error(
+      {
+        userId: user.id,
+        email: user.email,
+        voiceId,
+        status: result.status,
+        errText: result.errText,
+      },
+      "[preview-voice] ElevenLabs TTS failed",
+    );
+    res.status(502).json({ error: "preview_failed", details: result.errText });
+    return;
+  }
+
+  res.set("Content-Type", "audio/mpeg");
+  res.set("Cache-Control", "no-store");
+  res.send(result.bytes);
+});
+
+/**
+ * DELETE /api/meditations/voice/:voiceId
+ * ──────────────────────────────────────
+ * Scoped variant of DELETE /voice (Task #538): only deletes the
+ * caller's voice if the URL-supplied id matches their currently
+ * stored `customVoiceId`. Used by the review-sample screen's
+ * "Record Again" path to clean up the orphan ElevenLabs voice we
+ * created in the post-record clone before sending the user back to
+ * the recording UI.
+ *
+ * Idempotent in the same way as DELETE /voice — a 404 (voice id
+ * mismatch) is the client's signal that a previous Record Again
+ * already cleaned up; the caller swallows it.
+ */
+router.delete("/voice/:voiceId", requireAuth, async (req, res) => {
+  const user = req.user!;
+  const { voiceId } = req.params;
+
+  if (!voiceId) {
+    res.status(400).json({ error: "voiceId required" });
+    return;
+  }
+
+  if (!user.customVoiceId || user.customVoiceId !== voiceId) {
+    req.log.warn(
+      {
+        userId: user.id,
+        email: user.email,
+        suppliedVoiceId: voiceId,
+        currentVoiceId: user.customVoiceId,
+      },
+      "[voice/:id delete] voiceId does not match caller's customVoiceId",
+    );
+    res.status(404).json({ error: "voice_not_found" });
+    return;
+  }
+
+  try {
+    await fetch(`${ELEVENLABS_BASE}/v1/voices/${voiceId}`, {
+      method: "DELETE",
+      headers: { "xi-api-key": ELEVENLABS_API_KEY },
+    });
+  } catch (err) {
+    // Best-effort: if ElevenLabs is unreachable we still clear the
+    // user row so the client can immediately try a new clone. The
+    // orphan will be cleaned up out-of-band if it actually persists.
+    req.log.warn(
+      { err, userId: user.id, voiceId },
+      "[voice/:id delete] ElevenLabs delete error — proceeding to clear user row",
+    );
+  }
+
+  // Mirror DELETE /voice — clear chosenMeditationId too so a Record
+  // Again from the free upgrade flow doesn't leave the user with a
+  // stamped meditation but no voice to render it in.
+  await db
+    .update(usersTable)
+    .set({
+      customVoiceId: null,
+      customVoiceName: null,
+      chosenMeditationId: null,
+      updatedAt: new Date(),
+    })
+    .where(eq(usersTable.id, user.id));
+
+  req.log.info(
+    { userId: user.id, email: user.email, voiceId },
+    "[voice/:id delete] success",
+  );
+  res.json({ success: true });
+});
+
 // DELETE /api/meditations/voice — delete the authenticated user's cloned voice
 router.delete("/voice", requireAuth, async (req, res) => {
   const user = req.user!;

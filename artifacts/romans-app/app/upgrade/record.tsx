@@ -914,11 +914,19 @@ export default function UpgradeRecordScreen() {
       );
       return;
     }
-    // Voice-only mode (Task #342) skips the per-meditation generation
-    // step — the user is just saving / replacing their cloned voice
-    // from the Profile tab. We hand off to /upgrade/save-voice which
-    // does the clone-only call and dismisses back to Profile.
-    router.push(isVoiceOnly ? "/upgrade/save-voice" : "/upgrade/generate");
+    // Task #538: every post-record handoff now goes through the
+    // /upgrade/review-sample screen first. That screen clones the
+    // voice once, plays an on-device TTS preview, and then hands off
+    // to /upgrade/save-voice (voice-only mode) or /upgrade/generate
+    // (free upgrade flow) — both of which detect the pre-cloned
+    // voice id in upgrade context and skip their own clone-voice
+    // call so the user is only billed for one clone per recording.
+    // Mode is forwarded so review-sample knows where to push next.
+    router.push(
+      isVoiceOnly
+        ? "/upgrade/review-sample?mode=voice-only"
+        : "/upgrade/review-sample",
+    );
   };
 
   // Estimated words-per-second over the recording. Used to surface a
