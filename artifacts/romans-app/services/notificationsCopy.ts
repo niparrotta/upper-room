@@ -21,7 +21,22 @@
  * never feel canned.
  */
 
-export type ReminderWindow = "morning" | "afternoon" | "night";
+/**
+ * The four reminder-time choices a user can pick on Profile.
+ *   • `morning` / `afternoon` / `night` — soft windows; the scheduler
+ *     randomizes the minute inside the window so the daily reminder
+ *     doesn't feel robotic (Task #511).
+ *   • `custom` — a precise time-of-day stored separately as
+ *     minutes-from-midnight. The scheduler fires at exactly that
+ *     time (Task #586). The copy pool is derived from the hour the
+ *     custom time falls in (see `customMinutesToCopyWindow`).
+ */
+export type ReminderWindow = "morning" | "afternoon" | "night" | "custom";
+
+/** Subset of `ReminderWindow` that has a copy pool of its own.
+ *  `custom` reuses one of these three pools — see
+ *  `customMinutesToCopyWindow`. */
+export type CopyWindow = "morning" | "afternoon" | "night";
 
 export interface NotificationCopy {
   title: string;
@@ -29,7 +44,10 @@ export interface NotificationCopy {
 }
 
 export interface PickMessageInput {
-  window: ReminderWindow;
+  /** The pool to draw copy from. `custom` is intentionally excluded —
+   *  callers should map it to the derived copy window first via
+   *  `customMinutesToCopyWindow`. */
+  window: CopyWindow;
   hasOwnVoice: boolean;
   isReactivation: boolean;
   /** The most recently delivered line (any pool). Used to avoid
@@ -293,9 +311,12 @@ export const PROFILE_REMINDERS_COPY = {
   pushOpenSettings: "Open Settings",
 } as const;
 
-/** Human-readable labels for the three reminder windows. Mirrors the
+/** Human-readable labels for the four reminder windows. Mirrors the
  *  `ReminderWindow` union exported above so the Profile UI can render
- *  the picker without re-stating the hour ranges. */
+ *  the picker without re-stating the hour ranges. The `custom` entry's
+ *  range is dynamic (it depends on the user's chosen time) so the
+ *  static label here just reads "Custom"; UI code formats the picked
+ *  time via `formatReminderClock` and substitutes it in. */
 export const REMINDER_WINDOW_LABELS: Record<
   ReminderWindow,
   { title: string; range: string }
@@ -303,4 +324,43 @@ export const REMINDER_WINDOW_LABELS: Record<
   morning: { title: "Morning", range: "7–10am" },
   afternoon: { title: "Afternoon", range: "12–5pm" },
   night: { title: "Night", range: "8–11pm" },
+  custom: { title: "Custom", range: "Pick a time" },
 };
+
+/**
+ * Map a custom time (in minutes-from-midnight) to the copy pool that
+ * naturally fits the time of day. Used so a user who picks 7:15am
+ * still gets morning-flavored copy ("A quiet start"), 1:00pm gets the
+ * afternoon pool, etc. The boundaries match the named-window ranges
+ * where possible and assign edge hours (very early morning / late
+ * night) to the closest pool.
+ */
+export function customMinutesToCopyWindow(minutes: number): CopyWindow {
+  // Defensive normalize so out-of-range writes can't surface as a
+  // missing pool lookup downstream.
+  const safe = Math.max(0, Math.min(1439, Math.floor(minutes)));
+  const hour = Math.floor(safe / 60);
+  // 5am–11:59am inclusive → morning. Pre-dawn (midnight–4:59am)
+  // also rolls into morning so a 4:30am reminder still gets a
+  // gentle "begin in stillness" line rather than a wind-down.
+  if (hour < 12) return "morning";
+  // noon–5:59pm → afternoon.
+  if (hour < 18) return "afternoon";
+  // 6pm onward → night.
+  return "night";
+}
+
+/**
+ * Format minutes-from-midnight as a short clock string (e.g. "7:15am",
+ * "12:00pm"). Pure UI helper — used both on the Profile chip ("Custom
+ * 7:15am") and in any future status hint text. Always English; no
+ * localization layer.
+ */
+export function formatReminderClock(minutes: number): string {
+  const safe = Math.max(0, Math.min(1439, Math.floor(minutes)));
+  const h24 = Math.floor(safe / 60);
+  const m = safe % 60;
+  const period = h24 >= 12 ? "pm" : "am";
+  const h12 = ((h24 + 11) % 12) + 1;
+  return `${h12}:${m.toString().padStart(2, "0")}${period}`;
+}

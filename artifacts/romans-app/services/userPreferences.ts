@@ -53,8 +53,10 @@ import {
   disableSmartReminders,
   enableSmartReminders,
   getNotificationPermissionStatus,
+  getReminderCustomTime,
   getRemindersPreference,
   getReminderWindow,
+  setReminderCustomTime,
   setReminderWindow,
   type RemindersPreference,
 } from "@/services/notifications";
@@ -243,15 +245,48 @@ export async function setPushRemindersEnabled(
 }
 
 /**
- * Persist the reminder window (morning / afternoon / night) and
- * immediately reschedule. Wraps the existing
- * `setReminderWindow` helper so the central module owns the writes.
+ * Persist the reminder window (morning / afternoon / night / custom)
+ * and immediately reschedule. Wraps the existing `setReminderWindow`
+ * helper so the central module owns the writes.
+ *
+ * When `value === "custom"` the caller may pass `customTimeMinutes`
+ * to atomically persist a freshly-picked time alongside the window
+ * flip — useful when the user opens the time picker from the
+ * "Custom" chip and confirms a new value in one tap (Task #586).
+ * When omitted, whatever custom time was previously persisted is
+ * reused so re-selecting "Custom" doesn't clobber the user's pick.
  */
 export async function setPushReminderTime(
   value: ReminderWindow,
+  opts: { hasOwnVoice: boolean; customTimeMinutes?: number },
+): Promise<void> {
+  await setReminderWindow(value, {
+    hasOwnVoice: opts.hasOwnVoice,
+    customTimeMinutes: opts.customTimeMinutes,
+  });
+}
+
+/**
+ * Persist a freshly-chosen custom reminder time as
+ * minutes-from-midnight without flipping the window selection. Used
+ * when the user is already on the "Custom" chip and re-opens the
+ * time picker to change the time (Task #586).
+ */
+export async function setPushReminderCustomTime(
+  minutes: number,
   opts: { hasOwnVoice: boolean },
 ): Promise<void> {
-  await setReminderWindow(value, { hasOwnVoice: opts.hasOwnVoice });
+  await setReminderCustomTime(minutes, { hasOwnVoice: opts.hasOwnVoice });
+}
+
+/**
+ * Read the persisted custom reminder time as minutes-from-midnight
+ * (0–1439). Defaults to 7:00am (420) when unset so the Profile UI
+ * always has a sensible value to seed the time picker with on the
+ * very first tap of "Custom".
+ */
+export async function getPushReminderCustomTime(): Promise<number> {
+  return await getReminderCustomTime();
 }
 
 /**

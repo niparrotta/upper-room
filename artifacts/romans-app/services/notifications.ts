@@ -28,7 +28,9 @@ import {
   hasListenedToday,
 } from "@/services/listeningTracker";
 import {
+  customMinutesToCopyWindow,
   pickMessage,
+  type CopyWindow,
   type ReminderWindow,
 } from "@/services/notificationsCopy";
 
@@ -53,8 +55,22 @@ const KEY_LAST_COPY_KEY = "romans_reminder_last_copy_key";
 
 /** Persists the user's preferred reminder window (Task #511).
  *  Defaults to `morning` when unset; the scheduler always honors
- *  this value, randomizing the minute inside the chosen window. */
+ *  this value, randomizing the minute inside the chosen window.
+ *  Accepts the `custom` value introduced by Task #586, which pairs
+ *  with `KEY_REMINDER_CUSTOM_TIME` below. */
 const KEY_REMINDER_WINDOW = "romans_reminder_window";
+
+/** Persists the user's chosen custom reminder time (Task #586),
+ *  stored as minutes-from-midnight (0–1439) in device-local time.
+ *  Only meaningful when `KEY_REMINDER_WINDOW === "custom"`; when the
+ *  user is on a named window we still keep the last custom value so
+ *  switching back restores their pick instead of forcing them through
+ *  the time picker again. Defaults to 7:00am (420) when unset. */
+const KEY_REMINDER_CUSTOM_TIME = "romans_reminder_custom_time";
+
+/** Default custom time for users who switch to "custom" without
+ *  having picked one yet — 7:00am, mirroring the morning default. */
+const DEFAULT_CUSTOM_REMINDER_MINUTES = 7 * 60;
 
 /** Persists the email-reminder preference scaffold (Task #511).
  *  Defaults to `false`. No email is ever sent today — this key
@@ -310,22 +326,24 @@ export function addNotificationListeners(
 // Web is a no-op (we don't ship web push).
 
 /** Inclusive start hour and exclusive end hour, in 24h device-local
- *  time, for each reminder window. */
-const WINDOWS: Record<ReminderWindow, { start: number; end: number }> = {
+ *  time, for each named reminder window. The `custom` window doesn't
+ *  appear here — it's driven by the user's chosen
+ *  minutes-from-midnight (see `computeCustomFireTime`). */
+const NAMED_WINDOWS: Record<CopyWindow, { start: number; end: number }> = {
   morning: { start: 7, end: 10 },
   afternoon: { start: 12, end: 17 },
   night: { start: 20, end: 23 },
 };
 
-const WINDOW_ORDER: ReminderWindow[] = ["morning", "afternoon", "night"];
+const WINDOW_ORDER: CopyWindow[] = ["morning", "afternoon", "night"];
 
 /** Pick a random minute (0-59) inside the half-open [start, end)
  *  window in device-local time. Returns the resulting Date. */
 function randomTimeInWindow(
   base: Date,
-  window: ReminderWindow,
+  window: CopyWindow,
 ): Date {
-  const { start, end } = WINDOWS[window];
+  const { start, end } = NAMED_WINDOWS[window];
   // Random hour in [start, end). When end === start + 1 this is a
   // single hour and the math collapses to that one hour, which is
   // intentional — the windows above all span at least 3 hours.
@@ -337,9 +355,10 @@ function randomTimeInWindow(
 }
 
 /**
- * Compute the next eligible reminder fire time + window, given the
- * current device-local time, whether the user has already listened
- * today, and the user's preferred window.
+ * Compute the next eligible reminder fire time + copy window for the
+ * three named windows, given the current device-local time, whether
+ * the user has already listened today, and the user's preferred
+ * named window.
  *
  *   • Always schedule into the user's preferred window.
  *   • If the user has NOT listened today and `now` is before the
@@ -347,13 +366,13 @@ function randomTimeInWindow(
  *   • Otherwise (already listened, or past today's preferred window)
  *     schedule for tomorrow's preferred window.
  */
-function computeNextWindow(
+function computeNextNamedWindow(
   now: Date,
   alreadyListenedToday: boolean,
-  preferredWindow: ReminderWindow,
-): { fireAt: Date; window: ReminderWindow } {
+  preferredWindow: CopyWindow,
+): { fireAt: Date; window: CopyWindow } {
   const hour = now.getHours();
-  const { end } = WINDOWS[preferredWindow];
+  const { end } = NAMED_WINDOWS[preferredWindow];
   if (!alreadyListenedToday && hour < end) {
     const fireAt = randomTimeInWindow(now, preferredWindow);
     // If the random minute landed in the past (e.g. now=08:30,
@@ -375,6 +394,37 @@ function computeNextWindow(
   tomorrow.setDate(tomorrow.getDate() + 1);
   const fireAt = randomTimeInWindow(tomorrow, preferredWindow);
   return { fireAt, window: preferredWindow };
+}
+
+/**
+ * Compute the next fire time when the user has chosen a precise
+ * custom time (Task #586). Unlike the named windows there's no
+ * randomization — the reminder always lands exactly at the user's
+ * picked HH:MM. If the user already listened today, or if today's
+ * fire time has already passed, we schedule for tomorrow's same
+ * HH:MM. The copy pool is derived from the hour so a 7:15am pick
+ * still gets morning-flavored copy.
+ */
+function computeCustomFireTime(
+  now: Date,
+  alreadyListenedToday: boolean,
+  customMinutes: number,
+): { fireAt: Date; window: CopyWindow } {
+  const safe = Math.max(0, Math.min(1439, Math.floor(customMinutes)));
+  const targetHour = Math.floor(safe / 60);
+  const targetMinute = safe % 60;
+  const todayFire = new Date(now);
+  todayFire.setHours(targetHour, targetMinute, 0, 0);
+  let fireAt: Date;
+  if (!alreadyListenedToday && todayFire.getTime() > now.getTime()) {
+    fireAt = todayFire;
+  } else {
+    const tomorrow = new Date(now);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    tomorrow.setHours(targetHour, targetMinute, 0, 0);
+    fireAt = tomorrow;
+  }
+  return { fireAt, window: customMinutesToCopyWindow(safe) };
 }
 
 /** Cancel every pending local notification owned by the smart-reminder
@@ -466,7 +516,14 @@ export async function setRemindersEnabled(enabled: boolean): Promise<void> {
 export async function getReminderWindow(): Promise<ReminderWindow> {
   try {
     const v = await AsyncStorage.getItem(KEY_REMINDER_WINDOW);
-    if (v === "morning" || v === "afternoon" || v === "night") return v;
+    if (
+      v === "morning" ||
+      v === "afternoon" ||
+      v === "night" ||
+      v === "custom"
+    ) {
+      return v;
+    }
     return "morning";
   } catch {
     return "morning";
@@ -475,10 +532,24 @@ export async function getReminderWindow(): Promise<ReminderWindow> {
 
 export async function setReminderWindow(
   window: ReminderWindow,
-  opts?: { hasOwnVoice?: boolean },
+  opts?: { hasOwnVoice?: boolean; customTimeMinutes?: number },
 ): Promise<void> {
   try {
     await AsyncStorage.setItem(KEY_REMINDER_WINDOW, window);
+    // When switching to custom, allow the caller to atomically
+    // persist the freshly-picked time alongside the window flip so
+    // the scheduler reads a consistent pair on the immediate
+    // reschedule below. When `customTimeMinutes` is omitted (e.g.
+    // re-selecting "custom" without changing the time), we keep
+    // whatever value was previously persisted.
+    if (window === "custom" && typeof opts?.customTimeMinutes === "number") {
+      await AsyncStorage.setItem(
+        KEY_REMINDER_CUSTOM_TIME,
+        String(
+          Math.max(0, Math.min(1439, Math.floor(opts.customTimeMinutes))),
+        ),
+      );
+    }
   } catch {
     // best effort
   }
@@ -486,6 +557,47 @@ export async function setReminderWindow(
   // waiting for the next foreground transition. If the user is opted
   // out (or OS permission is denied) `scheduleNextSmartReminder`
   // safely no-ops after cancelling any stale pending reminder.
+  await scheduleNextSmartReminder({
+    hasOwnVoice: Boolean(opts?.hasOwnVoice),
+  });
+}
+
+/**
+ * Read the persisted custom reminder time as minutes-from-midnight
+ * (Task #586). Returns the documented `DEFAULT_CUSTOM_REMINDER_MINUTES`
+ * (7:00am → 420) when unset, unreadable, or out of range so the
+ * Profile UI always has a sensible value to seed the time picker
+ * with on the first tap of "Custom".
+ */
+export async function getReminderCustomTime(): Promise<number> {
+  try {
+    const v = await AsyncStorage.getItem(KEY_REMINDER_CUSTOM_TIME);
+    if (v === null) return DEFAULT_CUSTOM_REMINDER_MINUTES;
+    const n = Number(v);
+    if (!Number.isFinite(n)) return DEFAULT_CUSTOM_REMINDER_MINUTES;
+    const safe = Math.max(0, Math.min(1439, Math.floor(n)));
+    return safe;
+  } catch {
+    return DEFAULT_CUSTOM_REMINDER_MINUTES;
+  }
+}
+
+/**
+ * Persist the custom reminder time as minutes-from-midnight without
+ * also flipping the window. Used when the user picks a new time while
+ * already on the "custom" window. Always followed by an immediate
+ * reschedule so the next reminder lands at the freshly chosen time.
+ */
+export async function setReminderCustomTime(
+  minutes: number,
+  opts?: { hasOwnVoice?: boolean },
+): Promise<void> {
+  const safe = Math.max(0, Math.min(1439, Math.floor(minutes)));
+  try {
+    await AsyncStorage.setItem(KEY_REMINDER_CUSTOM_TIME, String(safe));
+  } catch {
+    // best effort
+  }
   await scheduleNextSmartReminder({
     hasOwnVoice: Boolean(opts?.hasOwnVoice),
   });
@@ -637,11 +749,18 @@ export async function scheduleNextSmartReminder(opts: {
     const now = new Date();
     const listenedToday = await hasListenedToday(now);
     const preferredWindow = await getReminderWindow();
-    const { fireAt, window } = computeNextWindow(
-      now,
-      listenedToday,
-      preferredWindow,
-    );
+    // For named windows we randomize the minute inside the window;
+    // for `custom` we fire at exactly the user's picked time. Either
+    // way, `window` here is the *copy* window (one of the three
+    // pools) so the existing `pickMessage` call below stays simple.
+    const { fireAt, window } =
+      preferredWindow === "custom"
+        ? computeCustomFireTime(
+            now,
+            listenedToday,
+            await getReminderCustomTime(),
+          )
+        : computeNextNamedWindow(now, listenedToday, preferredWindow);
     const missed = await consecutiveMissedDays(now);
     // Brand new user (never listened) → standard time-of-day copy.
     // Returning user with 3+ missed days → reactivation pool.

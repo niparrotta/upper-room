@@ -79,10 +79,12 @@ import {
   isApiHttpError,
 } from "@/services/api";
 import {
+  getPushReminderCustomTime,
   getPushReminderTime,
   getPushRemindersPreference,
   setMarketingEmailConsent,
   setProductEmailConsent,
+  setPushReminderCustomTime,
   setPushReminderTime,
   setPushRemindersEnabled,
 } from "@/services/userPreferences";
@@ -105,8 +107,13 @@ import {
 import {
   PROFILE_REMINDERS_COPY,
   REMINDER_WINDOW_LABELS,
+  formatReminderClock,
   type ReminderWindow,
 } from "@/services/notificationsCopy";
+import DateTimePicker, {
+  DateTimePickerAndroid,
+  type DateTimePickerEvent,
+} from "@react-native-community/datetimepicker";
 
 // LayoutAnimation needs to be opted in on Android so the collapsible
 // Owner Tools disclosure animates smoothly (no-op on iOS, idempotent
@@ -1125,6 +1132,17 @@ export default function ProfileScreen() {
   const [reminderWindow, setReminderWindowState] =
     useState<ReminderWindow>("morning");
   const [windowBusy, setWindowBusy] = useState(false);
+  // Custom-time state (Task #586). Stored as minutes-from-midnight so
+  // we can format / persist it without juggling Date objects in
+  // component state. Default 7:00am matches the default the
+  // notifications service falls back to before the user picks once.
+  const [customMinutes, setCustomMinutes] = useState<number>(7 * 60);
+  // iOS shows an inline modal-style picker when this is true; on
+  // Android we open the picker imperatively via
+  // `DateTimePickerAndroid.open` so this state is only meaningful on
+  // iOS. Web has no native picker — the chip is hidden alongside the
+  // rest of the reminder UI on web.
+  const [iosTimePickerOpen, setIosTimePickerOpen] = useState(false);
   const [pushStatus, setPushStatus] = useState<
     "granted" | "denied" | "undetermined"
   >("undetermined");
@@ -1134,16 +1152,18 @@ export default function ProfileScreen() {
     if (Platform.OS === "web") return;
     let cancelled = false;
     (async () => {
-      const [pref, status, window] = await Promise.all([
+      const [pref, status, window, customTime] = await Promise.all([
         getPushRemindersPreference(),
         getNotificationPermissionStatus(),
         getPushReminderTime(),
+        getPushReminderCustomTime(),
       ]);
       if (cancelled) return;
       const effectiveOn =
         (pref === "unset" || pref === "on") && status === "granted";
       setRemindersOn(effectiveOn);
       setReminderWindowState(window);
+      setCustomMinutes(customTime);
       setPushStatus(
         status === "granted"
           ? "granted"
@@ -1292,9 +1312,90 @@ export default function ProfileScreen() {
     [token, consentBusy, emailConsent, setUser],
   );
 
+  // Persist a freshly-picked custom time (Task #586). Always flips
+  // the active window to "custom" since the only way into this code
+  // path is the user confirming a value in the time picker. Roll the
+  // optimistic state back if the persistence call rejects so the
+  // chip's label and the persisted value stay in sync.
+  const persistCustomTime = useCallback(
+    async (minutes: number) => {
+      const previousMinutes = customMinutes;
+      const previousWindow = reminderWindow;
+      setCustomMinutes(minutes);
+      setReminderWindowState("custom");
+      setWindowBusy(true);
+      try {
+        await setPushReminderTime("custom", {
+          hasOwnVoice,
+          customTimeMinutes: minutes,
+        });
+      } catch {
+        setCustomMinutes(previousMinutes);
+        setReminderWindowState(previousWindow);
+      } finally {
+        setWindowBusy(false);
+      }
+    },
+    [customMinutes, hasOwnVoice, reminderWindow],
+  );
+
+  // Open the OS time picker. iOS renders an inline modal-style
+  // picker via `<DateTimePicker display="spinner">`; Android opens
+  // its native dialog imperatively and reports the chosen value
+  // back through `onChange`. On both platforms we treat "set"
+  // events that supply a Date as a confirmation and persist; cancel
+  // / dismiss leaves the previous value untouched.
+  const openCustomTimePicker = useCallback(() => {
+    if (Platform.OS === "web") return;
+    Haptics.selectionAsync();
+    const seed = new Date();
+    seed.setHours(Math.floor(customMinutes / 60), customMinutes % 60, 0, 0);
+    if (Platform.OS === "android") {
+      DateTimePickerAndroid.open({
+        value: seed,
+        mode: "time",
+        is24Hour: false,
+        onChange: (event: DateTimePickerEvent, date?: Date) => {
+          if (event.type !== "set" || !date) return;
+          const minutes = date.getHours() * 60 + date.getMinutes();
+          void persistCustomTime(minutes);
+        },
+      });
+      return;
+    }
+    setIosTimePickerOpen(true);
+  }, [customMinutes, persistCustomTime]);
+
+  // iOS-only confirm handler. On iOS the spinner picker emits a
+  // `set` event for every wheel change, so we don't persist on each
+  // tick — the user taps the explicit "Done" row to commit the
+  // current spinner value, and "Cancel" closes without saving.
+  const [iosDraftMinutes, setIosDraftMinutes] = useState<number>(7 * 60);
+  useEffect(() => {
+    if (iosTimePickerOpen) {
+      setIosDraftMinutes(customMinutes);
+    }
+  }, [iosTimePickerOpen, customMinutes]);
+
+  const handleIosConfirm = useCallback(() => {
+    setIosTimePickerOpen(false);
+    void persistCustomTime(iosDraftMinutes);
+  }, [iosDraftMinutes, persistCustomTime]);
+
+  const handleIosCancel = useCallback(() => {
+    setIosTimePickerOpen(false);
+  }, []);
+
   const handleSelectWindow = useCallback(
     async (next: ReminderWindow) => {
       if (windowBusy) return;
+      // Tapping the "Custom" chip — whether it's already active or
+      // not — should always re-open the time picker so the user can
+      // tweak the time without first switching windows.
+      if (next === "custom") {
+        openCustomTimePicker();
+        return;
+      }
       if (next === reminderWindow) return;
       Haptics.selectionAsync();
       const previous = reminderWindow;
@@ -1308,7 +1409,7 @@ export default function ProfileScreen() {
         setWindowBusy(false);
       }
     },
-    [hasOwnVoice, reminderWindow, windowBusy],
+    [hasOwnVoice, openCustomTimePicker, reminderWindow, windowBusy],
   );
 
   const isOwner = isOwnerEmail(user?.email);
@@ -1613,8 +1714,13 @@ export default function ProfileScreen() {
         ? "Your voice library is complete"
         : "Your voice library";
 
-  // Reminder window short label for the chip.
-  const windowChipTitle = REMINDER_WINDOW_LABELS[reminderWindow]?.title ?? "";
+  // Reminder window short label for the chip / status hint. For
+  // "custom" we substitute the user's picked time so the chip reads
+  // e.g. "Custom 7:15am" once selected (Task #586).
+  const windowChipTitle =
+    reminderWindow === "custom"
+      ? `Custom ${formatReminderClock(customMinutes)}`
+      : REMINDER_WINDOW_LABELS[reminderWindow]?.title ?? "";
 
   // Version string for the legal footer.
   const appVersion =
@@ -2347,14 +2453,37 @@ export default function ProfileScreen() {
 
                     {/* Time-of-day chips. Always reachable so a user can
                         change windows even if reminders are momentarily
-                        off; selecting one persists immediately. */}
+                        off; selecting one persists immediately. The
+                        fourth "Custom" chip (Task #586) opens the OS
+                        time picker; once a time is chosen its label
+                        updates to "Custom 7:15am". */}
                     {remindersOn ? (
                       <View style={styles.windowChips}>
                         {(
-                          ["morning", "afternoon", "night"] as ReminderWindow[]
+                          [
+                            "morning",
+                            "afternoon",
+                            "night",
+                            "custom",
+                          ] as ReminderWindow[]
                         ).map((w) => {
                           const active = reminderWindow === w;
+                          const isCustom = w === "custom";
                           const label = REMINDER_WINDOW_LABELS[w];
+                          // Custom chip shows the picked clock time
+                          // when active so users can see what they
+                          // chose at a glance; falls back to the
+                          // "Custom…" call-to-action otherwise.
+                          const chipText = isCustom
+                            ? active
+                              ? `Custom ${formatReminderClock(customMinutes)}`
+                              : "Custom…"
+                            : label.title;
+                          const a11yLabel = isCustom
+                            ? active
+                              ? `Change custom reminder time, currently ${formatReminderClock(customMinutes)}`
+                              : "Pick a custom reminder time"
+                            : `Set reminder time to ${label.title} ${label.range}`;
                           return (
                             <Pressable
                               key={w}
@@ -2362,7 +2491,7 @@ export default function ProfileScreen() {
                               disabled={windowBusy}
                               accessibilityRole="button"
                               accessibilityState={{ selected: active }}
-                              accessibilityLabel={`Set reminder time to ${label.title} ${label.range}`}
+                              accessibilityLabel={a11yLabel}
                               style={({ pressed }) => [
                                 styles.windowChip,
                                 {
@@ -2387,11 +2516,99 @@ export default function ProfileScreen() {
                                   },
                                 ]}
                               >
-                                {label.title}
+                                {chipText}
                               </Text>
                             </Pressable>
                           );
                         })}
+                      </View>
+                    ) : null}
+
+                    {/* iOS inline time picker (Task #586). Rendered as
+                        a small Cancel/Done strip + spinner directly
+                        below the chips so the picker doesn't push the
+                        rest of Preferences off-screen. Android uses
+                        the imperative `DateTimePickerAndroid.open`
+                        modal instead and never renders this block. */}
+                    {Platform.OS === "ios" && iosTimePickerOpen ? (
+                      <View
+                        style={[
+                          styles.iosPickerBlock,
+                          {
+                            backgroundColor: "rgba(255,255,255,0.04)",
+                            borderColor: "rgba(212,176,113,0.40)",
+                          },
+                        ]}
+                      >
+                        <View style={styles.iosPickerActions}>
+                          <Pressable
+                            onPress={handleIosCancel}
+                            accessibilityRole="button"
+                            accessibilityLabel="Cancel custom reminder time"
+                            hitSlop={8}
+                            style={({ pressed }) => ({
+                              opacity: pressed ? 0.6 : 1,
+                            })}
+                          >
+                            <Text
+                              style={[
+                                styles.iosPickerActionText,
+                                {
+                                  color: colors.creamMuted,
+                                  fontFamily: "Inter_500Medium",
+                                },
+                              ]}
+                            >
+                              Cancel
+                            </Text>
+                          </Pressable>
+                          <Pressable
+                            onPress={handleIosConfirm}
+                            accessibilityRole="button"
+                            accessibilityLabel="Save custom reminder time"
+                            hitSlop={8}
+                            style={({ pressed }) => ({
+                              opacity: pressed ? 0.6 : 1,
+                            })}
+                          >
+                            <Text
+                              style={[
+                                styles.iosPickerActionText,
+                                {
+                                  color: colors.gold,
+                                  fontFamily: "Inter_600SemiBold",
+                                },
+                              ]}
+                            >
+                              Done
+                            </Text>
+                          </Pressable>
+                        </View>
+                        <DateTimePicker
+                          value={(() => {
+                            const d = new Date();
+                            d.setHours(
+                              Math.floor(iosDraftMinutes / 60),
+                              iosDraftMinutes % 60,
+                              0,
+                              0,
+                            );
+                            return d;
+                          })()}
+                          mode="time"
+                          display="spinner"
+                          onChange={(
+                            _event: DateTimePickerEvent,
+                            date?: Date,
+                          ) => {
+                            if (!date) return;
+                            setIosDraftMinutes(
+                              date.getHours() * 60 + date.getMinutes(),
+                            );
+                          }}
+                          themeVariant="dark"
+                          style={styles.iosPicker}
+                        />
                       </View>
                     ) : null}
 
@@ -2568,8 +2785,9 @@ export default function ProfileScreen() {
                       },
                     ]}
                   >
-                    Reminders set for the {windowChipTitle.toLowerCase()}{" "}
-                    window.
+                    {reminderWindow === "custom"
+                      ? `Reminders set for ${formatReminderClock(customMinutes)} each day.`
+                      : `Reminders set for the ${windowChipTitle.toLowerCase()} window.`}
                   </Text>
                 ) : null}
               </View>
@@ -3613,6 +3831,32 @@ const styles = StyleSheet.create({
   windowChipText: {
     fontSize: 12,
     letterSpacing: 0.2,
+  },
+
+  // iOS inline custom-time picker. Wraps the spinner in a small
+  // bordered card with a Cancel/Done action strip on top so the
+  // picker visually belongs to the reminder section instead of
+  // floating untethered. Android never renders this — it uses the
+  // imperative `DateTimePickerAndroid` modal.
+  iosPickerBlock: {
+    marginTop: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    paddingBottom: 0,
+  },
+  iosPickerActions: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingVertical: 6,
+  },
+  iosPickerActionText: {
+    fontSize: 14,
+    letterSpacing: 0.2,
+  },
+  iosPicker: {
+    alignSelf: "stretch",
   },
 
   // Default voice segmented control row.
