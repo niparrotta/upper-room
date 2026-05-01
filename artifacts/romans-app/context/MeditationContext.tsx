@@ -60,7 +60,9 @@ import {
   countAvailableCustomAudio,
   downloadAndSaveCustomAudio,
   generateAndSaveCustomAudio,
+  getCustomVoiceTimings,
   getCustomVoiceUri,
+  getDefaultVoiceTimings,
   getDefaultVoiceUri,
   listServerAudioForVoice,
   meditationVersion,
@@ -74,6 +76,7 @@ import {
   type DefaultVoice,
   type VoicePreference,
 } from "@/services/bundledAudio";
+import type { WordTimingsPayload } from "@/services/wordTimings";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -160,6 +163,16 @@ interface MeditationContextType {
   playbackPositionMs: number;
   /** Read-only duration of the current track, in ms. 0 until known. */
   playbackDurationMs: number;
+
+  /**
+   * Read-along word timings for the currently-loaded track (Task #537),
+   * or `null` when no track is loaded OR no timings file is available
+   * for that track's voice/text combination. The player uses this to
+   * highlight one word at a time in sync with the spoken audio; when
+   * `null` it falls back to the legacy proportional-by-character
+   * highlighter so playback never blocks on missing timings.
+   */
+  currentTrackTimings: WordTimingsPayload | null;
 
   currentQueue: number[];
 
@@ -1343,6 +1356,12 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
   const [playbackNotice, setPlaybackNotice] = useState("");
   const [playbackPositionMs, setPlaybackPositionMs] = useState(0);
   const [playbackDurationMs, setPlaybackDurationMs] = useState(0);
+  // Read-along word timings for the active track (Task #537). Reset to
+  // null whenever the track changes; populated asynchronously by the
+  // resolver effect below from disk cache, the bundled JSON sibling,
+  // or the network endpoint (in that order).
+  const [currentTrackTimings, setCurrentTrackTimings] =
+    useState<WordTimingsPayload | null>(null);
   // Task #389 — "timed" loop mode session state.
   const [timedDurationMin, setTimedDurationMinState] = useState<number>(
     DEFAULT_TIMED_DURATION_MIN,
@@ -5032,6 +5051,60 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
     return MEDITATIONS[currentMeditationIndex] ?? null;
   }, [currentMeditationIndex]);
 
+  // Read-along word timings resolver (Task #537). Whenever the active
+  // track changes — including switches between custom and bundled
+  // narrators driven by the same effect that picks the audio URI in
+  // `resolveMeditationUri` — we kick off a best-effort async fetch for
+  // the matching `.timings.json`. The resolver mirrors the audio
+  // resolution order: in-memory → disk cache → bundled JSON sibling
+  // → network endpoint. Cancellation via the local `cancelled` flag
+  // makes sure a stale fetch from the previous track never overwrites
+  // the timings of the current one.
+  useEffect(() => {
+    let cancelled = false;
+    setCurrentTrackTimings(null);
+    if (!currentTrack) return;
+    const meditation = currentTrack;
+    const dv = defaultVoiceRef.current;
+    const pref = voicePreferenceRef.current;
+    const wantsBundled = pref === "female" || pref === "male";
+    const bundledVoice: DefaultVoice = wantsBundled ? pref : dv;
+    const allowCustomFor =
+      !wantsBundled &&
+      !!customVoiceIdRef.current &&
+      (chosenMeditationIdRef.current === meditation.id ||
+        isOwnerRef.current ||
+        isPremiumRef.current);
+    const playableVoiceId = allowCustomFor
+      ? availableCustomIdsRef.current.get(meditation.id) ?? null
+      : null;
+    const token = tokenRef.current;
+    void (async () => {
+      try {
+        const timings = playableVoiceId
+          ? await getCustomVoiceTimings(
+              meditation.id,
+              playableVoiceId,
+              meditation.textVersion,
+              token,
+            )
+          : await getDefaultVoiceTimings(
+              meditation.id,
+              bundledVoice,
+              meditation.textVersion,
+              token,
+            );
+        if (!cancelled) setCurrentTrackTimings(timings);
+      } catch (err) {
+        if (!cancelled) setCurrentTrackTimings(null);
+        console.warn("[Audio] timings resolve failed:", err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentTrack]);
+
   const nextTrack = useMemo<Meditation | null>(() => {
     if (currentQueue.length === 0 || currentMeditationIndex < 0) return null;
     const pos = currentQueue.indexOf(currentMeditationIndex);
@@ -5064,6 +5137,7 @@ export function MeditationProvider({ children }: { children: React.ReactNode }) 
         preparingTitle,
         playbackPositionMs,
         playbackDurationMs,
+        currentTrackTimings,
         currentQueue,
         startQueue,
         stopPlayback,

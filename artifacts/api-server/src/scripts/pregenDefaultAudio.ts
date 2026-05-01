@@ -46,7 +46,9 @@ import { SEED_MEDITATIONS } from "../lib/meditationSeed";
 import {
   defaultAudioExists,
   downloadDefaultAudio,
+  downloadDefaultTimings,
   uploadDefaultAudio,
+  uploadDefaultTimings,
   type DefaultVoiceType,
 } from "../lib/defaultAudioStore";
 
@@ -135,6 +137,20 @@ function bundlePathFor(
   return path.join(BUNDLED_AUDIO_DIR, `${meditationId}_${voiceType}.mp3`);
 }
 
+// Read-along word-timings sibling for a bundled MP3 (Task #537).
+// Lives next to the audio under `<id>_<voice>.timings.json` so the
+// Expo app can require it via the same `BUNDLE` map without an extra
+// network round-trip on first play of a free meditation.
+function bundleTimingsPathFor(
+  meditationId: string,
+  voiceType: DefaultVoiceType,
+): string {
+  return path.join(
+    BUNDLED_AUDIO_DIR,
+    `${meditationId}_${voiceType}.timings.json`,
+  );
+}
+
 /**
  * Render one (meditation × voice) tuple end-to-end:
  *   - cloud-existence check (skip if present)
@@ -152,9 +168,21 @@ async function processTuple(
   const bundlePath = meditation.isFree
     ? bundlePathFor(meditation.id, voiceType)
     : null;
+  const bundleTimingsPath = meditation.isFree
+    ? bundleTimingsPathFor(meditation.id, voiceType)
+    : null;
   const bundleNeeded = !!bundlePath && !fs.existsSync(bundlePath);
+  // Timings sibling (Task #537) — also "needed" when missing from the
+  // bundle for a free meditation, even if the MP3 is already there.
+  // This handles the upgrade case: a free meditation already had its
+  // bundled MP3 written by an earlier (pre-task-537) deploy, but no
+  // timings file exists yet — re-running the script must rehydrate
+  // the timings sibling without re-rendering the audio.
+  const bundleTimingsNeeded =
+    !!bundleTimingsPath && !fs.existsSync(bundleTimingsPath);
 
-  // Skip if already in cloud storage AND (not free OR bundle file present).
+  // Skip if already in cloud storage AND (not free OR both bundle
+  // siblings present).
   const existsInCloud = await defaultAudioExists({
     voiceType,
     meditationId: meditation.id,
@@ -162,7 +190,7 @@ async function processTuple(
     log,
   });
 
-  if (existsInCloud && !bundleNeeded) {
+  if (existsInCloud && !bundleNeeded && !bundleTimingsNeeded) {
     log.info(
       { meditationId: meditation.id, voiceType, textHash },
       "skip — cloud hit (and bundle present if free)",
@@ -179,6 +207,7 @@ async function processTuple(
   // Need bytes — either from cloud (if it exists and we only need to
   // re-hydrate the bundle) or from a fresh ElevenLabs render.
   let bytes: Buffer | null = null;
+  let timings: unknown | null = null;
   let didRender = false;
 
   if (existsInCloud) {
@@ -193,6 +222,18 @@ async function processTuple(
         { meditationId: meditation.id, voiceType },
         "cloud reported existence but download returned null — falling through to ElevenLabs",
       );
+    } else {
+      // The audio is already cloud-cached so we did NOT pay ElevenLabs
+      // again — pull any prior-deploy timings sibling so we can still
+      // hydrate the bundle. A `null` here just means a pre-task-537
+      // render has no companion timings yet; the bundle write loop
+      // below will simply skip the timings file in that case.
+      timings = await downloadDefaultTimings({
+        voiceType,
+        meditationId: meditation.id,
+        textHash,
+        log,
+      });
     }
   }
 
@@ -259,6 +300,7 @@ async function processTuple(
     }
 
     bytes = tts.bytes;
+    timings = tts.timings;
     didRender = true;
 
     const uploaded = await uploadDefaultAudio({
@@ -281,6 +323,21 @@ async function processTuple(
         outcome: "failed",
         reason: "upload_failed",
       };
+    }
+
+    // Read-along word timings (Task #537) — best-effort sibling
+    // upload. A failure here MUST NOT flip the tuple to "failed":
+    // the audio MP3 already uploaded successfully and the player
+    // gracefully falls back to the proportional-split highlighter
+    // when the timings file is absent.
+    if (timings) {
+      await uploadDefaultTimings({
+        voiceType,
+        meditationId: meditation.id,
+        textHash,
+        timings,
+        log,
+      });
     }
   }
 
@@ -317,6 +374,35 @@ async function processTuple(
       log.warn(
         { err, meditationId: meditation.id, voiceType, bundlePath },
         "bundle write failed (cloud upload still ok)",
+      );
+    }
+  }
+
+  // Bundled timings sibling (Task #537) — written whenever we have
+  // timings data AND either the audio bundle was just written or the
+  // timings file is missing on disk. Best-effort: a failure here is
+  // logged but never flips the tuple to "failed" — the player simply
+  // falls back to proportional-split highlighting for that asset.
+  if (
+    bundleTimingsPath &&
+    timings &&
+    (bundled || bundleTimingsNeeded || didRender)
+  ) {
+    try {
+      fs.mkdirSync(path.dirname(bundleTimingsPath), { recursive: true });
+      fs.writeFileSync(
+        bundleTimingsPath,
+        JSON.stringify(timings),
+        "utf8",
+      );
+      log.info(
+        { meditationId: meditation.id, voiceType, bundleTimingsPath },
+        "wrote bundled timings",
+      );
+    } catch (err) {
+      log.warn(
+        { err, meditationId: meditation.id, voiceType, bundleTimingsPath },
+        "bundle timings write failed (audio still ok)",
       );
     }
   }

@@ -24,14 +24,21 @@ import { Platform } from "react-native";
 
 import {
   BASE_URL,
+  apiFetchDefaultTimings,
   apiFetchUserAudio,
+  apiFetchUserTimings,
   apiGenerateAudio,
   apiListUserAudio,
 } from "@/services/api";
 import {
-  type DefaultVoice,
+  getBundledTimings,
   getBundledAudioUri,
+  type DefaultVoice,
 } from "@/services/bundledAudio";
+import {
+  isValidWordTimingsPayload,
+  type WordTimingsPayload,
+} from "@/services/wordTimings";
 
 export type VoiceType = "female" | "male" | "custom";
 
@@ -169,6 +176,140 @@ export async function getDefaultVoiceUri(
       `[AudioGen] Network fallback failed for ${meditationId}/${voice}:`,
       err,
     );
+  }
+  return null;
+}
+
+// ─── Read-along word timings — disk-cached + bundled-first (Task #537) ──
+
+const WEB_TIMINGS_PREFIX = "romans_timings_";
+
+const _memTimingsCache: Record<string, WordTimingsPayload> = {};
+
+async function _nativeTimingsPath(cacheKey: string): Promise<string> {
+  const dir = (FS.documentDirectory ?? "") + "romans_audio/";
+  const info = await FS.getInfoAsync(dir);
+  if (!info.exists) {
+    await FS.makeDirectoryAsync(dir, { intermediates: true });
+  }
+  return dir + cacheKey + ".timings.json";
+}
+
+async function readSavedTimings(
+  cacheKey: string,
+): Promise<WordTimingsPayload | null> {
+  if (_memTimingsCache[cacheKey]) return _memTimingsCache[cacheKey];
+  if (Platform.OS === "web") {
+    try {
+      const stored = localStorage.getItem(WEB_TIMINGS_PREFIX + cacheKey);
+      if (stored) {
+        const parsed = JSON.parse(stored) as unknown;
+        if (isValidWordTimingsPayload(parsed)) {
+          _memTimingsCache[cacheKey] = parsed;
+          return parsed;
+        }
+      }
+    } catch {}
+    return null;
+  }
+  try {
+    const path = await _nativeTimingsPath(cacheKey);
+    const info = await FS.getInfoAsync(path);
+    if (!info.exists) return null;
+    const text = await FS.readAsStringAsync(path);
+    const parsed = JSON.parse(text) as unknown;
+    if (isValidWordTimingsPayload(parsed)) {
+      _memTimingsCache[cacheKey] = parsed;
+      return parsed;
+    }
+  } catch {}
+  return null;
+}
+
+async function saveTimings(
+  cacheKey: string,
+  payload: WordTimingsPayload,
+): Promise<void> {
+  _memTimingsCache[cacheKey] = payload;
+  const json = JSON.stringify(payload);
+  if (Platform.OS === "web") {
+    try {
+      localStorage.setItem(WEB_TIMINGS_PREFIX + cacheKey, json);
+    } catch {}
+    return;
+  }
+  try {
+    const path = await _nativeTimingsPath(cacheKey);
+    await FS.writeAsStringAsync(path, json);
+  } catch (err) {
+    console.warn(`[AudioGen] timings disk save failed for ${cacheKey}:`, err);
+  }
+}
+
+/**
+ * Resolve word-level timings for a default-voice render.
+ *
+ * Resolution order (mirrors `getDefaultVoiceUri`):
+ *   1. In-memory cache (instant on repeat plays).
+ *   2. Disk cache under the audio cache key + ".timings.json".
+ *   3. Bundled JSON sibling shipped with the Expo bundle.
+ *   4. Network: GET /api/meditations/:id/audio/:voice/timings.
+ *
+ * Returns `null` when every layer fails — the player falls back to the
+ * proportional-by-character highlighter so playback never blocks on
+ * the timings file being missing.
+ */
+export async function getDefaultVoiceTimings(
+  meditationId: string,
+  voice: DefaultVoice,
+  textVersion: string,
+  token: string | null,
+): Promise<WordTimingsPayload | null> {
+  const cacheKey = audioCacheKey(meditationId, voice, textVersion);
+  const cached = await readSavedTimings(cacheKey);
+  if (cached) return cached;
+
+  const bundled = await getBundledTimings(meditationId, voice);
+  if (bundled) {
+    await saveTimings(cacheKey, bundled);
+    return bundled;
+  }
+
+  if (!token) return null;
+  const remote = await apiFetchDefaultTimings(token, meditationId, voice);
+  if (remote) {
+    await saveTimings(cacheKey, remote);
+    return remote;
+  }
+  return null;
+}
+
+/**
+ * Resolve word-level timings for a custom-voice render. There are no
+ * bundled custom-voice timings (custom audio is per-user), so this
+ * checks the disk cache first then falls back to the user-audio
+ * endpoint. Same null contract as `getDefaultVoiceTimings`.
+ */
+export async function getCustomVoiceTimings(
+  meditationId: string,
+  customVoiceId: string,
+  textVersion: string,
+  token: string | null,
+): Promise<WordTimingsPayload | null> {
+  const cacheKey = audioCacheKey(
+    meditationId,
+    "custom",
+    textVersion,
+    customVoiceId,
+  );
+  const cached = await readSavedTimings(cacheKey);
+  if (cached) return cached;
+
+  if (!token) return null;
+  const remote = await apiFetchUserTimings(token, meditationId);
+  if (remote) {
+    await saveTimings(cacheKey, remote);
+    return remote;
   }
   return null;
 }
@@ -690,8 +831,17 @@ export async function purgeOldCustomAudio(
       const remove: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
-        if (!key || !key.startsWith(WEB_AUDIO_PREFIX)) continue;
-        const cacheKey = key.slice(WEB_AUDIO_PREFIX.length);
+        if (!key) continue;
+        // Walk both audio AND timings prefixes — the cache-key portion
+        // after the prefix is the same for both, so we evict them as a
+        // pair (Task #537).
+        let cacheKey: string | null = null;
+        if (key.startsWith(WEB_AUDIO_PREFIX)) {
+          cacheKey = key.slice(WEB_AUDIO_PREFIX.length);
+        } else if (key.startsWith(WEB_TIMINGS_PREFIX)) {
+          cacheKey = key.slice(WEB_TIMINGS_PREFIX.length);
+        }
+        if (!cacheKey) continue;
         const parts = cacheKey.split("_");
         const voiceSlot = parts[1];
         if (
@@ -705,7 +855,11 @@ export async function purgeOldCustomAudio(
       }
       for (const k of remove) {
         localStorage.removeItem(k);
-        delete _memCache[k.slice(WEB_AUDIO_PREFIX.length)];
+        if (k.startsWith(WEB_AUDIO_PREFIX)) {
+          delete _memCache[k.slice(WEB_AUDIO_PREFIX.length)];
+        } else if (k.startsWith(WEB_TIMINGS_PREFIX)) {
+          delete _memTimingsCache[k.slice(WEB_TIMINGS_PREFIX.length)];
+        }
       }
     } catch {}
   } else {
@@ -715,8 +869,17 @@ export async function purgeOldCustomAudio(
       if (!info.exists) return;
       const files = await FS.readDirectoryAsync(dir);
       for (const file of files) {
-        if (!file.endsWith(".mp3")) continue;
-        const cacheKey = file.slice(0, -4);
+        // Strip whichever known suffix is present — `.mp3` for the
+        // rendered audio or `.timings.json` for the read-along sibling
+        // (Task #537). The cache-key portion of both file types is the
+        // same, so we evict them in lockstep.
+        let cacheKey: string | null = null;
+        if (file.endsWith(".timings.json")) {
+          cacheKey = file.slice(0, -".timings.json".length);
+        } else if (file.endsWith(".mp3")) {
+          cacheKey = file.slice(0, -4);
+        }
+        if (!cacheKey) continue;
         const parts = cacheKey.split("_");
         const voiceSlot = parts[1];
         if (
@@ -726,7 +889,11 @@ export async function purgeOldCustomAudio(
           !keep.has(voiceSlot)
         ) {
           await FS.deleteAsync(dir + file, { idempotent: true });
-          delete _memCache[cacheKey];
+          if (file.endsWith(".timings.json")) {
+            delete _memTimingsCache[cacheKey];
+          } else {
+            delete _memCache[cacheKey];
+          }
         }
       }
     } catch {}
@@ -750,8 +917,14 @@ export async function pruneDefaultAudio(
       const remove: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
-        if (!key || !key.startsWith(WEB_AUDIO_PREFIX)) continue;
-        const cacheKey = key.slice(WEB_AUDIO_PREFIX.length);
+        if (!key) continue;
+        let cacheKey: string | null = null;
+        if (key.startsWith(WEB_AUDIO_PREFIX)) {
+          cacheKey = key.slice(WEB_AUDIO_PREFIX.length);
+        } else if (key.startsWith(WEB_TIMINGS_PREFIX)) {
+          cacheKey = key.slice(WEB_TIMINGS_PREFIX.length);
+        }
+        if (!cacheKey) continue;
         const parts = cacheKey.split("_");
         const voiceSlot = parts[1];
         if (
@@ -763,7 +936,11 @@ export async function pruneDefaultAudio(
       }
       for (const k of remove) {
         localStorage.removeItem(k);
-        delete _memCache[k.slice(WEB_AUDIO_PREFIX.length)];
+        if (k.startsWith(WEB_AUDIO_PREFIX)) {
+          delete _memCache[k.slice(WEB_AUDIO_PREFIX.length)];
+        } else if (k.startsWith(WEB_TIMINGS_PREFIX)) {
+          delete _memTimingsCache[k.slice(WEB_TIMINGS_PREFIX.length)];
+        }
       }
     } catch {}
   } else {
@@ -773,8 +950,13 @@ export async function pruneDefaultAudio(
       if (!info.exists) return;
       const files = await FS.readDirectoryAsync(dir);
       for (const file of files) {
-        if (!file.endsWith(".mp3")) continue;
-        const cacheKey = file.slice(0, -4);
+        let cacheKey: string | null = null;
+        if (file.endsWith(".timings.json")) {
+          cacheKey = file.slice(0, -".timings.json".length);
+        } else if (file.endsWith(".mp3")) {
+          cacheKey = file.slice(0, -4);
+        }
+        if (!cacheKey) continue;
         const parts = cacheKey.split("_");
         const voiceSlot = parts[1];
         if (
@@ -782,7 +964,11 @@ export async function pruneDefaultAudio(
           !keepKeys.has(cacheKey)
         ) {
           await FS.deleteAsync(dir + file, { idempotent: true });
-          delete _memCache[cacheKey];
+          if (file.endsWith(".timings.json")) {
+            delete _memTimingsCache[cacheKey];
+          } else {
+            delete _memCache[cacheKey];
+          }
         }
       }
     } catch {}
@@ -807,7 +993,13 @@ export async function wipeAllLocalAudio(): Promise<void> {
       const remove: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
-        if (key && key.startsWith(WEB_AUDIO_PREFIX)) remove.push(key);
+        if (
+          key &&
+          (key.startsWith(WEB_AUDIO_PREFIX) ||
+            key.startsWith(WEB_TIMINGS_PREFIX))
+        ) {
+          remove.push(key);
+        }
       }
       for (const k of remove) {
         try {
@@ -826,6 +1018,9 @@ export async function wipeAllLocalAudio(): Promise<void> {
   }
   for (const k of Object.keys(_memCache)) {
     delete _memCache[k];
+  }
+  for (const k of Object.keys(_memTimingsCache)) {
+    delete _memTimingsCache[k];
   }
 }
 

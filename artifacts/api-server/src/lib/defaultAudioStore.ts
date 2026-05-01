@@ -82,6 +82,20 @@ function buildObjectFile(
   return storageClient.bucket(bucketName).file(objectName);
 }
 
+// Word-timings sibling object for the read-along player (Task #537).
+// We keep it next to the MP3 under the same `(voiceType, meditationId,
+// textHash)` tuple — same lifecycle, same delete fan-out — so a stale
+// timings file can never outlive a fresh render.
+function buildTimingsFile(
+  voiceType: DefaultVoiceType,
+  meditationId: string,
+  textHash: string,
+) {
+  const fullPath = `${getPrivateDir()}/${DEFAULT_AUDIO_PREFIX}/${voiceType}/${meditationId}__${textHash}.timings.json`;
+  const { bucketName, objectName } = parseGcsPath(fullPath);
+  return storageClient.bucket(bucketName).file(objectName);
+}
+
 /**
  * Returns true when a default-audio object already exists at the
  * (voiceType, meditationId, textHash) tuple. Best-effort: any error
@@ -249,6 +263,10 @@ export async function deleteDefaultAudio(args: {
  * library entirely (admin DELETE) so we don't leave orphaned MP3s in
  * cloud storage forever. Best-effort — returns the number of objects
  * deleted.
+ *
+ * Walks ALL objects with the meditation tag (`<id>__`) in the prefix —
+ * both `.mp3` audio AND the sibling `.timings.json` (Task #537) — so
+ * one delete pass cleans both files together.
  */
 export async function deleteAllDefaultAudioForMeditation(args: {
   meditationId: string;
@@ -286,4 +304,77 @@ export async function deleteAllDefaultAudioForMeditation(args: {
     );
   }
   return deleted;
+}
+
+/**
+ * Upload the per-word read-along timings sibling for a default-audio
+ * object (Task #537). Best-effort — a failure here must NEVER block
+ * the audio render: the MP3 is already in storage and playable, the
+ * client just falls back to the legacy proportional-split highlighter.
+ */
+export async function uploadDefaultTimings(args: {
+  voiceType: DefaultVoiceType;
+  meditationId: string;
+  textHash: string;
+  timings: unknown;
+  log?: Logger;
+}): Promise<boolean> {
+  try {
+    const file = buildTimingsFile(
+      args.voiceType,
+      args.meditationId,
+      args.textHash,
+    );
+    const body = Buffer.from(JSON.stringify(args.timings), "utf8");
+    await file.save(body, {
+      contentType: "application/json",
+      resumable: false,
+      metadata: { contentType: "application/json" },
+    });
+    return true;
+  } catch (err) {
+    args.log?.warn?.(
+      {
+        err,
+        voiceType: args.voiceType,
+        meditationId: args.meditationId,
+      },
+      "[defaultAudioStore] timings upload failed",
+    );
+    return false;
+  }
+}
+
+/**
+ * Download the per-word timings sibling for a default-audio object.
+ * Returns the parsed JSON (caller is responsible for shape) or `null`
+ * if the object is missing or any GCS / parse error occurs.
+ */
+export async function downloadDefaultTimings(args: {
+  voiceType: DefaultVoiceType;
+  meditationId: string;
+  textHash: string;
+  log?: Logger;
+}): Promise<unknown | null> {
+  try {
+    const file = buildTimingsFile(
+      args.voiceType,
+      args.meditationId,
+      args.textHash,
+    );
+    const [exists] = await file.exists();
+    if (!exists) return null;
+    const [data] = await file.download();
+    return JSON.parse(data.toString("utf8")) as unknown;
+  } catch (err) {
+    args.log?.warn?.(
+      {
+        err,
+        voiceType: args.voiceType,
+        meditationId: args.meditationId,
+      },
+      "[defaultAudioStore] timings download failed",
+    );
+    return null;
+  }
 }

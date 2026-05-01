@@ -417,11 +417,78 @@ export async function persistUserAudioAssetWithRetry(
 }
 
 /**
+ * Derive the sibling `.timings.json` storage key for a user-audio
+ * `.mp3` storage key (Task #537). Both files share the same per-asset
+ * UUID suffix so they live and die together.
+ */
+function timingsKeyFromStorageKey(storageKey: string): string {
+  return storageKey.endsWith(".mp3")
+    ? `${storageKey.slice(0, -".mp3".length)}.timings.json`
+    : `${storageKey}.timings.json`;
+}
+
+/**
+ * Upload the per-word read-along timings sibling for a user-audio
+ * asset. Best-effort — the MP3 is already persisted by the time this
+ * is called, so a failure here just means the client falls back to the
+ * legacy proportional-split highlighter. Returns `true` on success.
+ */
+export async function persistUserAudioTimings(args: {
+  storageKey: string;
+  timings: unknown;
+  log?: Logger;
+}): Promise<boolean> {
+  try {
+    const file = objectPathToFile(timingsKeyFromStorageKey(args.storageKey));
+    const body = Buffer.from(JSON.stringify(args.timings), "utf8");
+    await file.save(body, {
+      contentType: "application/json",
+      resumable: false,
+      metadata: { contentType: "application/json" },
+    });
+    return true;
+  } catch (err) {
+    args.log?.warn?.(
+      { err, storageKey: args.storageKey },
+      "[userAudioStore] timings upload failed",
+    );
+    return false;
+  }
+}
+
+/**
+ * Download the per-word timings sibling for a user-audio asset.
+ * Returns the parsed JSON (caller validates shape) or `null` if the
+ * sibling object is missing or any GCS / parse error occurs.
+ */
+export async function downloadUserAudioTimings(args: {
+  storageKey: string;
+  log?: Logger;
+}): Promise<unknown | null> {
+  try {
+    const file = objectPathToFile(timingsKeyFromStorageKey(args.storageKey));
+    const [exists] = await file.exists();
+    if (!exists) return null;
+    const [data] = await file.download();
+    return JSON.parse(data.toString("utf8")) as unknown;
+  } catch (err) {
+    args.log?.warn?.(
+      { err, storageKey: args.storageKey },
+      "[userAudioStore] timings download failed",
+    );
+    return null;
+  }
+}
+
+/**
  * Best-effort delete a single cloud-stored audio object given its
  * normalized `/objects/...` storage key. Used by the seed-sync cleanup
  * path to evict storage for assets whose owning meditation no longer
  * exists. Never throws — returns `true` if the delete call completed
  * (whether or not the object was present), `false` on any failure.
+ *
+ * Also issues a best-effort delete of the sibling `.timings.json`
+ * object so a stale timing file can never outlive its audio.
  */
 export async function deleteUserAudioObjectByStorageKey(
   storageKey: string,
@@ -430,6 +497,15 @@ export async function deleteUserAudioObjectByStorageKey(
   try {
     const file = objectPathToFile(storageKey);
     await file.delete({ ignoreNotFound: true });
+    // Sibling timings file — never block the audio delete on this.
+    try {
+      const timingsFile = objectPathToFile(
+        timingsKeyFromStorageKey(storageKey),
+      );
+      await timingsFile.delete({ ignoreNotFound: true });
+    } catch {
+      // intentional silent fallthrough — best-effort sibling cleanup
+    }
     return true;
   } catch (err) {
     log?.warn?.(
@@ -459,6 +535,15 @@ export async function deleteAllUserAudioAssets(
         { err, userId, storageKey: row.storageKey },
         "[userAudioStore] Object delete failed",
       );
+    }
+    // Sibling timings file (Task #537) — never block audio cleanup.
+    try {
+      const timingsFile = objectPathToFile(
+        timingsKeyFromStorageKey(row.storageKey),
+      );
+      await timingsFile.delete({ ignoreNotFound: true });
+    } catch {
+      // intentional silent fallthrough
     }
   }
   try {

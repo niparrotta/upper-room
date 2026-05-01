@@ -42,17 +42,21 @@ import {
 import {
   deleteAllUserAudioAssets,
   downloadUserAudioAsset,
+  downloadUserAudioTimings,
   findUserAudioAsset,
   findLatestUserAudioAssetForMeditation,
   findBestUserAudioAssetForMeditationAcrossVoices,
   listUserAudioAssets,
   persistUserAudioAsset,
   persistUserAudioAssetWithRetry,
+  persistUserAudioTimings,
 } from "../lib/userAudioStore";
 import {
   defaultAudioExists,
   downloadDefaultAudio,
+  downloadDefaultTimings,
   uploadDefaultAudio,
+  uploadDefaultTimings,
 } from "../lib/defaultAudioStore";
 import {
   findActiveMeditationById,
@@ -64,6 +68,11 @@ import {
   isValidImageStorageKey,
 } from "../lib/meditationImageStore";
 import { SEED_MEDITATIONS } from "../lib/meditationSeed";
+import {
+  alignmentToWordTimings,
+  type ElevenLabsAlignment,
+  type WordTimingsPayload,
+} from "../lib/wordTimings";
 
 const router = Router();
 
@@ -394,20 +403,32 @@ type VoiceSettings = {
 /**
  * Call the ElevenLabs TTS endpoint, preferring 192 kbps MP3 and falling back
  * to 128 kbps MP3 if the account/plan rejects the higher bitrate. Returns
- * the raw MP3 bytes on success. Throws with `{ status, errText }` on a
- * non-recoverable failure so callers can map it to a 502.
+ * the raw MP3 bytes on success — and, when ElevenLabs serves it, a
+ * per-word `timings` payload derived from the character-level alignment.
  *
  * Why the fallback exists: Task #74 bumps both paths to 192 kbps to remove
  * the audible "swirl" on sibilants, but ElevenLabs gates higher bitrates
  * by plan. We never want a perfectly-good generation to fail just because
  * the plan was downgraded — instead we silently retry at 128 and log it.
+ *
+ * Why we ask for timestamps (Task #537): hitting the `/with-timestamps`
+ * endpoint returns JSON with both `audio_base64` and a character-level
+ * alignment in a single request — same render, same billing, no extra
+ * call. We collapse the alignment into per-word timings so the mobile
+ * read-along panel can highlight individual words in time with the
+ * spoken audio. A response that comes back as raw audio bytes (older
+ * mocks / non-JSON fallback) is still accepted with a `null` timings
+ * payload — callers must handle that case.
  */
 export async function ttsWithBitrateFallback(
   voiceId: string,
   text: string,
   voice_settings: VoiceSettings,
   log: { warn: (...args: unknown[]) => void },
-): Promise<{ ok: true; bytes: Buffer } | { ok: false; status: number; errText: string }> {
+): Promise<
+  | { ok: true; bytes: Buffer; timings: WordTimingsPayload | null }
+  | { ok: false; status: number; errText: string }
+> {
   // Shared choke point for the TTS character cap (task-383). Every
   // ElevenLabs TTS request goes through this function — the route
   // handlers (/generate, /:id/audio/:voiceType) ALSO check the cap
@@ -428,13 +449,17 @@ export async function ttsWithBitrateFallback(
 
   for (const output_format of [TTS_OUTPUT_FORMAT_PREFERRED, TTS_OUTPUT_FORMAT_FALLBACK]) {
     const response = await fetch(
-      `${ELEVENLABS_BASE}/v1/text-to-speech/${voiceId}`,
+      `${ELEVENLABS_BASE}/v1/text-to-speech/${voiceId}/with-timestamps`,
       {
         method: "POST",
         headers: {
           "xi-api-key": ELEVENLABS_API_KEY,
           "Content-Type": "application/json",
-          Accept: "audio/mpeg",
+          // Accept JSON first (the with-timestamps endpoint returns
+          // `application/json`), but tolerate audio/mpeg too so test
+          // mocks that serve raw bytes still satisfy the same call
+          // shape — they just produce a `timings: null` payload.
+          Accept: "application/json, audio/mpeg",
         },
         body: JSON.stringify({
           text,
@@ -446,8 +471,51 @@ export async function ttsWithBitrateFallback(
     );
 
     if (response.ok) {
+      const contentType = (response.headers.get("Content-Type") ?? "").toLowerCase();
+      if (contentType.includes("application/json")) {
+        // Production path: ElevenLabs returned the with-timestamps JSON.
+        // Decode the base64 audio, then collapse the character alignment
+        // into the per-word timings payload we persist alongside the MP3.
+        try {
+          const json = (await response.json()) as {
+            audio_base64?: string;
+            alignment?: ElevenLabsAlignment | null;
+            normalized_alignment?: ElevenLabsAlignment | null;
+          };
+          if (typeof json.audio_base64 !== "string" || json.audio_base64.length === 0) {
+            return {
+              ok: false,
+              status: 502,
+              errText: "ElevenLabs returned no audio_base64",
+            };
+          }
+          const buf = Buffer.from(json.audio_base64, "base64");
+          // Prefer the un-normalized alignment because it indexes against
+          // the literal text we sent in (with all its punctuation), making
+          // word boundaries match the script the user is reading.
+          const timings =
+            alignmentToWordTimings(
+              json.alignment ?? json.normalized_alignment ?? null,
+            ) ?? null;
+          return { ok: true, bytes: buf, timings };
+        } catch (jsonErr) {
+          log.warn(
+            { jsonErr, voiceId, output_format },
+            "[tts] failed to parse with-timestamps JSON — falling through",
+          );
+          return {
+            ok: false,
+            status: 502,
+            errText: "Invalid ElevenLabs JSON response",
+          };
+        }
+      }
+      // Backwards-compat path: the (mocked or non-timestamp) endpoint
+      // returned raw MP3 bytes. We accept those so existing tests keep
+      // passing, but produce a `timings: null` payload — the client
+      // gracefully falls back to the proportional-split highlighter.
       const buf = Buffer.from(await response.arrayBuffer());
-      return { ok: true, bytes: buf };
+      return { ok: true, bytes: buf, timings: null };
     }
 
     const errText = await response.text();
@@ -1224,6 +1292,19 @@ router.post(
       return;
     }
 
+    // Read-along word timings (Task #537) — persist alongside the MP3
+    // when ElevenLabs returned alignment data. Best-effort: a failed
+    // upload here MUST NOT roll back the audio because the user can
+    // still listen — the read-along panel will just fall back to the
+    // legacy proportional-split highlighter.
+    if (result.timings && persistedRow.storageKey) {
+      void persistUserAudioTimings({
+        storageKey: persistedRow.storageKey,
+        timings: result.timings,
+        log: req.log,
+      });
+    }
+
     // Counter increments already happened atomically in the
     // reservation transaction above. Here we only confirm the chosen
     // meditation if the user hasn't picked one yet — purely a
@@ -1296,6 +1377,49 @@ router.post(
 // new meditation could produce real bills. Requiring auth + rate
 // limiting ensures only signed-in users (subject to per-IP and
 // per-user caps) can trigger the cold miss.
+// GET /api/meditations/:id/audio/:voiceType/timings — read-along word
+// timings for a default-voice render (Task #537).
+//
+// Returns the JSON sibling object that was uploaded alongside the MP3
+// when the audio was rendered through the with-timestamps endpoint.
+// Returns 404 when the timings file is missing — the client treats
+// that as "no timings available" and falls back to the legacy
+// proportional-split highlighter, so playback is never blocked.
+//
+// Lighter than the audio route on purpose: no rate-limiter (this is a
+// tiny read of an immutable JSON file), no ElevenLabs render path —
+// missing timings stay missing until the next default-audio render.
+router.get(
+  "/:id/audio/:voiceType/timings",
+  requireAuth,
+  async (req, res) => {
+    const id = req.params.id as string;
+    const voiceType = req.params.voiceType as string;
+    if (!["female", "male"].includes(voiceType)) {
+      res.status(400).json({ error: "Invalid voiceType. Must be 'female' or 'male'." });
+      return;
+    }
+    const meditation = await findActiveMeditationById(id);
+    if (!meditation) {
+      res.status(404).json({ error: "Meditation not found" });
+      return;
+    }
+    const textHash = meditationVersion(meditation.text);
+    const timings = await downloadDefaultTimings({
+      voiceType: voiceType as "female" | "male",
+      meditationId: id,
+      textHash,
+      log: req.log,
+    });
+    if (!timings) {
+      res.status(404).json({ error: "no_timings" });
+      return;
+    }
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    res.json(timings);
+  },
+);
+
 router.get(
   "/:id/audio/:voiceType",
   ipRateLimiter(RATE_LIMIT_DEFAULT_AUDIO_PER_IP, "default-audio"),
@@ -1455,6 +1579,20 @@ router.get(
       bytes: audioBytes,
       log: req.log,
     });
+
+    // Read-along word timings (Task #537) — same upload-and-forget
+    // pattern: timings live next to the MP3 under the same tuple, and
+    // a failure here is silently absorbed because the audio is still
+    // perfectly playable without highlighting.
+    if (result.timings) {
+      void uploadDefaultTimings({
+        voiceType: voice,
+        meditationId: id,
+        textHash,
+        timings: result.timings,
+        log: req.log,
+      });
+    }
 
     res.setHeader("Content-Type", "audio/mpeg");
     res.setHeader("Content-Length", audioBytes.length);
@@ -1618,6 +1756,57 @@ router.get("/audio", requireAuth, async (req, res) => {
 // This loosens the previous "current voice only" filter so that signing
 // in on a fresh device — even after re-recording the voice — restores
 // the existing render, with zero ElevenLabs spend.
+// GET /api/meditations/audio/:meditationId/timings — read-along word
+// timings for the user's custom-voice render (Task #537).
+//
+// Resolves the same asset row the audio download uses, then fetches
+// the sibling `.timings.json` from object storage. Returns 404 when no
+// asset exists OR the timings sibling is missing — the client treats
+// either case as "no timings available" and uses the legacy
+// proportional-split highlighter, so playback is never blocked.
+router.get("/audio/:meditationId/timings", requireAuth, async (req, res) => {
+  const user = req.user!;
+  const meditationId = String(req.params.meditationId);
+
+  const meditation = await findActiveMeditationById(meditationId);
+  if (!meditation) {
+    res.status(404).json({ error: "Meditation not found" });
+    return;
+  }
+
+  // Mirror the same access gate as the audio download — the timings
+  // file is just a small JSON metadata sibling, but we still don't
+  // want to leak its existence to a non-premium user on a
+  // premium-only meditation.
+  const isPremium = await isPremiumUser(user);
+  if (!isPremium && !meditation.isFree) {
+    res.status(403).json({ error: "premium_required" });
+    return;
+  }
+
+  const textHashRaw = hashText(meditation.text);
+  const asset = await findBestUserAudioAssetForMeditationAcrossVoices({
+    userId: user.id,
+    meditationId: meditation.id,
+    textHash: textHashRaw,
+    preferredVoiceId: user.customVoiceId ?? null,
+  });
+  if (!asset) {
+    res.status(404).json({ error: "not_found" });
+    return;
+  }
+  const timings = await downloadUserAudioTimings({
+    storageKey: asset.storageKey,
+    log: req.log,
+  });
+  if (!timings) {
+    res.status(404).json({ error: "no_timings" });
+    return;
+  }
+  res.setHeader("Cache-Control", "private, max-age=86400");
+  res.json(timings);
+});
+
 router.get("/audio/:meditationId", requireAuth, async (req, res) => {
   const user = req.user!;
   const meditationId = String(req.params.meditationId);

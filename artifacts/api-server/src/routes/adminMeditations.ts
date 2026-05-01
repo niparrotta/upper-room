@@ -41,6 +41,7 @@ import {
   deleteAllDefaultAudioForMeditation,
   deleteDefaultAudio,
   uploadDefaultAudio,
+  uploadDefaultTimings,
   type DefaultVoiceType,
 } from "../lib/defaultAudioStore";
 import {
@@ -145,6 +146,21 @@ async function renderAndUploadOne(args: {
   });
   if (!uploaded) {
     return { ok: false, reason: "upload_failed" };
+  }
+
+  // Read-along word timings sibling (Task #537) — best-effort upload
+  // alongside the MP3. A failure here is logged but never flips the
+  // tuple to failed: the audio is already cloud-cached and the player
+  // gracefully falls back to proportional-split highlighting when the
+  // timings file is missing.
+  if (tts.timings) {
+    await uploadDefaultTimings({
+      voiceType: args.voiceType,
+      meditationId: args.meditationId,
+      textHash,
+      timings: tts.timings,
+      log: args.log,
+    });
   }
 
   return {

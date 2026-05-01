@@ -12,6 +12,11 @@
  * UI and in logs (Task #218).
  */
 
+import {
+  isValidWordTimingsPayload,
+  type WordTimingsPayload,
+} from "./wordTimings";
+
 const RAW_DOMAIN = process.env.EXPO_PUBLIC_DOMAIN;
 
 /**
@@ -982,6 +987,53 @@ export async function apiRemoveFavorite(
   if (!res.ok) {
     throw await httpErrorFromResponse(res, "Could not remove favorite");
   }
+}
+
+// ─── Read-along word timings (Task #537) ──────────────────────────────────
+//
+// Sibling JSON file persisted next to every rendered MP3. Both endpoints
+// return 404 when the timings file is missing (e.g. the audio was
+// rendered before the timings pipeline existed) — callers MUST treat
+// that as "no timings available" and fall back to the proportional
+// highlighter on the client. Network errors are surfaced as `null` for
+// the same reason: the player must keep working when the only loss is
+// the per-word highlight precision.
+
+export async function apiFetchDefaultTimings(
+  token: string,
+  meditationId: string,
+  voiceType: "female" | "male",
+): Promise<WordTimingsPayload | null> {
+  let res: Response;
+  try {
+    res = await apiFetch(
+      `${BASE_URL}/api/meditations/${encodeURIComponent(meditationId)}/audio/${voiceType}/timings`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+  } catch {
+    return null;
+  }
+  if (!res.ok) return null;
+  const body = await readJson<unknown>(res).catch(() => null);
+  return isValidWordTimingsPayload(body) ? body : null;
+}
+
+export async function apiFetchUserTimings(
+  token: string,
+  meditationId: string,
+): Promise<WordTimingsPayload | null> {
+  let res: Response;
+  try {
+    res = await apiFetch(
+      `${BASE_URL}/api/meditations/audio/${encodeURIComponent(meditationId)}/timings`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+  } catch {
+    return null;
+  }
+  if (!res.ok) return null;
+  const body = await readJson<unknown>(res).catch(() => null);
+  return isValidWordTimingsPayload(body) ? body : null;
 }
 
 // ─── Meditation library (Task #347) ───────────────────────────────────────

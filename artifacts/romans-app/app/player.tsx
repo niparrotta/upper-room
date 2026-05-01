@@ -52,6 +52,7 @@ export default function PlayerScreen() {
     previousTrack,
     playbackPositionMs,
     playbackDurationMs,
+    currentTrackTimings,
     timedDurationMin,
     setTimedDurationMin,
     timedRemainingMs,
@@ -69,18 +70,112 @@ export default function PlayerScreen() {
     return Math.max(0, Math.min(1, ratio));
   }, [playbackPositionMs, playbackDurationMs]);
 
-  // Read-along (Task #529) — split the meditation text into sentences
-  // weighted by character length so a long sentence "occupies" more of
-  // the audio timeline than a short one. The current line is whichever
-  // sentence the playback ratio falls into; we auto-scroll to keep it
-  // centered. Sentence boundaries are computed once per track so it's
-  // safe to call on every position update.
-  const readAlongLines = useMemo(() => {
+  // Read-along (Task #529 → Task #537).
+  //
+  // Two-tier rendering depending on whether server-supplied per-word
+  // timings are available for the active track:
+  //
+  //   • PRECISE (timings present): the meditation text is broken into
+  //     individual word tokens AND the inter-word whitespace/newlines.
+  //     Each word token is matched to a `WordTiming` entry so it can be
+  //     highlighted in lockstep with the spoken audio. Whitespace
+  //     tokens carry no timing — they just preserve original line
+  //     breaks and word spacing.
+  //
+  //   • FALLBACK (no timings): the original sentence-ratio approach
+  //     from Task #529 — split on sentence-final punctuation and
+  //     highlight whichever sentence the playback ratio falls into.
+  //     Used when the timings sibling is missing for the current
+  //     voice/text combination (e.g. a freshly-edited script before
+  //     pregen runs, or an older custom-voice render predating the
+  //     timings pipeline). The fallback always exists so the player
+  //     never blocks on a network round-trip.
+  //
+  // Sentence/word splits are computed once per track + timings change
+  // (cheap). Active-token derivation runs on every position update but
+  // only does an O(words) scan with an early-exit, which is well
+  // within the per-frame budget at our typical 100-500-word scripts.
+
+  type ReadAlongToken =
+    | { kind: "word"; text: string; startMs: number; endMs: number }
+    | { kind: "space"; text: string };
+
+  const readAlongTokens = useMemo<ReadAlongToken[]>(() => {
+    const text = currentTrack?.text ?? "";
+    const timings = currentTrackTimings?.words ?? null;
+    if (!text || !timings || timings.length === 0) return [];
+    // Walk the meditation text and the timings list together. Each
+    // non-whitespace run in the source text consumes one timing entry
+    // (in order). Whitespace runs produce a `space` token so the
+    // rendered output preserves original spacing/newlines. Any source
+    // word with no matching timing entry (rare — should only happen
+    // when the timings file is stale relative to the script) is
+    // emitted as a word token with a zero-length window so it falls
+    // through to the past-text style and the timeline keeps moving.
+    const tokens: ReadAlongToken[] = [];
+    let timingIdx = 0;
+    let cursor = 0;
+    while (cursor < text.length) {
+      if (isReadAlongWhitespace(text[cursor])) {
+        let end = cursor;
+        while (end < text.length && isReadAlongWhitespace(text[end])) end += 1;
+        tokens.push({ kind: "space", text: text.slice(cursor, end) });
+        cursor = end;
+        continue;
+      }
+      let end = cursor;
+      while (end < text.length && !isReadAlongWhitespace(text[end])) end += 1;
+      const word = text.slice(cursor, end);
+      const timing = timings[timingIdx];
+      if (timing) {
+        tokens.push({
+          kind: "word",
+          text: word,
+          startMs: timing.startMs,
+          endMs: timing.endMs,
+        });
+        timingIdx += 1;
+      } else {
+        tokens.push({ kind: "word", text: word, startMs: 0, endMs: 0 });
+      }
+      cursor = end;
+    }
+    return tokens;
+  }, [currentTrack?.text, currentTrackTimings]);
+
+  const activeWordIndex = useMemo(() => {
+    if (readAlongTokens.length === 0) return -1;
+    // Linear scan — fine for our script sizes; switches to a single
+    // scan-from-start each render so we're robust to seeking. The
+    // tokens are emitted in spoken order, so the FIRST word whose
+    // window contains `playbackPositionMs` is the active one.
+    let lastWordIdx = -1;
+    for (let i = 0; i < readAlongTokens.length; i++) {
+      const tok = readAlongTokens[i];
+      if (tok.kind !== "word") continue;
+      lastWordIdx = i;
+      if (playbackPositionMs < tok.startMs) {
+        // Not yet started this word — return the previous word so the
+        // currently-spoken position highlights the most recent word.
+        // Before the very first word, return its own index so we don't
+        // briefly highlight the whole script at t=0.
+        return i === 0 ? 0 : lastPriorWord(readAlongTokens, i);
+      }
+      if (playbackPositionMs < tok.endMs) {
+        return i;
+      }
+    }
+    return lastWordIdx;
+  }, [readAlongTokens, playbackPositionMs]);
+
+  // Sentence-ratio fallback used when no per-word timings are present
+  // for the active track. Mirrors the original Task #529 behavior.
+  const fallbackLines = useMemo(() => {
+    if (readAlongTokens.length > 0) {
+      return [] as { text: string; start: number; end: number }[];
+    }
     const raw = currentTrack?.text?.trim() ?? "";
     if (!raw) return [] as { text: string; start: number; end: number }[];
-    // Split on sentence-final punctuation (. ! ?) followed by whitespace
-    // OR a hard newline. Keep the trailing punctuation by using a
-    // capturing lookbehind via a regex split.
     const parts = raw
       .split(/(?<=[.!?])\s+|\n+/g)
       .map((s) => s.trim())
@@ -94,47 +189,60 @@ export default function PlayerScreen() {
       const end = cursor / totalChars;
       return { text, start, end };
     });
-  }, [currentTrack?.text]);
+  }, [currentTrack?.text, readAlongTokens.length]);
 
   const currentLineIndex = useMemo(() => {
-    if (readAlongLines.length === 0) return -1;
+    if (fallbackLines.length === 0) return -1;
     if (progress <= 0) return 0;
-    if (progress >= 1) return readAlongLines.length - 1;
-    const idx = readAlongLines.findIndex(
+    if (progress >= 1) return fallbackLines.length - 1;
+    const idx = fallbackLines.findIndex(
       (l) => progress >= l.start && progress < l.end,
     );
-    return idx >= 0 ? idx : readAlongLines.length - 1;
-  }, [progress, readAlongLines]);
+    return idx >= 0 ? idx : fallbackLines.length - 1;
+  }, [progress, fallbackLines]);
+
+  // True when the precise per-word read-along is rendering. Used to
+  // gate which subtree (word tokens vs sentence lines) is shown and
+  // which auto-scroll target we compute.
+  const hasWordTimings = readAlongTokens.length > 0;
 
   const readAlongScrollRef = useRef<ScrollView | null>(null);
-  const lineOffsetsRef = useRef<number[]>([]);
+  // Per-token y-offsets for both modes. In sentence-fallback mode we
+  // populate one entry per line (indexed by line id); in word mode we
+  // populate one entry per token in `readAlongTokens` so we can center
+  // whichever word is active. Both are reset whenever the track or
+  // mode changes.
+  const tokenOffsetsRef = useRef<number[]>([]);
   const readAlongHeightRef = useRef<number>(0);
 
-  const handleLineLayout = (idx: number) => (e: LayoutChangeEvent) => {
-    lineOffsetsRef.current[idx] = e.nativeEvent.layout.y;
+  const handleTokenLayout = (idx: number) => (e: LayoutChangeEvent) => {
+    tokenOffsetsRef.current[idx] = e.nativeEvent.layout.y;
   };
 
   const handleReadAlongLayout = (e: LayoutChangeEvent) => {
     readAlongHeightRef.current = e.nativeEvent.layout.height;
   };
 
-  // Center the active sentence in the read-along scroll viewport. We
-  // skip the animation when the user hasn't moved (currentLineIndex
-  // unchanged) by tying the effect to that index. New tracks reset
-  // both the offsets cache and the scroll position.
+  // Reset the offsets cache + scroll position whenever the track OR
+  // the word/sentence mode changes — both invalidate the previous
+  // layout measurements.
   useEffect(() => {
-    lineOffsetsRef.current = [];
+    tokenOffsetsRef.current = [];
     readAlongScrollRef.current?.scrollTo({ y: 0, animated: false });
-  }, [currentTrack?.id]);
+  }, [currentTrack?.id, hasWordTimings]);
 
+  // Auto-scroll: keep the active token (word in precise mode, sentence
+  // in fallback mode) centered in the viewport. Tying the effect to
+  // the active index means we do at most one scroll per index change.
+  const activeOffsetIndex = hasWordTimings ? activeWordIndex : currentLineIndex;
   useEffect(() => {
-    if (currentLineIndex < 0) return;
-    const offset = lineOffsetsRef.current[currentLineIndex];
+    if (activeOffsetIndex < 0) return;
+    const offset = tokenOffsetsRef.current[activeOffsetIndex];
     if (typeof offset !== "number") return;
     const viewport = readAlongHeightRef.current || 0;
     const target = Math.max(0, offset - viewport / 2 + 16);
     readAlongScrollRef.current?.scrollTo({ y: target, animated: true });
-  }, [currentLineIndex]);
+  }, [activeOffsetIndex]);
 
   const topPad = Platform.OS === "web" ? 24 : insets.top + 8;
   const botPad = Platform.OS === "web" ? 32 : insets.bottom + 24;
@@ -406,13 +514,15 @@ export default function PlayerScreen() {
           </View>
         </View>
 
-        {/* Read-along text panel (Task #529). Renders the meditation's
-            scripted text as scrollable sentences and highlights whichever
-            sentence the playback ratio falls into; auto-scrolls to keep
-            the active sentence centered. Pointer events are enabled so
-            the user can scroll back to re-read earlier passages — we
+        {/* Read-along text panel (Task #529 → Task #537). When the
+            server has shipped per-word timings for the current track,
+            we highlight one word at a time in lockstep with the spoken
+            audio. When timings are missing we fall back to the
+            original sentence-ratio highlighter so playback is never
+            blocked. Pointer events are enabled in both modes so the
+            user can scroll back to re-read earlier passages — we
             never seek the audio from the text. */}
-        {readAlongLines.length > 0 ? (
+        {hasWordTimings ? (
           <View style={styles.readAlongWrap} onLayout={handleReadAlongLayout}>
             <LinearGradient
               colors={[
@@ -428,13 +538,73 @@ export default function PlayerScreen() {
               contentContainerStyle={styles.readAlongContent}
               showsVerticalScrollIndicator={false}
             >
-              {readAlongLines.map((line, idx) => {
+              <Text style={styles.readAlongLine}>
+                {readAlongTokens.map((tok, idx) => {
+                  if (tok.kind === "space") {
+                    return (
+                      <Text
+                        key={`${currentTrack.id}:s:${idx}`}
+                        style={{ color: colors.creamMuted }}
+                      >
+                        {tok.text}
+                      </Text>
+                    );
+                  }
+                  const isActive = idx === activeWordIndex;
+                  const isPast = idx < activeWordIndex;
+                  return (
+                    <Text
+                      key={`${currentTrack.id}:w:${idx}`}
+                      onLayout={handleTokenLayout(idx)}
+                      style={{
+                        color: isActive
+                          ? colors.gold
+                          : isPast
+                            ? colors.cream
+                            : "rgba(244,239,225,0.45)",
+                        fontFamily: isActive
+                          ? "Inter_600SemiBold"
+                          : "Inter_400Regular",
+                      }}
+                    >
+                      {tok.text}
+                    </Text>
+                  );
+                })}
+              </Text>
+            </ScrollView>
+            <LinearGradient
+              colors={[
+                "rgba(10,14,26,0)",
+                "rgba(10,14,26,0.95)",
+              ]}
+              style={[styles.readAlongFade, styles.readAlongFadeBottom]}
+              pointerEvents="none"
+            />
+          </View>
+        ) : fallbackLines.length > 0 ? (
+          <View style={styles.readAlongWrap} onLayout={handleReadAlongLayout}>
+            <LinearGradient
+              colors={[
+                "rgba(10,14,26,0.95)",
+                "rgba(10,14,26,0)",
+              ]}
+              style={[styles.readAlongFade, styles.readAlongFadeTop]}
+              pointerEvents="none"
+            />
+            <ScrollView
+              ref={readAlongScrollRef}
+              style={styles.readAlongScroll}
+              contentContainerStyle={styles.readAlongContent}
+              showsVerticalScrollIndicator={false}
+            >
+              {fallbackLines.map((line, idx) => {
                 const isActive = idx === currentLineIndex;
                 const isPast = idx < currentLineIndex;
                 return (
                   <Text
                     key={`${currentTrack.id}:${idx}`}
-                    onLayout={handleLineLayout(idx)}
+                    onLayout={handleTokenLayout(idx)}
                     style={[
                       styles.readAlongLine,
                       {
@@ -731,6 +901,26 @@ function DurationPickerModal({
       </Pressable>
     </Modal>
   );
+}
+
+// Whitespace detector for the read-along tokenizer (Task #537). Kept
+// outside the component so it doesn't allocate per render.
+function isReadAlongWhitespace(c: string): boolean {
+  return c === " " || c === "\n" || c === "\r" || c === "\t";
+}
+
+// Walk backwards from `from` (exclusive) to find the most recent word
+// token. Used by the active-word resolver to keep the highlight on the
+// previously-spoken word during inter-word silence rather than briefly
+// hopping to "no highlight".
+function lastPriorWord(
+  tokens: { kind: "word" | "space" }[],
+  from: number,
+): number {
+  for (let i = from - 1; i >= 0; i--) {
+    if (tokens[i].kind === "word") return i;
+  }
+  return from;
 }
 
 function formatTime(ms: number) {
