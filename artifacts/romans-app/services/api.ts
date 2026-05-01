@@ -1409,10 +1409,43 @@ export interface MarketingLogEntry {
   email: string;
   kind: MarketingEmailKind;
   subject: string;
+  /** Composer payload snapshotted at send time (Task #524). Null for
+   *  rows written before that column existed — those still render in
+   *  the recent-sends list, they just can't repopulate the body. */
+  headline: string | null;
+  body: string | null;
+  ctaLabel: string | null;
+  ctaUrl: string | null;
   status: MarketingLogStatus;
   reason: string | null;
   consentChangedAt: string | null;
   sentAt: string;
+}
+
+/** Saved composer state (Task #524). The owner can save the current
+ *  composer as a named draft and reload it later. Stored server-side
+ *  so a draft saved on one device shows up on another. */
+export interface MarketingEmailDraft {
+  id: string;
+  name: string;
+  type: MarketingEmailType;
+  subject: string;
+  headline: string;
+  body: string;
+  ctaLabel: string | null;
+  ctaUrl: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MarketingDraftPayload {
+  name: string;
+  type: MarketingEmailType;
+  subject: string;
+  headline: string;
+  body: string;
+  ctaLabel?: string | null;
+  ctaUrl?: string | null;
 }
 
 export interface MarketingLogResponse {
@@ -1517,5 +1550,62 @@ export async function apiAdminMarketingLog(
   }
   const body = await readJson<MarketingLogResponse>(res);
   return body.entries ?? [];
+}
+
+interface MarketingDraftsResponse {
+  total: number;
+  drafts: MarketingEmailDraft[];
+}
+
+interface MarketingDraftCreateResponse {
+  draft: MarketingEmailDraft;
+}
+
+export async function apiAdminMarketingDraftsList(
+  token: string,
+): Promise<MarketingEmailDraft[]> {
+  const res = await apiFetch(`${BASE_URL}/api/admin/marketing-emails/drafts`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not load saved drafts");
+  }
+  const body = await readJson<MarketingDraftsResponse>(res);
+  return body.drafts ?? [];
+}
+
+export async function apiAdminMarketingDraftCreate(
+  token: string,
+  payload: MarketingDraftPayload,
+): Promise<MarketingEmailDraft> {
+  const res = await apiFetch(`${BASE_URL}/api/admin/marketing-emails/drafts`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not save draft");
+  }
+  const body = await readJson<MarketingDraftCreateResponse>(res);
+  return body.draft;
+}
+
+export async function apiAdminMarketingDraftDelete(
+  token: string,
+  id: string,
+): Promise<void> {
+  const res = await apiFetch(
+    `${BASE_URL}/api/admin/marketing-emails/drafts/${encodeURIComponent(id)}`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  );
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not delete draft");
+  }
 }
 

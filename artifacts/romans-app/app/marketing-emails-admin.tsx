@@ -57,10 +57,14 @@ import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
 import { isOwnerEmail } from "@/services/access";
 import {
+  apiAdminMarketingDraftCreate,
+  apiAdminMarketingDraftDelete,
+  apiAdminMarketingDraftsList,
   apiAdminMarketingLog,
   apiAdminMarketingRecipients,
   apiAdminMarketingSend,
   apiAdminMarketingSendTest,
+  type MarketingEmailDraft,
   type MarketingEmailKind,
   type MarketingEmailType,
   type MarketingLogEntry,
@@ -199,6 +203,17 @@ export default function MarketingEmailsAdminScreen() {
   );
   const [testError, setTestError] = useState<string | null>(null);
 
+  // ─── Draft state (Task #524) ─────────────────────────────────────
+  // Server-side persistence so a draft saved on one device shows up
+  // on another and survives the app being killed.
+  const [drafts, setDrafts] = useState<MarketingEmailDraft[]>([]);
+  const [draftsLoading, setDraftsLoading] = useState(false);
+  const [draftsError, setDraftsError] = useState<string | null>(null);
+  const [draftName, setDraftName] = useState("");
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [draftSaveError, setDraftSaveError] = useState<string | null>(null);
+  const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null);
+
   // Bounce non-owners as a defence-in-depth measure. The Profile entry
   // row already gates owner-only, but a deep link could land someone
   // here directly.
@@ -254,6 +269,23 @@ export default function MarketingEmailsAdminScreen() {
     [token],
   );
 
+  // ─── Drafts loader ───────────────────────────────────────────────
+  const loadDrafts = useCallback(async () => {
+    if (!token) return;
+    setDraftsLoading(true);
+    setDraftsError(null);
+    try {
+      const rows = await apiAdminMarketingDraftsList(token);
+      setDrafts(rows);
+    } catch (err) {
+      setDraftsError(
+        err instanceof Error ? err.message : "Could not load saved drafts.",
+      );
+    } finally {
+      setDraftsLoading(false);
+    }
+  }, [token]);
+
   // Initial fetch + refetch whenever the type chip changes.
   useEffect(() => {
     if (!ready || !isOwner) return;
@@ -263,7 +295,8 @@ export default function MarketingEmailsAdminScreen() {
   useEffect(() => {
     if (!ready || !isOwner) return;
     void loadLog("initial");
-  }, [ready, isOwner, loadLog]);
+    void loadDrafts();
+  }, [ready, isOwner, loadLog, loadDrafts]);
 
   // ─── Validation ──────────────────────────────────────────────────
   const trimmedSubject = subject.trim();
@@ -409,6 +442,193 @@ export default function MarketingEmailsAdminScreen() {
     trimmedCtaUrl,
   ]);
 
+  // ─── Composer load (Task #524) ───────────────────────────────────
+  // Shared between "load saved draft" and "duplicate from last
+  // send". `confirmIfDirty` only prompts when the composer has
+  // unsaved content the user might lose; an empty composer loads
+  // immediately.
+  const composerHasContent =
+    trimmedSubject.length > 0 ||
+    trimmedHeadline.length > 0 ||
+    trimmedBody.length > 0 ||
+    trimmedCtaLabel.length > 0 ||
+    trimmedCtaUrl.length > 0;
+
+  const applyComposerState = useCallback(
+    (next: {
+      type: MarketingEmailType;
+      subject: string;
+      headline: string;
+      body: string;
+      ctaLabel: string;
+      ctaUrl: string;
+    }) => {
+      setType(next.type);
+      setSubject(next.subject);
+      setHeadline(next.headline);
+      setBody(next.body);
+      setCtaLabel(next.type === "product" ? next.ctaLabel : "");
+      setCtaUrl(next.type === "product" ? next.ctaUrl : "");
+      setLastResult(null);
+      setSendError(null);
+      Haptics.selectionAsync().catch(() => {});
+    },
+    [],
+  );
+
+  const requestLoad = useCallback(
+    (
+      label: string,
+      next: {
+        type: MarketingEmailType;
+        subject: string;
+        headline: string;
+        body: string;
+        ctaLabel: string;
+        ctaUrl: string;
+      },
+    ) => {
+      const apply = () => applyComposerState(next);
+      if (!composerHasContent) {
+        apply();
+        return;
+      }
+      const title = "Replace composer contents?";
+      const message = `Loading "${label}" will replace the current composer contents. This can't be undone.`;
+      if (Platform.OS === "web") {
+        // eslint-disable-next-line no-alert
+        if (window.confirm(`${title}\n\n${message}`)) apply();
+        return;
+      }
+      Alert.alert(title, message, [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Replace",
+          style: "destructive",
+          onPress: apply,
+        },
+      ]);
+    },
+    [applyComposerState, composerHasContent],
+  );
+
+  const handleLoadDraft = (draft: MarketingEmailDraft) => {
+    requestLoad(draft.name, {
+      type: draft.type,
+      subject: draft.subject,
+      headline: draft.headline,
+      body: draft.body,
+      ctaLabel: draft.ctaLabel ?? "",
+      ctaUrl: draft.ctaUrl ?? "",
+    });
+  };
+
+  const handleLoadFromSend = (entry: MarketingLogEntry) => {
+    // Map the `email_send_log.kind` discriminator back to the
+    // composer's `type` so a tapped product send re-opens the CTA
+    // fields automatically.
+    const nextType: MarketingEmailType =
+      entry.kind === "product_update" ? "product" : "marketing";
+    requestLoad(`send from ${formatTimestamp(entry.sentAt)}`, {
+      type: nextType,
+      subject: entry.subject ?? "",
+      headline: entry.headline ?? "",
+      body: entry.body ?? "",
+      ctaLabel: entry.ctaLabel ?? "",
+      ctaUrl: entry.ctaUrl ?? "",
+    });
+  };
+
+  // ─── Save draft ──────────────────────────────────────────────────
+  const trimmedDraftName = draftName.trim();
+  const canSaveDraft =
+    !savingDraft &&
+    trimmedDraftName.length > 0 &&
+    composerHasContent;
+
+  const handleSaveDraft = useCallback(async () => {
+    if (!token || !canSaveDraft) return;
+    setSavingDraft(true);
+    setDraftSaveError(null);
+    try {
+      const created = await apiAdminMarketingDraftCreate(token, {
+        name: trimmedDraftName,
+        type,
+        subject,
+        headline,
+        body,
+        ctaLabel: isProduct && trimmedCtaLabel ? trimmedCtaLabel : null,
+        ctaUrl: isProduct && trimmedCtaUrl ? trimmedCtaUrl : null,
+      });
+      // Optimistic prepend; the next loadDrafts() call will re-sort
+      // by updatedAt regardless. Avoids a round-trip just to refresh
+      // the list after a save.
+      setDrafts((prev) => [created, ...prev]);
+      setDraftName("");
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
+        () => {},
+      );
+    } catch (err) {
+      setDraftSaveError(
+        err instanceof Error ? err.message : "Could not save draft.",
+      );
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(
+        () => {},
+      );
+    } finally {
+      setSavingDraft(false);
+    }
+  }, [
+    token,
+    canSaveDraft,
+    trimmedDraftName,
+    type,
+    subject,
+    headline,
+    body,
+    isProduct,
+    trimmedCtaLabel,
+    trimmedCtaUrl,
+  ]);
+
+  const performDeleteDraft = useCallback(
+    async (id: string) => {
+      if (!token) return;
+      setDeletingDraftId(id);
+      try {
+        await apiAdminMarketingDraftDelete(token, id);
+        setDrafts((prev) => prev.filter((d) => d.id !== id));
+      } catch (err) {
+        setDraftsError(
+          err instanceof Error ? err.message : "Could not delete draft.",
+        );
+      } finally {
+        setDeletingDraftId(null);
+      }
+    },
+    [token],
+  );
+
+  const handleDeleteDraft = (draft: MarketingEmailDraft) => {
+    const title = "Delete draft?";
+    const message = `Delete "${draft.name}" — this can't be undone.`;
+    if (Platform.OS === "web") {
+      // eslint-disable-next-line no-alert
+      if (window.confirm(`${title}\n\n${message}`)) {
+        void performDeleteDraft(draft.id);
+      }
+      return;
+    }
+    Alert.alert(title, message, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: () => void performDeleteDraft(draft.id),
+      },
+    ]);
+  };
+
   // ─── Send ────────────────────────────────────────────────────────
   const performSend = useCallback(async () => {
     if (!token) return;
@@ -528,6 +748,7 @@ export default function MarketingEmailsAdminScreen() {
               onRefresh={() => {
                 void loadRecipients(type);
                 void loadLog("refresh");
+                void loadDrafts();
               }}
               tintColor={colors.gold}
             />
@@ -1036,6 +1257,264 @@ export default function MarketingEmailsAdminScreen() {
             ) : null}
           </View>
 
+          {/* ── Saved drafts (Task #524) ───────────────────────── */}
+          <View
+            style={[
+              styles.card,
+              {
+                backgroundColor: "rgba(255,255,255,0.04)",
+                borderColor: "rgba(212,175,55,0.30)",
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.eyebrow,
+                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              SAVED DRAFTS
+            </Text>
+            <Text
+              style={[
+                styles.cardBody,
+                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+              ]}
+            >
+              Save the current composer state under a name and reload it
+              later — handy for recurring sends like the weekly
+              encouragement note.
+            </Text>
+
+            <Text
+              style={[
+                styles.fieldLabel,
+                { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
+              ]}
+            >
+              Draft name
+            </Text>
+            <TextInput
+              value={draftName}
+              onChangeText={setDraftName}
+              placeholder="Weekly encouragement"
+              placeholderTextColor={colors.mutedForeground}
+              editable={!savingDraft}
+              maxLength={120}
+              style={[
+                styles.input,
+                {
+                  color: colors.cream,
+                  backgroundColor: "rgba(255,255,255,0.04)",
+                  borderColor: "rgba(212,175,55,0.30)",
+                  fontFamily: "Inter_500Medium",
+                },
+              ]}
+            />
+
+            <Pressable
+              onPress={() => void handleSaveDraft()}
+              disabled={!canSaveDraft}
+              accessibilityRole="button"
+              accessibilityLabel="Save composer as draft"
+              style={({ pressed }) => [
+                styles.secondaryCta,
+                {
+                  borderColor: canSaveDraft
+                    ? colors.gold
+                    : "rgba(212,175,55,0.25)",
+                  opacity: pressed && canSaveDraft ? 0.75 : 1,
+                },
+              ]}
+            >
+              {savingDraft ? (
+                <ActivityIndicator size="small" color={colors.gold} />
+              ) : (
+                <Feather name="bookmark" size={14} color={colors.gold} />
+              )}
+              <Text
+                style={[
+                  styles.secondaryCtaText,
+                  { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                {savingDraft ? "Saving…" : "Save as draft"}
+              </Text>
+            </Pressable>
+
+            {!composerHasContent ? (
+              <Text
+                style={[
+                  styles.toggleHint,
+                  {
+                    color: colors.creamMuted,
+                    fontFamily: "Inter_400Regular",
+                  },
+                ]}
+              >
+                Add some composer content above before saving a draft.
+              </Text>
+            ) : !trimmedDraftName ? (
+              <Text
+                style={[
+                  styles.toggleHint,
+                  {
+                    color: colors.creamMuted,
+                    fontFamily: "Inter_400Regular",
+                  },
+                ]}
+              >
+                Give the draft a name so you can find it later.
+              </Text>
+            ) : null}
+
+            {draftSaveError ? (
+              <Text
+                style={[
+                  styles.errorText,
+                  { color: colors.destructive, fontFamily: "Inter_500Medium" },
+                ]}
+              >
+                {draftSaveError}
+              </Text>
+            ) : null}
+
+            <Text
+              style={[
+                styles.subEyebrow,
+                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              YOUR DRAFTS
+            </Text>
+
+            {draftsLoading ? (
+              <View style={styles.loadingWrap}>
+                <ActivityIndicator size="small" color={colors.gold} />
+              </View>
+            ) : draftsError ? (
+              <Text
+                style={[
+                  styles.errorText,
+                  {
+                    color: colors.destructive,
+                    fontFamily: "Inter_500Medium",
+                  },
+                ]}
+              >
+                {draftsError}
+              </Text>
+            ) : drafts.length === 0 ? (
+              <Text
+                style={[
+                  styles.emptyText,
+                  {
+                    color: colors.creamMuted,
+                    fontFamily: "Inter_400Regular",
+                  },
+                ]}
+              >
+                No saved drafts yet — your saved campaigns will appear here.
+              </Text>
+            ) : (
+              <View style={{ gap: 8 }}>
+                {drafts.map((draft) => {
+                  const deleting = deletingDraftId === draft.id;
+                  const kindLabel =
+                    draft.type === "product"
+                      ? "Product update"
+                      : "Encouragement";
+                  return (
+                    <View
+                      key={draft.id}
+                      style={[
+                        styles.draftRow,
+                        {
+                          backgroundColor: "rgba(255,255,255,0.03)",
+                          borderColor: "rgba(212,175,55,0.18)",
+                        },
+                      ]}
+                    >
+                      <Pressable
+                        onPress={() => handleLoadDraft(draft)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Load draft "${draft.name}"`}
+                        style={({ pressed }) => [
+                          styles.draftRowMain,
+                          { opacity: pressed ? 0.7 : 1 },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.draftName,
+                            {
+                              color: colors.cream,
+                              fontFamily: "Inter_600SemiBold",
+                            },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {draft.name}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.draftMeta,
+                            {
+                              color: colors.creamMuted,
+                              fontFamily: "Inter_400Regular",
+                            },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {kindLabel} · updated{" "}
+                          {formatTimestamp(draft.updatedAt)}
+                        </Text>
+                        {draft.subject ? (
+                          <Text
+                            style={[
+                              styles.draftSubject,
+                              {
+                                color: colors.creamMuted,
+                                fontFamily: "Inter_400Regular",
+                              },
+                            ]}
+                            numberOfLines={2}
+                          >
+                            {draft.subject}
+                          </Text>
+                        ) : null}
+                      </Pressable>
+                      <Pressable
+                        onPress={() => handleDeleteDraft(draft)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Delete draft "${draft.name}"`}
+                        hitSlop={8}
+                        disabled={deleting}
+                        style={({ pressed }) => [
+                          styles.draftDelete,
+                          { opacity: pressed || deleting ? 0.5 : 1 },
+                        ]}
+                      >
+                        {deleting ? (
+                          <ActivityIndicator
+                            size="small"
+                            color={colors.destructive}
+                          />
+                        ) : (
+                          <Feather
+                            name="trash-2"
+                            size={16}
+                            color={colors.destructive}
+                          />
+                        )}
+                      </Pressable>
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+          </View>
+
           {/* ── Recent sends ───────────────────────────────────── */}
           <View
             style={[
@@ -1114,14 +1593,33 @@ export default function MarketingEmailsAdminScreen() {
               <View style={{ gap: 8 }}>
                 {logEntries.map((entry) => {
                   const tone = statusTone(entry.status);
+                  // Tap-to-load was added in Task #524. Older rows
+                  // pre-date the body/headline columns, so they read
+                  // null and there's nothing to load — disable the
+                  // press for those rows so it doesn't silently wipe
+                  // the composer.
+                  const canReuse = Boolean(
+                    entry.body || entry.headline || entry.subject,
+                  );
                   return (
-                    <View
+                    <Pressable
                       key={entry.id}
-                      style={[
+                      onPress={() =>
+                        canReuse ? handleLoadFromSend(entry) : undefined
+                      }
+                      disabled={!canReuse}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        canReuse
+                          ? `Load "${entry.subject}" into the composer`
+                          : `${entry.subject} (older send — content not saved)`
+                      }
+                      style={({ pressed }) => [
                         styles.logRow,
                         {
                           backgroundColor: "rgba(255,255,255,0.03)",
                           borderColor: "rgba(212,175,55,0.18)",
+                          opacity: pressed && canReuse ? 0.7 : 1,
                         },
                       ]}
                     >
@@ -1176,18 +1674,40 @@ export default function MarketingEmailsAdminScreen() {
                       >
                         {entry.subject}
                       </Text>
-                      <Text
-                        style={[
-                          styles.logTimestamp,
-                          {
-                            color: colors.creamMuted,
-                            fontFamily: "Inter_400Regular",
-                          },
-                        ]}
-                      >
-                        {formatTimestamp(entry.sentAt)}
-                      </Text>
-                    </View>
+                      <View style={styles.logFooterRow}>
+                        <Text
+                          style={[
+                            styles.logTimestamp,
+                            {
+                              color: colors.creamMuted,
+                              fontFamily: "Inter_400Regular",
+                            },
+                          ]}
+                        >
+                          {formatTimestamp(entry.sentAt)}
+                        </Text>
+                        {canReuse ? (
+                          <View style={styles.logReuseHint}>
+                            <Feather
+                              name="copy"
+                              size={11}
+                              color={colors.gold}
+                            />
+                            <Text
+                              style={[
+                                styles.logReuseHintText,
+                                {
+                                  color: colors.gold,
+                                  fontFamily: "Inter_600SemiBold",
+                                },
+                              ]}
+                            >
+                              Tap to reuse
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+                    </Pressable>
                   );
                 })}
               </View>
@@ -1791,6 +2311,23 @@ const styles = StyleSheet.create({
   logEmail: { fontSize: 13, lineHeight: 18 },
   logSubject: { fontSize: 12, lineHeight: 17 },
   logTimestamp: { fontSize: 11, letterSpacing: 0.2, marginTop: 2 },
+  logFooterRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    marginTop: 2,
+  },
+  logReuseHint: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  logReuseHintText: {
+    fontSize: 10,
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
+  },
 
   // ─── Preview button + modal ───────────────────────────────────────
   previewBtn: {
@@ -1875,4 +2412,40 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   previewTestResultText: { fontSize: 13, lineHeight: 18, flex: 1 },
+
+  // Saved-drafts card additions (Task #524).
+  secondaryCta: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: 12,
+    marginTop: 10,
+    borderWidth: 1,
+    backgroundColor: "rgba(212,175,55,0.08)",
+  },
+  secondaryCtaText: { fontSize: 14, letterSpacing: 0.2 },
+  draftRow: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    borderRadius: 12,
+    borderWidth: 1,
+    overflow: "hidden",
+  },
+  draftRowMain: {
+    flex: 1,
+    padding: 12,
+    gap: 2,
+  },
+  draftName: { fontSize: 14, lineHeight: 19 },
+  draftMeta: { fontSize: 11, lineHeight: 15, marginTop: 2 },
+  draftSubject: { fontSize: 12, lineHeight: 17, marginTop: 4 },
+  draftDelete: {
+    paddingHorizontal: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    borderLeftWidth: 1,
+    borderLeftColor: "rgba(212,175,55,0.18)",
+  },
 });

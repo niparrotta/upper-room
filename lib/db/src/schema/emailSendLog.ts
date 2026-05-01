@@ -53,6 +53,15 @@ export const emailSendLogTable = pgTable(
     // See `EmailKind` in `lib/marketingEmails.ts` for current values.
     kind: text("kind").notNull(),
     subject: text("subject").notNull(),
+    // Full composer payload snapshotted at send time so the owner can
+    // tap a recent send in the admin UI and re-populate the composer
+    // ("duplicate from last send"). Nullable for backward compatibility
+    // with rows written before Task #524 — those rows are still
+    // tappable, they just leave the body/cta empty after load.
+    headline: text("headline"),
+    body: text("body"),
+    ctaLabel: text("cta_label"),
+    ctaUrl: text("cta_url"),
     status: text("status").notNull(),
     // For `failed` / `skipped` rows, a short machine-readable hint
     // (e.g. `not_configured`, `resend_422`, `network_error`). Mirrors

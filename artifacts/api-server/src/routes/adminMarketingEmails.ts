@@ -45,11 +45,13 @@ import { Router } from "express";
 import {
   db,
   emailSendLogTable,
+  marketingEmailDraftsTable,
   usersTable,
   type EmailSendLog,
+  type MarketingEmailDraft,
   type User,
 } from "@workspace/db";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { requireAuth } from "../middlewares/requireAuth";
@@ -123,6 +125,25 @@ const sendBodySchema = z
 
 const logQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(500).default(100),
+});
+
+// Saved-draft endpoints — see `marketing_email_drafts` table for the
+// audit-log rationale. Validation is lenient (subject / headline /
+// body trimmed-min(1) only) because a draft is by definition a
+// half-finished campaign; the strict server-side checks live on
+// /send, not here.
+const draftBodySchema = z.object({
+  name: z.string().trim().min(1, "Name is required").max(120),
+  type: z.enum(["marketing", "product"]),
+  subject: z.string().max(200).default(""),
+  headline: z.string().max(200).default(""),
+  body: z.string().max(10_000).default(""),
+  ctaLabel: z.string().max(60).optional().nullable(),
+  ctaUrl: z.string().max(2_000).optional().nullable(),
+});
+
+const draftIdParamSchema = z.object({
+  id: z.string().uuid("Invalid draft id"),
 });
 
 // ─── Audience selection ───────────────────────────────────────────────────
@@ -299,11 +320,20 @@ router.post("/send", requireAuth, async (req, res) => {
       // One row per (user, send attempt). Always insert — even on
       // `failed` / `skipped` — so the audit trail captures intent,
       // not just successful deliveries.
+      //
+      // Snapshotting the full composer payload (headline / body / CTA)
+      // in addition to the rendered subject lets the admin UI offer
+      // "tap a recent send to repopulate the composer" without having
+      // to keep a separate campaign table — see Task #524.
       await db.insert(emailSendLogTable).values({
         userId: user.id,
         email: user.email,
         kind,
         subject: built.subject,
+        headline,
+        body,
+        ctaLabel: type === "product" && ctaLabel ? ctaLabel : null,
+        ctaUrl: type === "product" && ctaUrl ? ctaUrl : null,
         status,
         reason,
         consentChangedAt,
@@ -418,6 +448,10 @@ router.get("/log", requireAuth, async (req, res) => {
         email: r.email,
         kind: r.kind,
         subject: r.subject,
+        headline: r.headline,
+        body: r.body,
+        ctaLabel: r.ctaLabel,
+        ctaUrl: r.ctaUrl,
         status: r.status,
         reason: r.reason,
         consentChangedAt: r.consentChangedAt
@@ -431,6 +465,140 @@ router.get("/log", requireAuth, async (req, res) => {
     res.status(500).json({
       error: "internal_error",
       message: "Could not load the send log",
+    });
+  }
+});
+
+// ─── Drafts (Task #524) ──────────────────────────────────────────────────
+// Owner-scoped saved composer state. Drafts are filtered to the
+// requesting owner's `userId` so an account swap doesn't expose
+// previous drafts. Rows whose `created_by_user_id` is null (the user
+// was deleted) are intentionally hidden — the row stays for auditing
+// but is no longer surfaced.
+
+function serializeDraft(d: MarketingEmailDraft) {
+  return {
+    id: d.id,
+    name: d.name,
+    type: d.type,
+    subject: d.subject,
+    headline: d.headline,
+    body: d.body,
+    ctaLabel: d.ctaLabel,
+    ctaUrl: d.ctaUrl,
+    createdAt: d.createdAt.toISOString(),
+    updatedAt: d.updatedAt.toISOString(),
+  };
+}
+
+router.get("/drafts", requireAuth, async (req, res) => {
+  if (!ensureOwner(req.user)) {
+    res.status(403).json({ error: "forbidden", message: "Owner only" });
+    return;
+  }
+  try {
+    const rows = await db
+      .select()
+      .from(marketingEmailDraftsTable)
+      .where(eq(marketingEmailDraftsTable.createdByUserId, req.user.id))
+      .orderBy(desc(marketingEmailDraftsTable.updatedAt));
+    res.json({
+      total: rows.length,
+      drafts: rows.map(serializeDraft),
+    });
+  } catch (err) {
+    req.log.error({ err }, "marketing drafts list error");
+    res.status(500).json({
+      error: "internal_error",
+      message: "Could not load saved drafts",
+    });
+  }
+});
+
+router.post("/drafts", requireAuth, async (req, res) => {
+  if (!ensureOwner(req.user)) {
+    res.status(403).json({ error: "forbidden", message: "Owner only" });
+    return;
+  }
+  const parsed = draftBodySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: "validation_failed",
+      message: parsed.error.issues[0]?.message ?? "Invalid draft payload",
+    });
+    return;
+  }
+  const { name, type, subject, headline, body, ctaLabel, ctaUrl } =
+    parsed.data;
+  try {
+    const [row] = await db
+      .insert(marketingEmailDraftsTable)
+      .values({
+        name: name.trim(),
+        type,
+        subject,
+        headline,
+        body,
+        ctaLabel: ctaLabel?.trim() || null,
+        ctaUrl: ctaUrl?.trim() || null,
+        createdByUserId: req.user.id,
+      })
+      .returning();
+    if (!row) {
+      res.status(500).json({
+        error: "internal_error",
+        message: "Could not save draft",
+      });
+      return;
+    }
+    res.status(201).json({ draft: serializeDraft(row) });
+  } catch (err) {
+    req.log.error({ err }, "marketing draft create error");
+    res.status(500).json({
+      error: "internal_error",
+      message: "Could not save draft",
+    });
+  }
+});
+
+router.delete("/drafts/:id", requireAuth, async (req, res) => {
+  if (!ensureOwner(req.user)) {
+    res.status(403).json({ error: "forbidden", message: "Owner only" });
+    return;
+  }
+  const parsed = draftIdParamSchema.safeParse(req.params);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: "validation_failed",
+      message: parsed.error.issues[0]?.message ?? "Invalid draft id",
+    });
+    return;
+  }
+  try {
+    const deleted = await db
+      .delete(marketingEmailDraftsTable)
+      .where(
+        and(
+          eq(marketingEmailDraftsTable.id, parsed.data.id),
+          // Scope the delete to the requesting owner so a future
+          // multi-owner setup can't accidentally cross-delete.
+          eq(marketingEmailDraftsTable.createdByUserId, req.user.id),
+        ),
+      )
+      .returning({ id: marketingEmailDraftsTable.id });
+    if (deleted.length === 0) {
+      res.status(404).json({
+        error: "not_found",
+        message: "Draft not found",
+      });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    req.log.error({ err }, "marketing draft delete error");
+    res.status(500).json({
+      error: "internal_error",
+      message: "Could not delete draft",
     });
   }
 });
