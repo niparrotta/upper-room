@@ -72,6 +72,7 @@ const TEST_USER = {
   freeGenerationsUsed: 0 as number,
   paidGenerationsCount: 0 as number,
   paidGenerationsMonthKey: null as string | null,
+  firstPaidCycleKey: null as string | null,
   createdAt: new Date(),
   updatedAt: new Date(),
 };

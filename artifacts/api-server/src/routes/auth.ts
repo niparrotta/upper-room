@@ -33,7 +33,7 @@ import {
 import { deleteUserAudioCache } from "../lib/audioCache";
 import { deleteAllUserAudioAssets } from "../lib/userAudioStore";
 import { sendEmail } from "../lib/email";
-import { getMonthlyQuotaInfo } from "./meditations";
+import { getCycleQuotaInfo } from "./meditations";
 import { getQuotaCycleForUser } from "../lib/quotaCycle";
 
 const router = Router();
@@ -111,10 +111,11 @@ const updatePreferencesSchema = z
   );
 
 /**
- * Server-computed monthly quota snapshot (Task #441). Drives the
- * "X library generations remaining this month." line in the Profile
- * voice section and the legacy `freeGenerationUsed` flag (true when
- * remaining === 0 for non-unlimited accounts).
+ * Server-computed cycle quota snapshot (Task #530, formerly #441).
+ * Drives the "X of N generations remaining this cycle" line in the
+ * Profile voice section, the new `freeGenerationUsedForever` flag
+ * (free tier only), and the legacy `freeGenerationUsed` /
+ * `generations*ThisMonth` aliases kept for one release.
  */
 async function quotaSnapshotFor(user: User): Promise<{
   used: number;
@@ -123,20 +124,23 @@ async function quotaSnapshotFor(user: User): Promise<{
   resetAt: string;
   unlimited: boolean;
   isPremium: boolean;
+  freeGenerationUsedForever: boolean;
 }> {
   const tier = await getUserTier(user);
   const isPremium = tier === "premium";
   // Resolve the user's anniversary-anchored quota cycle (Task #475)
-  // and feed it to `getMonthlyQuotaInfo` so the snapshot reflects the
+  // and feed it to `getCycleQuotaInfo` so the snapshot reflects the
   // same window the /generate route enforces. `generationsResetAt`
   // therefore points at the user's next renewal anniversary, not the
   // first of the next calendar month.
   const cycle = await getQuotaCycleForUser({ user });
-  const info = getMonthlyQuotaInfo({
+  const info = getCycleQuotaInfo({
     email: user.email,
     isPremium,
+    freeGenerationsUsed: user.freeGenerationsUsed,
     paidGenerationsCount: user.paidGenerationsCount,
     paidGenerationsMonthKey: user.paidGenerationsMonthKey,
+    firstPaidCycleKey: user.firstPaidCycleKey,
     cycle,
   });
   return { ...info, isPremium };
@@ -280,18 +284,39 @@ async function publicUser(user: User) {
     chosenMeditationId: user.chosenMeditationId,
     meditationGeneratedAt: user.meditationGeneratedAt,
     /**
-     * Legacy "no remaining quota this month" flag (Task #441 — was a
-     * lifetime lock; now derived from the monthly counter). Kept for
-     * back-compat with older clients that still key on it. New clients
-     * should prefer the `generations*` fields below.
+     * Legacy "no remaining quota" flag (Task #441 — was a lifetime
+     * lock; under Task #530 it's true whenever the user has zero
+     * remaining generations RIGHT NOW: a free user who's burned
+     * their 1-forever slot, OR a paid user who's burned all their
+     * cycle slots). Kept for back-compat with older clients that
+     * still key on it. New clients should prefer
+     * `freeGenerationUsedForever` (free) or
+     * `generationsRemainingThisCycle` (paid).
      */
     freeGenerationUsed: !quota.unlimited && quota.remaining === 0,
     /**
-     * Monthly quota snapshot (Task #441). All clients render the
-     * "X library generations remaining this month." line off these.
-     * `generationsRemainingThisMonth` is `null` for unlimited
+     * Free-tier "have you used your one-and-only generation, ever"
+     * flag (Task #530). Always false for paid and unlimited
+     * accounts. The Profile voice section uses this to render the
+     * "You've used your free generation" copy without any
+     * "resets" sub-label (the free cap doesn't reset).
+     */
+    freeGenerationUsedForever: quota.freeGenerationUsedForever,
+    /**
+     * Per-cycle generation snapshot (Task #530, formerly #441's
+     * "monthly" snapshot). All clients render the "X of N
+     * generations remaining this cycle" line off these.
+     * `generationsRemainingThisCycle` is `null` for unlimited
      * accounts (project owner allowlist) so the UI can show
      * "Unlimited" instead of a number.
+     */
+    generationsUsedThisCycle: quota.used,
+    generationsRemainingThisCycle: quota.unlimited ? null : quota.remaining,
+    generationsCapThisCycle: quota.unlimited ? null : quota.cap,
+    /**
+     * Back-compat aliases (Task #530, kept for one release). The
+     * old client builds key off `*ThisMonth`; new builds prefer
+     * `*ThisCycle`. Both forms emit the same numbers.
      */
     generationsUsedThisMonth: quota.used,
     generationsRemainingThisMonth: quota.unlimited ? null : quota.remaining,

@@ -25,18 +25,30 @@ export const usersTable = pgTable("users", {
     withTimezone: true,
   }),
   // Free tier cap: number of successful TTS generations a free user has
-  // burned on their chosen meditation. Lifetime cap is 2 (see
-  // FREE_GENERATIONS_LIFETIME_CAP in routes/meditations.ts). Unlimited
-  // emails bypass this check entirely.
+  // ever burned. Under Task #530 the rule is "1 forever" — once this
+  // is >= 1 a free user can no longer generate, with NO cycle reset.
+  // Unlimited emails bypass this check entirely.
   freeGenerationsUsed: integer("free_generations_used").notNull().default(0),
-  // Paid tier cap: rolling per-calendar-month generation count and the
-  // month key (YYYY-MM, UTC) the count belongs to. When the key no
-  // longer matches "now" the count is reset to 0 on next generate.
+  // Paid tier cap: per-cycle generation count and the cycle key the
+  // count belongs to (ISO timestamp of cycleStart — see
+  // `lib/quotaCycle.ts`). When the stored key no longer matches the
+  // current cycle key the count is treated as 0 on next generate.
   // Unlimited emails bypass this check entirely.
   paidGenerationsCount: integer("paid_generations_count")
     .notNull()
     .default(0),
   paidGenerationsMonthKey: text("paid_generations_month_key"),
+  // The cycle key (ISO cycleStart) of the user's FIRST paid generation
+  // ever (Task #530). Stamped atomically inside the /generate
+  // reservation transaction the first time a paid user successfully
+  // burns a slot. Drives the "first cycle gets 3 generations, every
+  // cycle after gets 1" rule:
+  //   • null OR equal to current cycleKey → first paid cycle, cap = 3
+  //   • differs from current cycleKey     → past first cycle, cap = 1
+  // Never reset; carries the lifetime "have you ever generated as a
+  // paid user" signal. Unlimited emails bypass cap math entirely so
+  // this field is irrelevant for them.
+  firstPaidCycleKey: text("first_paid_cycle_key"),
   expoPushToken: text("expo_push_token"),
   pushTokenUpdatedAt: timestamp("push_token_updated_at", {
     withTimezone: true,

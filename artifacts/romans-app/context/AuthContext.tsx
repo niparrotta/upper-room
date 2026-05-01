@@ -392,31 +392,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (user.tier === "premium") return user;
     // Server still says "free" but RevenueCat has confirmed premium on
     // device. Override the tier so every gating helper unlocks, AND
-    // override the monthly quota fields so the Profile counter line
-    // doesn't keep showing the stale free-tier "0 of 1 — resets …"
-    // copy after a successful purchase. Premium tier uses a 3/mo cap;
-    // we recompute remaining from the server-reported `used` count so
-    // a paid user who already burned a free slot earlier this month
-    // sees the correct "X of 3 remaining" until the server converges.
-    // Once `convergeServerTierInBackground` lands and the next /me
-    // returns tier=premium, this override becomes a no-op and the
-    // server-stamped fields take over again.
+    // override the cycle quota fields so the Profile counter line
+    // doesn't keep showing the stale free-tier "You've used your free
+    // generation" copy after a successful purchase. A mid-flow upgrade
+    // ALWAYS lands the user inside their first paid billing cycle —
+    // Task #530 grants 3 generations there before stepping down to
+    // 1/cycle thereafter. We recompute remaining from the server-
+    // reported `used` count (preferring the new `*ThisCycle` field,
+    // falling back to the legacy `*ThisMonth` alias). Once
+    // `convergeServerTierInBackground` lands and the next /me returns
+    // tier=premium with `firstPaidCycleKey` stamped, this override
+    // becomes a no-op and the server-stamped fields take over again.
     const PAID_CAP = 3;
     const used =
-      typeof user.generationsUsedThisMonth === "number"
-        ? user.generationsUsedThisMonth
-        : 0;
+      typeof user.generationsUsedThisCycle === "number"
+        ? user.generationsUsedThisCycle
+        : typeof user.generationsUsedThisMonth === "number"
+          ? user.generationsUsedThisMonth
+          : 0;
     const remaining = Math.max(0, PAID_CAP - used);
     return {
       ...user,
       tier: "premium",
+      // New canonical fields (Task #530).
+      generationsCapThisCycle: PAID_CAP,
+      generationsRemainingThisCycle: remaining,
+      // Legacy aliases — older copy of the Profile UI keys off these.
       generationsCapThisMonth: PAID_CAP,
       generationsRemainingThisMonth: remaining,
-      // Free tier sets `freeGenerationUsed=true` after the single
-      // monthly slot is spent. For an overridden premium user that
-      // flag would still gate the primary CTA into "free quota
-      // exhausted" copy — clear it so the premium CTA renders.
+      // Free-tier flags — explicitly clear so the premium CTA renders
+      // even if the server payload still had the free-locked state.
       freeGenerationUsed: remaining <= 0 ? true : false,
+      freeGenerationUsedForever: false,
     };
   }, [user, rcPremiumActive]);
 

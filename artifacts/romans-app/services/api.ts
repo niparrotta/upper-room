@@ -81,21 +81,40 @@ export interface PublicUser {
    */
   meditationGeneratedAt: string | null;
   /**
-   * Legacy "no remaining monthly quota" flag (Task #441 — was a
-   * lifetime lock, now derived from the monthly counter). Allowlisted
-   * "unlimited" emails always read as `false`. Prefer the
-   * `generationsRemainingThisMonth` field below for new code.
+   * Legacy "no remaining quota" flag. Under Task #530 it's true
+   * whenever the user has zero generations remaining RIGHT NOW —
+   * either a free user who burned their 1-forever slot or a paid
+   * user who's exhausted the current cycle. Allowlisted "unlimited"
+   * emails always read as `false`. Prefer
+   * `freeGenerationUsedForever` (free) or
+   * `generationsRemainingThisCycle` (paid) for new code.
    */
   freeGenerationUsed?: boolean;
   /**
-   * Monthly generation quota (Task #441). All users (free and paid)
-   * share the same monthly bucket — free=1/mo, paid=3/mo, unlimited
-   * accounts get `null` here so the UI can render "Unlimited".
+   * Free-tier "have you used your one-and-only generation, ever?"
+   * flag (Task #530). Always false for paid and unlimited accounts.
+   * The Profile voice section uses this to render the locked-state
+   * copy WITHOUT a "resets on …" sub-label (free has no reset).
+   */
+  freeGenerationUsedForever?: boolean;
+  /**
+   * Per-cycle generation snapshot (Task #530, formerly #441's
+   * "monthly" snapshot). Free=1 lifetime / paid=3 in first paid
+   * cycle then 1/cycle thereafter. Unlimited accounts get `null`
+   * for cap+remaining so the UI renders "Unlimited".
+   */
+  generationsUsedThisCycle?: number;
+  generationsRemainingThisCycle?: number | null;
+  generationsCapThisCycle?: number | null;
+  /**
+   * Back-compat aliases (Task #530, kept for one release). Mirror
+   * the `*ThisCycle` fields exactly. Older builds key off these;
+   * new code should prefer `*ThisCycle`.
    */
   generationsUsedThisMonth?: number;
   generationsRemainingThisMonth?: number | null;
   generationsCapThisMonth?: number | null;
-  /** ISO-8601 timestamp when the monthly counter resets (next UTC month). */
+  /** ISO-8601 timestamp when the per-cycle counter resets. */
   generationsResetAt?: string;
   /**
    * Server-computed tier label. Drives every "Free" vs "Premium" indicator
@@ -139,17 +158,32 @@ export interface PublicUser {
 }
 
 /**
- * "Has the user run out of monthly generations?" (Task #441 — formerly
- * a lifetime lock; the helper name is kept for back-compat with all the
- * upgrade-flow call sites that key on it.) Prefers the authoritative
- * `freeGenerationUsed` flag when the server provides it, otherwise
- * derives from the new monthly fields, with a final marker-based
- * fallback for very old payloads.
+ * "Has the user used their free generation?" (Task #530.) For free
+ * users this answers the literal "1-forever cap" question via the
+ * authoritative server flag `freeGenerationUsedForever` when
+ * available. The helper name is kept for back-compat with the
+ * upgrade-flow call sites that key on it.
+ *
+ * Resolution order (most → least authoritative):
+ *   1. `freeGenerationUsedForever` — Task #530 server flag, free
+ *      users only. True iff lifetime counter has hit the cap.
+ *   2. `freeGenerationUsed`        — legacy "no remaining quota
+ *      RIGHT NOW" flag; on paid users it flips when the cycle is
+ *      exhausted, which is also the right answer for the "show
+ *      upgrade CTA / hide generate button" call sites.
+ *   3. `generationsRemainingThisCycle` / legacy `*ThisMonth`.
+ *   4. Marker-based fallback for very old payloads.
  */
 export function hasUsedFreeGeneration(user: PublicUser | null): boolean {
   if (!user) return false;
+  if (typeof user.freeGenerationUsedForever === "boolean") {
+    return user.freeGenerationUsedForever;
+  }
   if (typeof user.freeGenerationUsed === "boolean") {
     return user.freeGenerationUsed;
+  }
+  if (typeof user.generationsRemainingThisCycle === "number") {
+    return user.generationsRemainingThisCycle <= 0;
   }
   if (typeof user.generationsRemainingThisMonth === "number") {
     return user.generationsRemainingThisMonth <= 0;

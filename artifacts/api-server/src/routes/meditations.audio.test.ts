@@ -273,6 +273,7 @@ vi.mock("@workspace/db", () => {
             ...TEST_USER,
             paidGenerationsCount: 0,
             paidGenerationsMonthKey: null,
+            firstPaidCycleKey: null,
             freeGenerationsUsed: TEST_USER.meditationGeneratedAt ? 1 : 0,
           },
         ];
@@ -1169,13 +1170,20 @@ describe("runId-coalescing across tier transitions (task-483)", () => {
         .send({ meditationId: medA.id, runId: RUN_ID });
       expect(firstRes.status).toBe(200);
 
-      // The reservation tx ran in `monthly` mode so the user's
-      // counter row was updated with a fresh paidGenerationsCount.
-      const firstBurnUpdates = updateCalls.filter(
-        (call) => call.paidGenerationsCount !== undefined,
+      // The reservation tx ran in `free_lifetime` mode (server saw
+      // user as free) so the user's counter row was updated with a
+      // fresh `freeGenerationsUsed` (Task #530 separated the free
+      // and paid counters — the legacy code burned both off the
+      // same `paidGenerationsCount` column).
+      const firstFreeBurnUpdates = updateCalls.filter(
+        (call) => call.freeGenerationsUsed !== undefined,
       );
-      expect(firstBurnUpdates).toHaveLength(1);
-      expect(firstBurnUpdates[0].paidGenerationsCount).toBe(1);
+      expect(firstFreeBurnUpdates).toHaveLength(1);
+      expect(firstFreeBurnUpdates[0].freeGenerationsUsed).toBe(1);
+      // And critically: NO paid counter touched on the free call.
+      expect(
+        updateCalls.filter((c) => c.paidGenerationsCount !== undefined),
+      ).toHaveLength(0);
 
       // Tier propagation lands. Subsequent /generate calls in this
       // run see the user as premium.
@@ -1188,12 +1196,15 @@ describe("runId-coalescing across tier transitions (task-483)", () => {
       expect(secondRes.status).toBe(200);
 
       // Crucial assertion: the second call ran as `run_member` (the
-      // runId from the server-view=free first call was honoured) so
-      // no NEW paidGenerationsCount update was emitted. The total
-      // count of counter-burning updates across the whole run stays
-      // at 1.
+      // runId from the server-view=free first call was honoured —
+      // task-483 lifted the tier gate on coalescing) so NO new
+      // counter of EITHER kind was burned. Total counter-burning
+      // updates across the whole run: still exactly 1 (the original
+      // free_lifetime burn).
       const allBurnUpdates = updateCalls.filter(
-        (call) => call.paidGenerationsCount !== undefined,
+        (call) =>
+          call.paidGenerationsCount !== undefined ||
+          call.freeGenerationsUsed !== undefined,
       );
       expect(allBurnUpdates).toHaveLength(1);
     } finally {
@@ -1308,8 +1319,9 @@ describe("runId-coalescing across tier transitions (task-483)", () => {
 // the 2-call existing task-483 coverage and large enough to prove the
 // runId-coalescing scales past any plausible per-user cap) burns
 // exactly one monthly slot end-to-end. The user's pre-upgrade free
-// generation (`paidGenerationsCount` already at the free-tier cap of
-// 1) does NOT block the run because the premium cap (3) leaves room.
+// generation (free counter at the lifetime cap of 1, Task #530) does
+// NOT block the post-upgrade run because the paid cap (3 in the
+// user's first paid cycle) leaves room.
 describe("post-upgrade full-library bulk run (task-493)", () => {
   it("a 30-meditation bulk run under one runId, after the server confirms Premium, succeeds end-to-end and burns exactly one quota slot", async () => {
     const { SEED_MEDITATIONS } = await import("../lib/meditationSeed");

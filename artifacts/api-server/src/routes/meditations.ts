@@ -149,57 +149,149 @@ export interface ServerMeditation {
 
 export const ALL_MEDITATIONS: ServerMeditation[] = SEED_MEDITATIONS;
 
-// Per-month generation caps (Task #441). Both free and paid users now
-// share the same monthly bucket — when the counter rolls over to a new
-// `YYYY-MM` UTC key the count resets to 0 on the next /generate call.
-//
-//   • Free tier: 1 generation per calendar month. A "generation" is one
-//     library run (single meditation OR a "refresh my 4" bulk run that
-//     re-renders all 4 free meditations). Re-recording the voice is
-//     free and never consumes a slot.
-//   • Paid tier: 3 generations per calendar month. Each may be a single
-//     meditation OR a full-library bulk run.
-//
-// Bulk runs are coalesced into a single slot via the `runId` mechanism
-// (see `tryReserveMonthlySlot` below): the first `/generate` call for
-// a given (userId, runId) burns one slot; subsequent calls with the
-// same runId pass through with no further slot consumption.
-//
-// Allowlisted "unlimited" emails bypass both caps entirely.
-const FREE_GENERATIONS_PER_MONTH_CAP = 1;
-const PAID_GENERATIONS_PER_MONTH_CAP = 3;
+// Voice generation rules (Task #530 — final, audit-here-first).
+// ──────────────────────────────────────────────────────────────────
+//   • FREE users: 1 generation, EVER. No cycle reset, no monthly
+//     refresh. Counted on `users.freeGenerationsUsed` — once it hits
+//     1 the user is locked out of /generate forever (until they
+//     upgrade to paid).
+//   • PAID users, FIRST billing cycle: 3 full-library generations
+//     total in the cycle (1 initial + up to 2 refreshes). The "first
+//     paid cycle" is identified by `users.firstPaidCycleKey` being
+//     null OR equal to the current cycleKey. Stamped atomically on
+//     the first successful paid /generate.
+//   • PAID users, EVERY cycle AFTER the first: 1 generation per
+//     billing cycle. RC subscription period drives the cycle when
+//     available; signup-anniversary fallback otherwise (see
+//     `lib/quotaCycle.ts`).
+//   • NO ROLLOVER. Unused slots never carry over.
+//   • RECORDING IS FREE. Cloning / re-cloning the user's voice never
+//     consumes generation quota — only successful TTS renders do.
+//   • CACHE HITS NEVER COUNT. Disk-cache and object-storage hits
+//     short-circuit BEFORE the reservation transaction, so a user
+//     who already has audio (e.g. fresh install rehydrate) never
+//     spends a slot to fetch it again.
+//   • BULK RUN COALESCING. A bulk-generate run (full library = N
+//     calls) all share one client-supplied `runId`; the server burns
+//     ONE paid slot for the whole run via the run-reservation
+//     registry below (free users have no per-cycle counter to
+//     coalesce — their 1-forever cap is on the lifetime counter).
+//   • Allowlisted "unlimited" emails bypass all caps.
+const FREE_GENERATIONS_LIFETIME_CAP = 1;
+const PAID_GENERATIONS_FIRST_CYCLE_CAP = 3;
+const PAID_GENERATIONS_PER_CYCLE_CAP = 1;
 
 /**
- * Per-tier monthly cap. Allowlisted unlimited emails report
+ * Per-tier cap for the user's CURRENT cycle. Returns the dynamic
+ * paid cap (3 in the first paid billing cycle, 1 thereafter) or the
+ * free lifetime cap (1). Unlimited emails report
  * `Number.POSITIVE_INFINITY` so call sites see "unlimited".
+ *
+ * The paid-cap branch needs `firstPaidCycleKey` and the current
+ * `cycleKey` so it can detect the "still in first paid cycle"
+ * window. A null `firstPaidCycleKey` (user has never generated as
+ * paid) ALSO returns the first-cycle cap — the very next paid
+ * /generate stamps the field inside the same atomic transaction.
  */
-export function monthlyGenerationCap(opts: {
+export function generationCapForUser(opts: {
   email: string;
   isPremium: boolean;
+  firstPaidCycleKey: string | null;
+  cycleKey: string;
 }): number {
   if (isUnlimitedEmail(opts.email)) return Number.POSITIVE_INFINITY;
-  return opts.isPremium
-    ? PAID_GENERATIONS_PER_MONTH_CAP
-    : FREE_GENERATIONS_PER_MONTH_CAP;
+  if (!opts.isPremium) return FREE_GENERATIONS_LIFETIME_CAP;
+  const isFirstPaidCycle =
+    opts.firstPaidCycleKey === null ||
+    opts.firstPaidCycleKey === opts.cycleKey;
+  return isFirstPaidCycle
+    ? PAID_GENERATIONS_FIRST_CYCLE_CAP
+    : PAID_GENERATIONS_PER_CYCLE_CAP;
 }
 
 /**
- * Snapshot of a user's monthly quota — used by /me and the publicUser
- * payload so the client can surface "X library generations remaining
- * this month." without recomputing the math.
+ * Snapshot of a user's current-cycle quota — used by /me and the
+ * `publicUser` payload so the client can surface "X of N generations
+ * remaining this cycle" without recomputing the math.
  *
- * The "month" here is a per-user anniversary cycle (Task #475), NOT
- * the calendar month. Callers compute the cycle once via
- * `getQuotaCycleForUser` and pass it in so this stays a pure function
- * (and so the same cycle drives both the snapshot AND the atomic
- * reservation check inside /generate).
+ * Free vs paid count off DIFFERENT counters under Task #530:
+ *   • Free: lifetime `freeGenerationsUsed` (no cycle reset). The
+ *     return shape still pretends the cap is "this cycle" so the
+ *     existing client UI keeps rendering — `cap=1`, `used=0|1`,
+ *     `remaining=1|0`. `freeGenerationUsedForever` is the
+ *     authoritative flag clients should prefer.
+ *   • Paid: per-cycle `paidGenerationsCount` keyed by
+ *     `paidGenerationsMonthKey`. A stored key that doesn't match the
+ *     current cycle is treated as "0 used this cycle" — the next
+ *     /generate cleanly resets the counter on the cycle anniversary.
  *
- * The stored `paidGenerationsMonthKey` column now holds the ISO
- * timestamp of the cycle's start instead of the legacy `YYYY-MM`
- * string. A row whose stored key doesn't match the current cycle's
- * start is treated as "0 used this cycle" — which means the very first
- * /generate call after the anniversary rolls cleanly resets the
- * counter for that user.
+ * `resetAt` is the cycle end for paid users. Free users carry it
+ * for back-compat (the 1-forever lock has no real reset date — the
+ * `freeGenerationUsedForever` flag is what the UI should hide the
+ * "resets" copy on).
+ */
+export function getCycleQuotaInfo(opts: {
+  email: string;
+  isPremium: boolean;
+  freeGenerationsUsed: number | null;
+  paidGenerationsCount: number | null;
+  paidGenerationsMonthKey: string | null;
+  firstPaidCycleKey: string | null;
+  cycle: QuotaCycle;
+}): {
+  used: number;
+  remaining: number;
+  cap: number;
+  resetAt: string;
+  unlimited: boolean;
+  freeGenerationUsedForever: boolean;
+} {
+  const cycleKey = cycleKeyFromStart(opts.cycle.cycleStart);
+  const cap = generationCapForUser({
+    email: opts.email,
+    isPremium: opts.isPremium,
+    firstPaidCycleKey: opts.firstPaidCycleKey,
+    cycleKey,
+  });
+  const unlimited = !Number.isFinite(cap);
+
+  let used: number;
+  if (unlimited) {
+    used = 0;
+  } else if (opts.isPremium) {
+    used =
+      opts.paidGenerationsMonthKey === cycleKey
+        ? opts.paidGenerationsCount ?? 0
+        : 0;
+  } else {
+    // Free: lifetime counter, capped at the cap so a corrupted high
+    // value still surfaces as "0 remaining" and never as a negative.
+    used = Math.min(cap, opts.freeGenerationsUsed ?? 0);
+  }
+  const remaining = unlimited
+    ? Number.POSITIVE_INFINITY
+    : Math.max(0, cap - used);
+  const freeGenerationUsedForever =
+    !unlimited &&
+    !opts.isPremium &&
+    (opts.freeGenerationsUsed ?? 0) >= FREE_GENERATIONS_LIFETIME_CAP;
+  return {
+    used,
+    remaining,
+    cap,
+    resetAt: opts.cycle.cycleEnd.toISOString(),
+    unlimited,
+    freeGenerationUsedForever,
+  };
+}
+
+/**
+ * @deprecated Use `getCycleQuotaInfo` (Task #530). Kept as a thin
+ * back-compat shim for any callers that still import the old name —
+ * the implementation just delegates with `freeGenerationsUsed = 0`
+ * (so it'll under-report a locked free user as "1 of 1 remaining").
+ * No internal call site depends on this; it'll be removed in the
+ * next cleanup pass.
  */
 export function getMonthlyQuotaInfo(opts: {
   email: string;
@@ -214,28 +306,24 @@ export function getMonthlyQuotaInfo(opts: {
   resetAt: string;
   unlimited: boolean;
 } {
-  const expectedKey = cycleKeyFromStart(opts.cycle.cycleStart);
-  const used =
-    opts.paidGenerationsMonthKey === expectedKey
-      ? opts.paidGenerationsCount ?? 0
-      : 0;
-  const cap = monthlyGenerationCap({
-    email: opts.email,
-    isPremium: opts.isPremium,
+  const info = getCycleQuotaInfo({
+    ...opts,
+    freeGenerationsUsed: 0,
+    firstPaidCycleKey: null,
   });
-  const unlimited = !Number.isFinite(cap);
-  const remaining = unlimited ? Number.POSITIVE_INFINITY : Math.max(0, cap - used);
   return {
-    used,
-    remaining: unlimited ? Number.POSITIVE_INFINITY : remaining,
-    cap,
-    resetAt: opts.cycle.cycleEnd.toISOString(),
-    unlimited,
+    used: info.used,
+    remaining: info.remaining,
+    cap: info.cap,
+    resetAt: info.resetAt,
+    unlimited: info.unlimited,
   };
 }
 
-const MONTHLY_QUOTA_EXCEEDED_MESSAGE =
-  "You've used all your generations this month. Your quota resets on your next renewal date.";
+const FREE_GENERATION_USED_MESSAGE =
+  "You've used your free generation. Upgrade to Premium to generate more.";
+const PAID_QUOTA_EXCEEDED_MESSAGE =
+  "You've used all your generations this cycle. Your quota resets on your next renewal date.";
 
 // ─── Run-scoped slot reservation ──────────────────────────────────────
 //
@@ -700,7 +788,12 @@ router.post(
   // the first /generate call past the anniversary.
   const quotaCycle = await getQuotaCycleForUser({ user });
   const cycleKey = cycleKeyFromStart(quotaCycle.cycleStart);
-  const cap = monthlyGenerationCap({ email: user.email, isPremium });
+  const cap = generationCapForUser({
+    email: user.email,
+    isPremium,
+    firstPaidCycleKey: user.firstPaidCycleKey,
+    cycleKey,
+  });
 
   // Self-heal precondition lookup (for the rare "locked-but-needs-to-
   // re-render" recovery path). Determined OUTSIDE the reservation tx
@@ -711,9 +804,11 @@ router.post(
   // missing cloud row."
   //
   // Trigger conditions (all must hold):
-  //   • free user (paid users always have monthly slots to spend)
+  //   • free user (paid users still have cycle slots to spend, or are
+  //     blocked by the post-first-cycle 1/cycle cap which DOES need
+  //     this same self-heal grace — see below)
   //   • requesting their `chosenMeditationId` specifically
-  //   • monthly quota already exhausted
+  //   • generation quota already exhausted (free: lifetime; paid: cycle)
   //   • no current-renderVersion row on the cloud
   //
   // Either of:
@@ -723,11 +818,18 @@ router.post(
   //       persist was reliable, so they have ZERO cloud rows. One safe
   //       re-render seeds the missing row.
   let isSelfHealAllowed = false;
-  const monthlyUsed =
+  // Pre-flight "have they exhausted their bucket" check. Free reads
+  // off the lifetime counter; paid reads off the per-cycle counter.
+  // Re-checked under FOR UPDATE inside the reservation tx — this is
+  // just for the pre-flight self-heal trigger.
+  const freeLifetimeUsed = user.freeGenerationsUsed ?? 0;
+  const paidCycleUsed =
     user.paidGenerationsMonthKey === cycleKey
       ? user.paidGenerationsCount ?? 0
       : 0;
-  const quotaExhausted = !isUnlimited && monthlyUsed >= cap;
+  const quotaExhausted =
+    !isUnlimited &&
+    (isPremium ? paidCycleUsed >= cap : freeLifetimeUsed >= cap);
   if (
     !isPremium &&
     !isUnlimited &&
@@ -825,10 +927,19 @@ router.post(
   // On any downstream failure (ElevenLabs render or cloud persist) we
   // issue a refund tx that decrements the counter by one with a
   // `GREATEST(... - 1, 0)` floor — concurrency-safe.
-  type ReservationMode = "unlimited" | "monthly" | "run_member" | "self_heal";
+  // Two distinct "spent a slot" modes under Task #530:
+  //   • `paid_cycle`  — bumped `paidGenerationsCount` (paid tier).
+  //   • `free_lifetime` — bumped `freeGenerationsUsed` (free tier).
+  // The refund helper uses this to know which counter to roll back.
+  type ReservationMode =
+    | "unlimited"
+    | "paid_cycle"
+    | "free_lifetime"
+    | "run_member"
+    | "self_heal";
   type Reservation =
     | { kind: "ok"; mode: ReservationMode }
-    | { kind: "denied"; reason: "monthly_quota_exceeded" };
+    | { kind: "denied"; reason: "free_generation_used" | "monthly_quota_exceeded" };
 
   const runAlreadyReservesSlot =
     runId !== null && isRunSlotAlreadyReserved(user.id, runId);
@@ -844,7 +955,8 @@ router.post(
       // Should never happen — `requireAuth` already loaded this user.
       return { kind: "denied", reason: "monthly_quota_exceeded" };
     }
-    const lockedMonthlyCount =
+    const lockedFreeUsed = locked.freeGenerationsUsed ?? 0;
+    const lockedCycleCount =
       locked.paidGenerationsMonthKey === cycleKey
         ? locked.paidGenerationsCount ?? 0
         : 0;
@@ -853,8 +965,13 @@ router.post(
     if (isUnlimited) {
       return { kind: "ok", mode: "unlimited" };
     }
+
     // Run-member: this runId already burned its slot earlier in the
     // run. Subsequent calls render without further consumption.
+    // Applies to BOTH tiers (task-483 — lifted the tier gate so a
+    // mid-flip upgrade race never double-charges). For free users
+    // this means a bulk run that re-renders multiple meditations
+    // costs the user their ONE lifetime slot, not N.
     if (runAlreadyReservesSlot) {
       // Touch updatedAt so /me payloads stay fresh, but don't move
       // the counter.
@@ -864,34 +981,73 @@ router.post(
         .where(eq(usersTable.id, user.id));
       return { kind: "ok", mode: "run_member" };
     }
-    // Need to spend a fresh slot. Free quota exhausted users get the
-    // self-heal exception only.
-    if (lockedMonthlyCount >= cap) {
+
+    if (!isPremium) {
+      // Free path — lifetime counter.
+      if (lockedFreeUsed >= FREE_GENERATIONS_LIFETIME_CAP) {
+        if (isSelfHealAllowed) {
+          return { kind: "ok", mode: "self_heal" };
+        }
+        return { kind: "denied", reason: "free_generation_used" };
+      }
+      const setUpdatedFields: {
+        freeGenerationsUsed: number;
+        updatedAt: Date;
+        meditationGeneratedAt?: Date;
+      } = {
+        freeGenerationsUsed: lockedFreeUsed + 1,
+        updatedAt: now,
+      };
+      // Stamp meditationGeneratedAt the first time we burn a free
+      // slot so legacy clients keying on it don't break.
+      if (!locked.meditationGeneratedAt) {
+        setUpdatedFields.meditationGeneratedAt = now;
+      }
+      await tx
+        .update(usersTable)
+        .set(setUpdatedFields)
+        .where(eq(usersTable.id, user.id));
+      return { kind: "ok", mode: "free_lifetime" };
+    }
+
+    // Paid path — per-cycle counter with dynamic cap (3 in first
+    // paid cycle, 1 thereafter). Re-resolve the cap under the row
+    // lock so a stale `firstPaidCycleKey` read above can't widen
+    // the cap concurrently.
+    const lockedCap = generationCapForUser({
+      email: locked.email,
+      isPremium,
+      firstPaidCycleKey: locked.firstPaidCycleKey,
+      cycleKey,
+    });
+    if (lockedCycleCount >= lockedCap) {
       if (isSelfHealAllowed) {
         return { kind: "ok", mode: "self_heal" };
       }
       return { kind: "denied", reason: "monthly_quota_exceeded" };
     }
-    // Burn one slot. Set meditationGeneratedAt the FIRST time we burn
-    // a free slot so legacy clients keying on it don't break.
     const setUpdatedFields: {
       paidGenerationsCount: number;
       paidGenerationsMonthKey: string;
+      firstPaidCycleKey?: string;
       updatedAt: Date;
-      meditationGeneratedAt?: Date;
     } = {
-      paidGenerationsCount: lockedMonthlyCount + 1,
+      paidGenerationsCount: lockedCycleCount + 1,
       paidGenerationsMonthKey: cycleKey,
       updatedAt: now,
     };
-    if (!isPremium && !locked.meditationGeneratedAt) {
-      setUpdatedFields.meditationGeneratedAt = now;
+    // Stamp `firstPaidCycleKey` on the very first paid generation
+    // ever — drives the "first cycle gets 3" rule. Once stamped it
+    // is NEVER overwritten; the cap downgrades to 1 starting the
+    // next cycle.
+    if (locked.firstPaidCycleKey === null) {
+      setUpdatedFields.firstPaidCycleKey = cycleKey;
     }
     await tx
       .update(usersTable)
       .set(setUpdatedFields)
       .where(eq(usersTable.id, user.id));
-    return { kind: "ok", mode: "monthly" };
+    return { kind: "ok", mode: "paid_cycle" };
   });
 
   if (reservation.kind === "denied") {
@@ -905,22 +1061,36 @@ router.post(
         cycleAnchor: quotaCycle.anchor,
         isPremium,
         cap,
+        reason: reservation.reason,
       },
-      "[generate] monthly quota reached (atomic check)",
+      "[generate] generation quota reached (atomic check)",
     );
-    res.status(403).json({
-      error: "monthly_quota_exceeded",
-      message: MONTHLY_QUOTA_EXCEEDED_MESSAGE,
-    });
+    if (reservation.reason === "free_generation_used") {
+      res.status(403).json({
+        error: "free_generation_used",
+        message: FREE_GENERATION_USED_MESSAGE,
+      });
+    } else {
+      res.status(403).json({
+        error: "monthly_quota_exceeded",
+        message: PAID_QUOTA_EXCEEDED_MESSAGE,
+      });
+    }
     return;
   }
 
   // Mark the run slot as reserved AFTER the tx succeeds so a failed
-  // tx doesn't poison the registry.
+  // tx doesn't poison the registry. Both tiers participate in
+  // run-coalescing (task-483); the reservation transaction above
+  // burned EITHER `paidGenerationsCount` (paid) OR
+  // `freeGenerationsUsed` (free) — either way subsequent calls in
+  // the same run should ride mode=run_member and NOT burn a second
+  // slot of either kind.
   if (
     runId !== null &&
     !runAlreadyReservesSlot &&
-    reservation.mode === "monthly"
+    (reservation.mode === "paid_cycle" ||
+      reservation.mode === "free_lifetime")
   ) {
     markRunSlotReserved(user.id, runId);
   }
@@ -928,8 +1098,16 @@ router.post(
   // Refund helper — reverses the counter change made above. Concurrency-
   // safe via GREATEST: a parallel successful generate that incremented
   // in between still leaves the visible counter at the correct net
-  // value. Run-member and self-heal modes never advanced the counter
-  // so they have nothing to refund.
+  // value. Run-member, unlimited, and self-heal modes never advanced
+  // a counter so they have nothing to refund.
+  //
+  // NOTE on `firstPaidCycleKey`: we deliberately do NOT roll back the
+  // stamp on a refund. The stamp encodes "user has ever attempted a
+  // paid generation in this cycle"; if a render fails downstream the
+  // user is still in their first paid cycle and ANY follow-up retry
+  // should keep the 3-cap. Decrementing the stamp would lose that
+  // info — and it's idempotent anyway (the next successful generate
+  // would re-stamp the same value).
   const reservationMode = reservation.mode;
   const refundReservation = async () => {
     if (
@@ -940,13 +1118,24 @@ router.post(
       return;
     }
     try {
-      await db
-        .update(usersTable)
-        .set({
-          paidGenerationsCount: sql`GREATEST(${usersTable.paidGenerationsCount} - 1, 0)`,
-          updatedAt: new Date(),
-        })
-        .where(eq(usersTable.id, user.id));
+      if (reservationMode === "free_lifetime") {
+        await db
+          .update(usersTable)
+          .set({
+            freeGenerationsUsed: sql`GREATEST(${usersTable.freeGenerationsUsed} - 1, 0)`,
+            updatedAt: new Date(),
+          })
+          .where(eq(usersTable.id, user.id));
+      } else {
+        // paid_cycle
+        await db
+          .update(usersTable)
+          .set({
+            paidGenerationsCount: sql`GREATEST(${usersTable.paidGenerationsCount} - 1, 0)`,
+            updatedAt: new Date(),
+          })
+          .where(eq(usersTable.id, user.id));
+      }
     } catch (refundErr) {
       // Surface but don't throw — the user-visible 5xx already covers
       // the failure; a refund failure is a stuck-credit issue we'll

@@ -1,9 +1,23 @@
 /**
- * Per-user "monthly" quota cycle (Task #475).
- * ──────────────────────────────────────────────
+ * Per-user quota cycle (Task #475, semantics extended in Task #530).
+ * ───────────────────────────────────────────────────────────────────
  * Replaces the old `YYYY-MM`-UTC bucketing with a per-user anniversary
  * cycle so a paying customer who subscribes on April 28 sees their
  * cycle run April 28 → May 28, not "subscribe today, reset Apr 30".
+ *
+ * Where the cycle bound MATTERS under Task #530:
+ *   • Free tier:  cycle is irrelevant for cap math — the rule is
+ *                 "1 generation, EVER" (no reset). The cycle is still
+ *                 surfaced on /me as `generationsResetAt` for
+ *                 back-compat with older clients but should not be
+ *                 rendered as a "resets on …" sub-label for free
+ *                 users (the `freeGenerationUsedForever` flag is the
+ *                 cleanest signal — see `routes/auth.ts`).
+ *   • Paid tier:  cycle drives BOTH (a) the per-cycle counter
+ *                 (`paidGenerationsCount` / `paidGenerationsMonthKey`)
+ *                 AND (b) whether we're still in the user's "first
+ *                 paid cycle" (cap=3 instead of 1) via the
+ *                 `firstPaidCycleKey` user column.
  *
  * Anchor selection:
  *   • Premium users  → the active RevenueCat subscription's

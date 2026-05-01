@@ -62,6 +62,7 @@ import { isOwnerEmail, isPremiumUser } from "@/services/access";
 import {
   apiDeleteVoice,
   apiUpdateProfile,
+  hasUsedFreeGeneration,
   isApiHttpError,
 } from "@/services/api";
 import {
@@ -520,7 +521,7 @@ function BulkGenerateBlock({
       // halted items — pairs with the runId-coalescing guarantee on
       // the server (task-483).
       sublineText =
-        "Your monthly generations weren't used. Tap Retry to finish — we'll re-confirm your subscription and pick up where we stopped.";
+        "Your generations weren't used. Tap Retry to finish — we'll re-confirm your subscription and pick up where we stopped.";
     } else if (stoppedAuth) {
       sublineText = "Your session expired during generation.";
     } else if (status.downloaded > 0 && status.succeeded > 0) {
@@ -960,28 +961,44 @@ export default function ProfileScreen() {
   // payloads issued before those flags existed). Premium users
   // always see the section so they can bulk-generate / refresh /
   // delete.
-  // Always show the Your Voice section for any signed-in user under the
-  // monthly-quota model (Task #441). Free users with a saved voice
-  // need to see their monthly counter and the single primary action;
-  // free users without a voice still see the "Record my voice" empty
-  // state.
+  // Always show the Your Voice section for any signed-in user under
+  // the per-cycle quota model (Task #530, formerly #441). Free users
+  // with a saved voice need to see their lifetime counter and the
+  // single primary action (Upgrade once spent); free users without a
+  // voice still see the "Record my voice" empty state.
   const showYourVoiceSection = !!user;
 
-  // ─── Monthly quota line (Task #441) ─────────────────────────────────────
-  // Surfaces the per-user "N library generations remaining this month"
-  // line right inside the Your Voice card. We prefer the server-stamped
-  // fields on `user` (always present on a freshly-issued payload) and
-  // treat `null` as the unlimited-allowlist signal. Older payloads
-  // missing the fields fall back to "—" which the UI hides.
+  // ─── Per-cycle quota line (Task #530, formerly #441) ───────────────────
+  // Surfaces the per-user "N library generations remaining" line right
+  // inside the Your Voice card. Under Task #530 the rules are:
+  //   • Free tier  → 1 generation FOREVER (no reset). When used we say
+  //                  "You've used your free generation. Upgrade to
+  //                   Premium for more." — no "resets on …" tail
+  //                   because there is no reset.
+  //   • Paid tier  → 3 in the user's first paid billing cycle, then
+  //                  1/cycle thereafter. We render "X of Y remaining
+  //                  this cycle." with a "resets <date>" tail when
+  //                  the cycle is exhausted.
+  //   • Unlimited  → "Unlimited library generations."
+  //
+  // We prefer the new `*ThisCycle` fields and fall back to the legacy
+  // `*ThisMonth` aliases (kept for one release per the task spec) so a
+  // stale cached /me payload still renders the right copy.
   const quotaCap =
-    typeof user?.generationsCapThisMonth === "number"
-      ? user.generationsCapThisMonth
-      : null;
+    typeof user?.generationsCapThisCycle === "number"
+      ? user.generationsCapThisCycle
+      : typeof user?.generationsCapThisMonth === "number"
+        ? user.generationsCapThisMonth
+        : null;
   const quotaRemaining =
-    typeof user?.generationsRemainingThisMonth === "number"
-      ? user.generationsRemainingThisMonth
-      : null;
+    typeof user?.generationsRemainingThisCycle === "number"
+      ? user.generationsRemainingThisCycle
+      : typeof user?.generationsRemainingThisMonth === "number"
+        ? user.generationsRemainingThisMonth
+        : null;
   const quotaUnlimited =
+    user?.generationsCapThisCycle === null ||
+    user?.generationsRemainingThisCycle === null ||
     user?.generationsCapThisMonth === null ||
     user?.generationsRemainingThisMonth === null;
   const quotaResetAt = user?.generationsResetAt ?? null;
@@ -997,31 +1014,54 @@ export default function ProfileScreen() {
       return null;
     }
   })();
+  // Free-tier "used your one-and-only generation" is the cleanest
+  // signal — server stamps `freeGenerationUsedForever` once, and the
+  // legacy `freeGenerationUsed` flag has the same meaning for free
+  // users (it only differs for paid mid-cycle exhaustion). Fall back
+  // to the marker-based helper for very old payloads.
+  const freeUsedForever = (() => {
+    if (!user) return false;
+    if (isPremium) return false;
+    if (typeof user.freeGenerationUsedForever === "boolean") {
+      return user.freeGenerationUsedForever;
+    }
+    return hasUsedFreeGeneration(user);
+  })();
   const quotaLine: string | null = (() => {
     if (!user) return null;
     if (quotaUnlimited) return "Unlimited library generations.";
+    // Free tier — Task #530: 1 forever, no reset language.
+    if (!isPremium) {
+      if (freeUsedForever) {
+        return "You've used your free generation. Upgrade to Premium for more.";
+      }
+      return "1 free library generation available.";
+    }
+    // Paid tier — per-cycle counter with reset date when exhausted.
     if (quotaRemaining === null || quotaCap === null) return null;
     const noun =
       quotaCap === 1 ? "library generation" : "library generations";
     if (quotaRemaining === 0) {
       return quotaResetLabel
-        ? `0 of ${quotaCap} ${noun} this month — resets ${quotaResetLabel}.`
-        : `0 of ${quotaCap} ${noun} this month.`;
+        ? `0 of ${quotaCap} ${noun} this cycle — resets ${quotaResetLabel}.`
+        : `0 of ${quotaCap} ${noun} this cycle.`;
     }
-    return `${quotaRemaining} of ${quotaCap} ${noun} remaining this month.`;
+    return `${quotaRemaining} of ${quotaCap} ${noun} remaining this cycle.`;
   })();
 
   // List of meditation ids the primary action should refresh.
   //
-  // Free users get exactly ONE meditation rendered in their voice per
-  // month — matching the server's 1-slot monthly cap (the server no
-  // longer allows runId-coalescing for free users, so any extra items
-  // in this list would just hit `monthly_quota_exceeded` after the
-  // first success). We pick the user's chosen meditation when it is
+  // Free users get exactly ONE meditation rendered in their voice —
+  // matching the server's 1-forever cap under Task #530. RunId-
+  // coalescing is enabled for free under task-483 so a single bulk
+  // run with one target consumes the user's one-and-only slot
+  // exactly once. We pick the user's chosen meditation when it is
   // a free pick, otherwise the catalogue's first free meditation.
   //
-  // Premium / unlimited users get every active meditation (their 3
-  // monthly slots can each be a full bulk run via runId coalescing).
+  // Premium / unlimited users get every active meditation (their
+  // per-cycle slots — 3 in the first paid cycle, 1/cycle thereafter
+  // under Task #530 — each cover a full bulk run via runId
+  // coalescing).
   const refreshTargetIds = isPremium
     ? MEDITATIONS.map((m) => m.id)
     : (() => {
@@ -2303,7 +2343,7 @@ export default function ProfileScreen() {
                 >
                   {isPremium
                     ? "Affirmations land deeper in your own voice. Record a short sample and we'll save it as your custom voice."
-                    : "Affirmations land deeper in your own voice. Record a short sample and your free monthly generation lets you hear it back."}
+                    : "Affirmations land deeper in your own voice. Record a short sample and your one free generation lets you hear it back."}
                 </Text>
                 {quotaLine ? (
                   <Text
@@ -2512,7 +2552,7 @@ export default function ProfileScreen() {
                         },
                       ]}
                     >
-                      Upgrade for more this month
+                      Upgrade to Premium for more
                     </Text>
                   </Pressable>
                 ) : (
