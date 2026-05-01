@@ -65,19 +65,24 @@ import {
   isApiHttpError,
 } from "@/services/api";
 import {
+  getPushReminderTime,
+  getPushRemindersPreference,
   setMarketingEmailConsent,
   setProductEmailConsent,
+  setPushReminderTime,
+  setPushRemindersEnabled,
 } from "@/services/userPreferences";
 import type { DefaultVoice, VoicePreference } from "@/services/bundledAudio";
+// `notifications.ts` is intentionally still imported here for the
+// OS-permission + prompt-bookkeeping helpers. Those legitimately
+// belong to the OS / scheduler layer (not "preferences"), so they
+// don't flow through `userPreferences`. The reminder toggle + window
+// (preference state) DO go through `userPreferences` so there's only
+// one path to read or write them — see Task #516.
 import {
-  disableSmartReminders,
-  enableSmartReminders,
   getNotificationPermissionStatus,
   getReminderPromptShown,
-  getReminderWindow,
-  getRemindersPreference,
   markReminderPromptShown,
-  setReminderWindow,
 } from "@/services/notifications";
 import {
   PROFILE_REMINDERS_COPY,
@@ -1121,9 +1126,9 @@ export default function ProfileScreen() {
     let cancelled = false;
     (async () => {
       const [pref, status, window] = await Promise.all([
-        getRemindersPreference(),
+        getPushRemindersPreference(),
         getNotificationPermissionStatus(),
-        getReminderWindow(),
+        getPushReminderTime(),
       ]);
       if (cancelled) return;
       // Show ON when the user is on the default-on path (`unset`) or
@@ -1161,7 +1166,7 @@ export default function ProfileScreen() {
       const [shown, status, pref] = await Promise.all([
         getReminderPromptShown(),
         getNotificationPermissionStatus(),
-        getRemindersPreference(),
+        getPushRemindersPreference(),
       ]);
       if (cancelled) return;
       if (shown) return;
@@ -1184,7 +1189,7 @@ export default function ProfileScreen() {
     await markReminderPromptShown();
     setRemindersBusy(true);
     try {
-      const status = await enableSmartReminders({ hasOwnVoice });
+      const status = await setPushRemindersEnabled(true, { hasOwnVoice });
       setRemindersOn(status === "granted");
       setPushStatus(
         status === "granted"
@@ -1211,7 +1216,7 @@ export default function ProfileScreen() {
       try {
         if (next) {
           await markReminderPromptShown();
-          const status = await enableSmartReminders({ hasOwnVoice });
+          const status = await setPushRemindersEnabled(true, { hasOwnVoice });
           setPushStatus(
             status === "granted"
               ? "granted"
@@ -1241,7 +1246,7 @@ export default function ProfileScreen() {
             );
           }
         } else {
-          await disableSmartReminders();
+          await setPushRemindersEnabled(false, { hasOwnVoice });
           setRemindersOn(false);
         }
       } finally {
@@ -1341,7 +1346,7 @@ export default function ProfileScreen() {
       setReminderWindowState(next);
       setWindowBusy(true);
       try {
-        await setReminderWindow(next, { hasOwnVoice });
+        await setPushReminderTime(next, { hasOwnVoice });
       } catch {
         setReminderWindowState(previous);
       } finally {

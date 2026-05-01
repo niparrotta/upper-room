@@ -47,10 +47,12 @@
 
 import { useAuth } from "@/context/AuthContext";
 import { useCallback, useEffect, useState } from "react";
+import type * as Notifications from "expo-notifications";
 import { apiUpdatePreferences, type PublicUser } from "@/services/api";
 import {
   disableSmartReminders,
   enableSmartReminders,
+  getNotificationPermissionStatus,
   getRemindersPreference,
   getReminderWindow,
   setReminderWindow,
@@ -61,6 +63,14 @@ import {
   subscribeToStreak,
 } from "@/services/streakTracker";
 import type { ReminderWindow } from "@/services/notificationsCopy";
+
+/**
+ * Re-exports so reminder consumers only ever import from this module.
+ * Importing `RemindersPreference` / `ReminderWindow` from the
+ * lower-level notifications layer would re-introduce the same
+ * two-paths-to-the-same-state drift this module is meant to prevent.
+ */
+export type { RemindersPreference, ReminderWindow };
 
 /**
  * Canonical, app-wide user-communication profile. Composed from the
@@ -203,9 +213,14 @@ export async function setProductEmailConsent(
  * Toggle the daily push reminder. Wraps the existing
  * notifications-module `enableSmartReminders` / `disableSmartReminders`
  * helpers so the rest of the app can flip the toggle through a single
- * chokepoint. Returns `true` when reminders are effectively on after
- * the call (OS permission granted + preference is on); `false`
- * otherwise (user opted out, or OS permission was denied).
+ * chokepoint.
+ *
+ * Returns the resolved OS permission status so the caller can keep
+ * its own UI in sync without a follow-up read:
+ *   • `granted`      — the user is opted in AND the OS will deliver
+ *   • `denied`       — the OS will silently swallow notifications
+ *   • `undetermined` — the OS hasn't been asked yet (rare here, since
+ *     enabling triggers the prompt; possible after the OFF path)
  *
  * `hasOwnVoice` lets the caller pick the personalization pool — pass
  * `Boolean(user.customVoiceId)` from the auth context.
@@ -213,13 +228,14 @@ export async function setProductEmailConsent(
 export async function setPushRemindersEnabled(
   value: boolean,
   opts: { hasOwnVoice: boolean },
-): Promise<boolean> {
+): Promise<Notifications.PermissionStatus> {
   if (value) {
-    const status = await enableSmartReminders({ hasOwnVoice: opts.hasOwnVoice });
-    return status === "granted";
+    return await enableSmartReminders({ hasOwnVoice: opts.hasOwnVoice });
   }
   await disableSmartReminders();
-  return false;
+  // Turning OFF doesn't change the OS-level grant — surface the
+  // current value so the caller's `pushStatus` stays accurate.
+  return await getNotificationPermissionStatus();
 }
 
 /**
@@ -232,6 +248,30 @@ export async function setPushReminderTime(
   opts: { hasOwnVoice: boolean },
 ): Promise<void> {
   await setReminderWindow(value, { hasOwnVoice: opts.hasOwnVoice });
+}
+
+/**
+ * Read the persisted push-reminder preference (`unset` / `on` / `off`).
+ * Reader counterpart to `setPushRemindersEnabled` — keeps Profile and
+ * onboarding from reaching past this module into `notifications.ts`.
+ *
+ * Note: this does NOT consult the OS permission status. Callers that
+ * want the *effective* on/off state (preference + OS) should combine
+ * this with `getNotificationPermissionStatus` from `notifications.ts`,
+ * which intentionally still lives there because OS permission is the
+ * one piece of state that genuinely belongs to the notifications layer.
+ */
+export async function getPushRemindersPreference(): Promise<RemindersPreference> {
+  return await getRemindersPreference();
+}
+
+/**
+ * Read the persisted reminder-window preference. Defaults to
+ * `morning` when unset or unreadable. Reader counterpart to
+ * `setPushReminderTime`.
+ */
+export async function getPushReminderTime(): Promise<ReminderWindow> {
+  return await getReminderWindow();
 }
 
 /**

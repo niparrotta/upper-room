@@ -34,10 +34,12 @@ import {
   onboardingLayout,
 } from "@/components/onboarding/OnboardingShared";
 import { useColors } from "@/hooks/useColors";
-import {
-  getRemindersPreference,
-  scheduleNextSmartReminder,
-} from "@/services/notifications";
+// `scheduleNextSmartReminder` is a scheduler primitive (queues an OS
+// notification) and stays in `notifications.ts`; the preference read
+// flows through `userPreferences` so onboarding doesn't drift from
+// the rest of the app — see Task #516.
+import { scheduleNextSmartReminder } from "@/services/notifications";
+import { getPushRemindersPreference } from "@/services/userPreferences";
 
 export default function OnboardingWelcomeScreen() {
   const colors = useColors();
@@ -71,7 +73,7 @@ export default function OnboardingWelcomeScreen() {
           status = result.status;
         }
         if (status === "granted") {
-          const pref = await getRemindersPreference();
+          const pref = await getPushRemindersPreference();
           if (pref !== "off") {
             void scheduleNextSmartReminder({ hasOwnVoice: false });
           }
