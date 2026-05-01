@@ -1,0 +1,123 @@
+Redesign Romans 12:2 visually only.
+
+IMPORTANT:
+BEAUTY ONLY.
+Do not change functionality.
+Do not change logic.
+Do not change subscriptions.
+Do not change voice generation.
+Do not change onboarding flow behavior.
+Do not change playback behavior.
+Do not change streaks, rewards, notifications, auth, routing, database, or API logic.
+Do not remove any working feature.
+
+GOAL:
+Make Romans 12:2 feel like the most premium, beautiful, reverent Christian meditation app possible.
+
+This app is about Romans 12:2, renewing the mind, scripture, peace, and the Kingdom of God. The design should feel sacred, elegant, calm, powerful, and world class.
+
+VISUAL DIRECTION:
+- Deep midnight navy / near black background
+- Warm gold accents
+- Soft divine light gradients
+- Subtle glow
+- Elegant glass cards
+- Better spacing
+- Better typography hierarchy
+- More premium buttons
+- More polished tab bar
+- More beautiful playlist cards
+- More refined profile cards
+- More sacred / peaceful visual atmosphere
+
+DO NOT MAKE IT CHEESY:
+Avoid cartoon Christian visuals.
+Avoid cheap gradients.
+Avoid loud effects.
+Avoid clutter.
+Avoid childish gamification.
+
+STYLE FEEL:
+Luxury Bible app.
+Premium meditation app.
+Sacred calm.
+Kingdom elegance.
+Modern Apple level polish.
+
+UPGRADE THESE AREAS VISUALLY ONLY:
+
+1. Today page
+- Make the hero section more beautiful.
+- Improve streak card styling.
+- Make main CTA feel premium and powerful.
+- Improve focus chip design.
+- Improve community/social proof card.
+
+2. Library page
+- Make playlist cards more refined and premium.
+- Improve spacing and visual rhythm.
+- Make Favorites card feel intentional.
+- Improve gold accents and card depth.
+- Make Create in My Voice area feel more elite.
+
+3. About page
+- Make Romans 12:2 scripture card stunning.
+- Improve readability and spacing.
+- Add more reverent visual polish.
+- Make the page feel sacred and trustworthy.
+
+4. Profile page
+- Make voice/account cards more premium.
+- Improve default voice selector styling.
+- Improve spacing and hierarchy.
+- Make account and progress areas feel elegant.
+
+5. Bottom tab bar
+- Make it cleaner, smoother, more premium.
+- Improve selected state.
+- Keep icons clear.
+
+6. Global design system
+- Create or refine reusable visual tokens:
+  background colors
+  gold gradients
+  card borders
+  shadows/glows
+  typography sizes
+  spacing
+  border radius
+
+7. Buttons
+- Upgrade all major buttons to feel premium.
+- Gold gradient should look refined, not flat.
+- Button text should remain highly readable.
+
+8. Cards
+- Use subtle borders, glass, depth, and glow.
+- Keep content easy to read.
+
+9. Typography
+- Stronger hierarchy.
+- More elegant spacing.
+- Better line height.
+- Keep readability excellent.
+
+10. Background
+- Add subtle ambient background depth if easy:
+  soft radial light
+  quiet glow
+  no distracting animation
+
+TECHNICAL RULES:
+- Visual only changes.
+- Prefer CSS/styling/component presentation changes.
+- Do not touch business logic.
+- Do not touch server/API/database files.
+- Do not refactor functionality.
+- If any change risks functionality, skip it.
+
+AFTER IMPLEMENTATION RETURN:
+1. Screens visually updated
+2. Files changed
+3. Confirmation no functionality was changed
+4. Any visual limitations remaining
