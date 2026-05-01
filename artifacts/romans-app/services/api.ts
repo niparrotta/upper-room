@@ -864,6 +864,69 @@ export async function apiFetchUserAudio(
   return res.arrayBuffer();
 }
 
+// ─── Server-backed favorites (Task #536) ─────────────────────────────────
+
+/**
+ * Fetch the signed-in user's favorited meditation ids from the
+ * server. Returns an empty list for users who have never favorited
+ * anything. Treats 401 as an empty list — the auth context will
+ * handle the redirect; the favorites layer treats it as "no server
+ * truth available, fall back to local cache".
+ */
+export async function apiListFavorites(token: string): Promise<string[]> {
+  const res = await apiFetch(`${BASE_URL}/api/favorites`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (res.status === 401) return [];
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not load favorites");
+  }
+  const body = await readJson<{ favoriteIds: string[] }>(res);
+  return Array.isArray(body.favoriteIds) ? body.favoriteIds : [];
+}
+
+/**
+ * Idempotently mark a meditation as favorited on the server. Safe to
+ * call repeatedly — the server uses ON CONFLICT DO NOTHING so a
+ * double-tap on a flaky network never errors.
+ */
+export async function apiAddFavorite(
+  token: string,
+  meditationId: string,
+): Promise<void> {
+  const res = await apiFetch(
+    `${BASE_URL}/api/favorites/${encodeURIComponent(meditationId)}`,
+    {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  );
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not add favorite");
+  }
+}
+
+/**
+ * Idempotently remove a favorite on the server. Safe to call even if
+ * the row doesn't exist — the server returns 200 either way so the
+ * client doesn't need to pre-check.
+ */
+export async function apiRemoveFavorite(
+  token: string,
+  meditationId: string,
+): Promise<void> {
+  const res = await apiFetch(
+    `${BASE_URL}/api/favorites/${encodeURIComponent(meditationId)}`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  );
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not remove favorite");
+  }
+}
+
 // ─── Meditation library (Task #347) ───────────────────────────────────────
 
 /**

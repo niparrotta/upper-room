@@ -9,6 +9,7 @@ import adminMarketingEmailsRouter from "./adminMarketingEmails";
 import supportRouter from "./support";
 import analyticsRouter from "./analytics";
 import adminAnalyticsRouter from "./adminAnalytics";
+import favoritesRouter from "./favorites";
 
 const router: IRouter = Router();
 
@@ -21,6 +22,7 @@ router.use("/admin/users", adminUsersRouter);
 router.use("/admin/marketing-emails", adminMarketingEmailsRouter);
 router.use("/analytics", analyticsRouter);
 router.use("/admin/analytics", adminAnalyticsRouter);
+router.use("/favorites", favoritesRouter);
 // Support handles both the public POST /support intake and the
 // owner-only GET /admin/support inbox; mounted at the API root so
 // each route owns its own canonical path.
