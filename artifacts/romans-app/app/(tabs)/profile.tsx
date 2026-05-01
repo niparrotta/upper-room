@@ -77,11 +77,16 @@ import {
   pickProfileInsight,
   type ProfileInsightStats,
 } from "@/services/socialProof";
-import { getWeeklyComparison } from "@/services/listeningTracker";
+import {
+  getWeeklyComparison,
+  type WeeklyComparison,
+} from "@/services/listeningTracker";
 import {
   getStreakSummary,
   subscribeToStreak,
+  type StreakSummary,
 } from "@/services/streakTracker";
+import { useFavorites } from "@/context/FavoritesContext";
 import type { DefaultVoice, VoicePreference } from "@/services/bundledAudio";
 // `notifications.ts` is intentionally still imported here for the
 // OS-permission + prompt-bookkeeping helpers. Those legitimately
@@ -763,6 +768,27 @@ export default function ProfileScreen() {
   // ever appears).
   const [profileInsight, setProfileInsight] = useState<string | null>(null);
 
+  // Progress section data (Task #554). Reads the same two
+  // substrates as `profileInsight` above (streak summary + weekly
+  // listening rollup) plus the favorites count from
+  // `FavoritesContext`. Held in component state so the section
+  // re-renders the moment a session ends or the user comes back
+  // to the tab — no polling, no new storage keys.
+  const [progressStreak, setProgressStreak] = useState<StreakSummary>({
+    currentStreak: 0,
+    bestStreak: 0,
+    totalListeningMinutes: 0,
+    totalSessionsCompleted: 0,
+  });
+  const [progressWeekly, setProgressWeekly] = useState<WeeklyComparison>({
+    thisWeekKey: null,
+    thisWeekMinutes: 0,
+    lastWeekKey: null,
+    lastWeekMinutes: 0,
+  });
+  const { favoriteIds } = useFavorites();
+  const favoritesCount = favoriteIds.length;
+
   // Plan card collapsible state (task-455). Defaults to collapsed every
   // time the Profile tab gains focus so the card always opens compact —
   // we don't persist the expanded state across sessions or tab switches.
@@ -804,6 +830,12 @@ export default function ProfileScreen() {
           currentStreak: streak.currentStreak,
         };
         setProfileInsight(pickProfileInsight(stats));
+        // Reuse the same fetch to populate the Progress section
+        // (Task #554) — both surfaces read from exactly the same
+        // streak / weekly substrates, so a single round-trip keeps
+        // them perfectly in sync.
+        setProgressStreak(streak);
+        setProgressWeekly(weekly);
       })
       .catch(() => {
         // Promise.all itself shouldn't throw given the per-promise
@@ -1845,6 +1877,18 @@ export default function ProfileScreen() {
         */}
         {user ? (
           <>
+            {/* Progress section (Task #554) — first thing the signed-in
+                user sees about themselves on Profile. Reads from the
+                same `streakTracker` + `listeningTracker` substrates
+                the Today tab uses so the numbers stay consistent
+                across surfaces. Hidden for signed-out users (rendered
+                only inside this branch). */}
+            <ProgressSection
+              colors={colors}
+              streak={progressStreak}
+              weekly={progressWeekly}
+              favoritesCount={favoritesCount}
+            />
             {/* Plan section — shows the tier of the signed-in user and a
                 showcase of Premium benefits. Free users see an aspirational
                 list with a visual-only "Coming soon" CTA; Premium users see
@@ -3797,6 +3841,284 @@ function SectionHeader({ title, subtitle, colors }: SectionHeaderProps) {
   );
 }
 
+// ─── Progress section ──────────────────────────────────────────────
+// Surfaces the user's renewal journey numbers (streak, lifetime
+// totals, week-over-week trend, favorites count) at the top of the
+// signed-in Profile screen (Task #554). Reads only — no new
+// tracking, storage keys, or server endpoints. The streak and
+// weekly numbers come pre-fetched from the parent's existing
+// useFocusEffect, so this component is intentionally pure.
+interface ProgressSectionProps {
+  colors: ReturnType<typeof useColors>;
+  streak: StreakSummary;
+  weekly: WeeklyComparison;
+  favoritesCount: number;
+}
+
+function formatLifetimeMinutes(totalMinutes: number): string {
+  // Lifetime minutes are accumulated as floating-point deltas in
+  // `streakTracker.addListeningMinutes`; floor to avoid presenting
+  // a half-minute (e.g. 17.4 → "17 min", 84.6 → "1h 24m").
+  const mins = Math.max(0, Math.floor(totalMinutes));
+  if (mins < 60) return `${mins} min`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+}
+
+function ProgressSection({
+  colors,
+  streak,
+  weekly,
+  favoritesCount,
+}: ProgressSectionProps) {
+  const hasAnyStreak = streak.currentStreak > 0 || streak.bestStreak > 0;
+  const lifetimeMinutesLabel = formatLifetimeMinutes(
+    streak.totalListeningMinutes,
+  );
+  const thisWeekMins = Math.max(0, Math.floor(weekly.thisWeekMinutes));
+  const lastWeekMins = Math.max(0, Math.floor(weekly.lastWeekMinutes));
+  // Hide gracefully when both weeks are zero — a brand-new user
+  // would otherwise see "This week: 0 min · Last week: 0 min" which
+  // reads as a sad scoreboard rather than a calm starting point.
+  const showWeeklyRow = thisWeekMins > 0 || lastWeekMins > 0;
+  let trendSymbol = "—";
+  let trendColor = colors.creamMuted;
+  if (showWeeklyRow) {
+    if (thisWeekMins > lastWeekMins) {
+      trendSymbol = "▲";
+      trendColor = colors.gold;
+    } else if (thisWeekMins < lastWeekMins) {
+      trendSymbol = "▼";
+      // Muted-red — slightly desaturated against the navy surface so
+      // a downward week never reads as an alarm. Not from
+      // `colors.destructive` (which is the harsher delete-account
+      // tone) — kept inline so a future palette tweak doesn't make
+      // this row shout.
+      trendColor = "#C97A7A";
+    }
+  }
+
+  return (
+    <>
+      <View style={styles.sectionHeader}>
+        <Text
+          style={[
+            styles.eyebrow,
+            { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+          ]}
+        >
+          PROGRESS
+        </Text>
+        <Text
+          style={[
+            styles.sectionTitle,
+            { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+          ]}
+        >
+          Your journey
+        </Text>
+      </View>
+      <View
+        style={[
+          styles.card,
+          {
+            backgroundColor: "rgba(255,255,255,0.025)",
+            borderColor: "rgba(212,175,55,0.28)",
+            gap: 18,
+          },
+        ]}
+        accessibilityRole="summary"
+        accessibilityLabel={
+          hasAnyStreak
+            ? `Current streak ${streak.currentStreak} days, best ${streak.bestStreak}. ${streak.totalSessionsCompleted} sessions completed, ${lifetimeMinutesLabel} listened.`
+            : `No streak yet. ${streak.totalSessionsCompleted} sessions completed, ${lifetimeMinutesLabel} listened.`
+        }
+      >
+        {/* Streak hero — current streak is the visual anchor. */}
+        {hasAnyStreak ? (
+          <View style={styles.progressStreakRow}>
+            <Text
+              style={[
+                styles.progressStreakNumber,
+                { color: colors.gold, fontFamily: "Inter_700Bold" },
+              ]}
+            >
+              🔥 {streak.currentStreak}
+            </Text>
+            <View style={styles.progressStreakLabels}>
+              <Text
+                style={[
+                  styles.progressStreakLabel,
+                  { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                {streak.currentStreak === 1 ? "Day streak" : "Day streak"}
+              </Text>
+              <Text
+                style={[
+                  styles.progressStreakSecondary,
+                  {
+                    color: colors.creamMuted,
+                    fontFamily: "Inter_500Medium",
+                  },
+                ]}
+              >
+                Best: {streak.bestStreak}{" "}
+                {streak.bestStreak === 1 ? "day" : "days"}
+              </Text>
+            </View>
+          </View>
+        ) : (
+          <View style={styles.progressStreakRow}>
+            <Text
+              style={[
+                styles.progressStreakEmptyEmoji,
+                { color: colors.gold, fontFamily: "Inter_700Bold" },
+              ]}
+            >
+              🔥
+            </Text>
+            <View style={styles.progressStreakLabels}>
+              <Text
+                style={[
+                  styles.progressStreakLabel,
+                  { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                Start your streak today
+              </Text>
+              <Text
+                style={[
+                  styles.progressStreakSecondary,
+                  {
+                    color: colors.creamMuted,
+                    fontFamily: "Inter_400Regular",
+                  },
+                ]}
+              >
+                Listen for 10 minutes to earn day one
+              </Text>
+            </View>
+          </View>
+        )}
+
+        {/* Subtle divider so the streak hero reads as its own block
+            above the lifetime tiles without splitting into two
+            cards. Same tone as the existing reminderDivider. */}
+        <View
+          style={[
+            styles.progressDivider,
+            { backgroundColor: "rgba(255,255,255,0.08)" },
+          ]}
+        />
+
+        {/* Lifetime stats — two equally-weighted tiles. */}
+        <View style={styles.progressStatsRow}>
+          <View style={styles.progressStatTile}>
+            <Text
+              style={[
+                styles.progressStatValue,
+                { color: colors.cream, fontFamily: "Inter_700Bold" },
+              ]}
+            >
+              {streak.totalSessionsCompleted}
+            </Text>
+            <Text
+              style={[
+                styles.progressStatLabel,
+                {
+                  color: colors.creamMuted,
+                  fontFamily: "Inter_600SemiBold",
+                },
+              ]}
+            >
+              SESSIONS COMPLETED
+            </Text>
+          </View>
+          <View style={styles.progressStatDividerVertical} />
+          <View style={styles.progressStatTile}>
+            <Text
+              style={[
+                styles.progressStatValue,
+                { color: colors.cream, fontFamily: "Inter_700Bold" },
+              ]}
+            >
+              {lifetimeMinutesLabel}
+            </Text>
+            <Text
+              style={[
+                styles.progressStatLabel,
+                {
+                  color: colors.creamMuted,
+                  fontFamily: "Inter_600SemiBold",
+                },
+              ]}
+            >
+              MINUTES LISTENED
+            </Text>
+          </View>
+        </View>
+
+        {/* Weekly compare — one compact line with a tinted trend
+            indicator. Hidden when both weeks are zero so a brand-new
+            user doesn't see a sad scoreboard. */}
+        {showWeeklyRow ? (
+          <View style={styles.progressWeeklyRow}>
+            <Text
+              style={[
+                styles.progressWeeklyText,
+                { color: colors.cream, fontFamily: "Inter_400Regular" },
+              ]}
+            >
+              <Text style={{ fontFamily: "Inter_600SemiBold" }}>
+                This week:
+              </Text>{" "}
+              {thisWeekMins} min{"  ·  "}
+              <Text style={{ fontFamily: "Inter_600SemiBold" }}>
+                Last week:
+              </Text>{" "}
+              {lastWeekMins} min
+            </Text>
+            <Text
+              style={[
+                styles.progressTrendIndicator,
+                { color: trendColor, fontFamily: "Inter_700Bold" },
+              ]}
+              accessibilityLabel={
+                trendSymbol === "▲"
+                  ? "Up from last week"
+                  : trendSymbol === "▼"
+                    ? "Down from last week"
+                    : "Same as last week"
+              }
+            >
+              {trendSymbol}
+            </Text>
+          </View>
+        ) : null}
+
+        {/* Favorites footer — purely informational, no nav. Hidden
+            when zero so the section doesn't trail off into an empty
+            line for users who haven't saved anything yet. */}
+        {favoritesCount > 0 ? (
+          <Text
+            style={[
+              styles.progressFavoritesFooter,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            {favoritesCount}{" "}
+            {favoritesCount === 1
+              ? "saved meditation"
+              : "saved meditations"}
+          </Text>
+        ) : null}
+      </View>
+    </>
+  );
+}
+
 interface DefaultVoiceCardProps {
   label: string;
   description: string;
@@ -4323,5 +4645,87 @@ const styles = StyleSheet.create({
   legalSeparator: {
     fontSize: 13,
     lineHeight: 18,
+  },
+
+  // ── Progress section (Task #554) ─────────────────────────────────
+  // The streak hero row is the visual anchor — large gold streak
+  // number on the left, small label stack on the right. The
+  // lifetime tiles use a thin vertical divider to read as two
+  // equally-weighted columns rather than a fluid stat row.
+  progressStreakRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+  },
+  progressStreakNumber: {
+    fontSize: 40,
+    lineHeight: 44,
+    letterSpacing: -1,
+    minWidth: 64,
+  },
+  progressStreakEmptyEmoji: {
+    fontSize: 32,
+    lineHeight: 40,
+    minWidth: 44,
+  },
+  progressStreakLabels: {
+    flex: 1,
+    gap: 2,
+  },
+  progressStreakLabel: {
+    fontSize: 16,
+    lineHeight: 20,
+    letterSpacing: -0.2,
+  },
+  progressStreakSecondary: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  progressDivider: {
+    height: 1,
+  },
+  progressStatsRow: {
+    flexDirection: "row",
+    alignItems: "stretch",
+  },
+  progressStatTile: {
+    flex: 1,
+    gap: 4,
+  },
+  progressStatDividerVertical: {
+    width: 1,
+    backgroundColor: "rgba(255,255,255,0.08)",
+    marginHorizontal: 14,
+  },
+  progressStatValue: {
+    fontSize: 22,
+    lineHeight: 26,
+    letterSpacing: -0.4,
+  },
+  progressStatLabel: {
+    fontSize: 10,
+    lineHeight: 14,
+    letterSpacing: 1.2,
+    textTransform: "uppercase",
+  },
+  progressWeeklyRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  progressWeeklyText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  progressTrendIndicator: {
+    fontSize: 14,
+    lineHeight: 18,
+    letterSpacing: 0,
+  },
+  progressFavoritesFooter: {
+    fontSize: 12,
+    lineHeight: 16,
   },
 });
