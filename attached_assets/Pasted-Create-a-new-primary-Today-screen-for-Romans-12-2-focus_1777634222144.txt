@@ -1,0 +1,70 @@
+Create a new primary Today screen for Romans 12:2 focused on building a simple daily habit.
+
+IMPORTANT:
+Do not break any current logic, subscriptions, playback systems, navigation, library functionality, profile page, voice generation, or existing styles unless required for this change.
+Only add this new screen and adjust navigation safely.
+
+GOAL:
+When users open the app, they should land on a new Today page instead of Library.
+
+This page should reduce decision fatigue and create a clear daily habit loop:
+cue → simple action → completion reward.
+
+NEW TODAY PAGE:
+
+Top section:
+- Title: Today’s Renewal
+- Subtitle: 10 minutes to renew your mind
+
+Habit cue section:
+- Show a short encouraging line:
+  “Press play. Let truth renew your mind today.”
+
+Main CTA button:
+- Start Today’s 10 Minutes
+
+Listening options below CTA:
+1. All Meditations
+2. Identity
+3. Peace
+4. Anxiety
+5. Healing
+
+Behavior:
+- User selects All Meditations or one playlist.
+- Then tapping Start Today’s 10 Minutes plays that selection for approximately 10 minutes using the existing audio and queue system.
+- If exact 10 minute timing is complex, queue enough meditations to approximate 10 minutes.
+- Do not rebuild the audio engine.
+
+Habit psychology:
+- Make the page feel like a daily checkpoint, not a library.
+- Reduce choices.
+- Make the main action obvious.
+- Use encouraging completion language after the session, such as:
+  “Today’s renewal complete.”
+- If completion tracking already exists, reuse it.
+- If not, keep completion feedback local and simple without database changes.
+
+Navigation:
+- Add Today as the first/default tab.
+- Keep Library as the second tab.
+- Keep About and Profile unchanged.
+
+Library page:
+- Keep it as the browsing page.
+- Remove duplicated 10 minute session messaging from Library.
+- Keep playlists, categories, voice generation, premium logic, and browsing intact.
+
+Design:
+- Match current dark navy and gold premium style.
+- Keep it clean, calm, and focused.
+- Do not add clutter or extra features.
+
+Technical safety:
+- No database changes unless absolutely necessary.
+- No auth changes.
+- No subscription changes.
+- No voice generation logic changes.
+- No breaking existing routes.
+
+Deliver production-ready implementation.
