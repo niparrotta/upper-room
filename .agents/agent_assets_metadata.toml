@@ -29,3 +29,9 @@ id = "F4GLp3Yb4GLEeoOK0KeW6"
 uri = "file://artifacts/romans-app/ios/Romans122/Images.xcassets/AppIcon.appiconset/App-Icon-1024x1024@1x.png"
 type = "image"
 title = "Romans 12:2 - App Store Icon (1024x1024)"
+
+[[outputs]]
+id = "7hTj_5_YXlmMt9teRJyC7"
+uri = "file://.local/tasks/romans-12-2-changelog-505-to-611.md"
+type = "text"
+title = "Romans 12:2 — Changelog #505 → #611"
