@@ -426,12 +426,12 @@ export default function TodayScreen() {
   // otherwise keeps the existing dynamic phrasing.
   const streakHeadline =
     streak.currentStreak > 0
-      ? `Day ${streak.currentStreak} Streak`
-      : "Day 0 Streak";
+      ? `Day ${streak.currentStreak} Renewal Streak`
+      : "Day 0 Renewal Streak";
   const streakStatus = renewalComplete ? "Completed today" : "Today not completed";
   const streakHelper =
     streak.currentStreak === 0
-      ? "Press play once today to begin your streak."
+      ? "Press play once today to begin your renewal rhythm."
       : renewalComplete
         ? "You've renewed today."
         : "Press play once today to keep your streak going.";
@@ -718,7 +718,7 @@ export default function TodayScreen() {
           >
             <View style={styles.streakHeaderRow}>
               <View style={styles.streakHeaderLeft}>
-                <Text style={styles.streakFlame}>🔥</Text>
+                <Feather name="sun" size={14} color={colors.gold} />
                 <Text
                   style={[
                     styles.streakHeadlineText,
@@ -764,7 +764,7 @@ export default function TodayScreen() {
                 { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
               ]}
             >
-              Consistency changes identity.
+              Daily renewal shapes identity.
             </Text>
           </GlassCard>
 
@@ -1056,10 +1056,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     flexShrink: 1,
-  },
-  streakFlame: {
-    fontSize: 16,
-    lineHeight: 20,
   },
   streakHeadlineText: {
     fontSize: 15,

@@ -1849,14 +1849,17 @@ export default function ProfileScreen() {
               >
                 <View style={styles.journeyHeroRow}>
                   <View style={styles.journeyStreakCol}>
-                    <Text
-                      style={[
-                        styles.journeyStreakNumber,
-                        { color: colors.gold, fontFamily: "Inter_700Bold" },
-                      ]}
-                    >
-                      🔥 {progressStreak.currentStreak}
-                    </Text>
+                    <View style={styles.journeyStreakNumberRow}>
+                      <Feather name="sun" size={22} color={colors.gold} />
+                      <Text
+                        style={[
+                          styles.journeyStreakNumber,
+                          { color: colors.gold, fontFamily: "Inter_700Bold" },
+                        ]}
+                      >
+                        {progressStreak.currentStreak}
+                      </Text>
+                    </View>
                     <Text
                       style={[
                         styles.journeyStreakLabel,
@@ -3610,6 +3613,11 @@ const styles = StyleSheet.create({
   journeyStreakCol: {
     flex: 1,
     gap: 2,
+  },
+  journeyStreakNumberRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
   },
   journeyStreakNumber: {
     fontSize: 38,
