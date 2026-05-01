@@ -58,6 +58,7 @@ import {
 } from "@/context/MeditationContext";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { useColors } from "@/hooks/useColors";
+import { useVoiceLibraryStatus } from "@/hooks/useVoiceLibraryStatus";
 import {
   LEGAL_PRIVACY_URL,
   LEGAL_TERMS_URL,
@@ -800,8 +801,12 @@ export default function ProfileScreen() {
     startBulkGenerate,
     cancelBulkGenerate,
     retryFailedBulkGenerate,
-    voiceLibraryStatus,
   } = useMeditation();
+  // Single source of truth for voice-library counts/CTA state. Every
+  // surface (this Profile card, the post-upgrade Premium card, and any
+  // other consumer) MUST read from this helper instead of doing its
+  // own `total - available` math (task-592).
+  const voiceLibrary = useVoiceLibraryStatus();
   const { restore, refreshCustomerInfo, customerInfo } = useSubscription();
 
   const [voiceBusy, setVoiceBusy] = useState<VoicePreference | null>(null);
@@ -1688,10 +1693,14 @@ export default function ProfileScreen() {
         return `${remaining} more day${remaining === 1 ? "" : "s"} to a ${next}-day streak`;
       })();
 
-  // Voice library progress numbers.
-  const voiceTotal = Math.max(0, voiceLibraryStatus.total);
-  const voiceAvailable = Math.max(0, voiceLibraryStatus.available);
-  const voiceProgress = voiceTotal > 0 ? voiceAvailable / voiceTotal : 0;
+  // Voice library progress numbers — read exclusively through the
+  // shared helper. Never compute `total - available` inline here; that
+  // is what produced the contradictory "X ready to personalize" /
+  // "Y personalized" wording bug across screens (task-592).
+  const voiceTotal = voiceLibrary.totalCount;
+  const voiceAvailable = voiceLibrary.generatedCount;
+  const voiceIsComplete = voiceLibrary.isComplete;
+  const voiceProgress = voiceLibrary.percentComplete;
 
   // Voice card header state.
   const voiceRunIsRunning = bulkGenStatus.state === "running";
@@ -1703,14 +1712,14 @@ export default function ProfileScreen() {
     ? "loader"
     : voiceStoppedNeutral
       ? "mic"
-      : voiceTotal > 0 && voiceAvailable === voiceTotal
+      : voiceIsComplete
         ? "check-circle"
         : "mic";
   const voiceHeaderText = voiceRunIsRunning
     ? "Generating in your voice…"
     : voiceStoppedNeutral
       ? "Your voice library"
-      : voiceTotal > 0 && voiceAvailable === voiceTotal
+      : voiceIsComplete
         ? "Your voice library is complete"
         : "Your voice library";
 
@@ -2241,7 +2250,7 @@ export default function ProfileScreen() {
                           {quotaLine}
                         </Text>
                       ) : null}
-                      {voiceLibraryStatus.lastRefreshError ? (
+                      {voiceLibrary.lastRefreshError ? (
                         <Text
                           style={[
                             styles.cardBody,
@@ -2252,11 +2261,15 @@ export default function ProfileScreen() {
                             },
                           ]}
                         >
-                          {voiceLibraryStatus.lastRefreshError}
+                          {voiceLibrary.lastRefreshError}
                         </Text>
                       ) : null}
 
-                      {/* Primary action / live progress / completion summary. */}
+                      {/* Primary action / live progress / completion summary.
+                          Per task-592 the primary "Complete Voice Library"
+                          CTA is hidden once the library is fully personalized;
+                          the only affordance in the complete state is the
+                          secondary "Refresh My Voice" link below. */}
                       {bulkGenStatus.state === "running" ||
                       bulkGenStatus.state === "completed" ? (
                         <BulkGenerateBlock
@@ -2279,46 +2292,33 @@ export default function ProfileScreen() {
                           onPress={openPaywall}
                           accessibilityLabel="Upgrade to Premium"
                         />
-                      ) : (
+                      ) : !voiceIsComplete ? (
                         <GoldButton
-                          label={
-                            voiceTotal > 0 && voiceAvailable === voiceTotal
-                              ? `Refresh all ${refreshTargetIds.length} in my voice`
-                              : "Complete Voice Library"
-                          }
-                          icon={
-                            voiceTotal > 0 && voiceAvailable === voiceTotal
-                              ? "refresh-cw"
-                              : "zap"
-                          }
+                          label="Complete Voice Library"
+                          icon="zap"
                           disabled={
-                            voiceLibraryStatus.isRefreshing ||
+                            voiceLibrary.isRefreshing ||
                             (!quotaUnlimited && quotaRemaining === 0)
                           }
                           onPress={() =>
                             handleStartBulkGenerate(refreshTargetIds)
                           }
-                          accessibilityLabel={
-                            voiceTotal > 0 && voiceAvailable === voiceTotal
-                              ? `Refresh ${refreshTargetIds.length} meditations in my voice`
-                              : "Complete voice library — generate every meditation in your voice"
-                          }
+                          accessibilityLabel="Complete voice library — generate every meditation in your voice"
                         />
-                      )}
+                      ) : null}
 
-                      {/* Subtle secondary "Refresh" link, only when there is
-                          something already personalized AND a run isn't
-                          in flight (the primary CTA already covers refresh
-                          when the library is fully complete). */}
-                      {voiceAvailable > 0 &&
-                      !(voiceTotal > 0 && voiceAvailable === voiceTotal) &&
-                      bulkGenStatus.state === "idle" ? (
+                      {/* Subtle secondary "Refresh" link. Shown whenever the
+                          user has at least one personalized track and a run
+                          isn't in flight — including the fully-complete
+                          state, where it is the ONLY affordance per
+                          task-592 (the primary CTA is hidden above). */}
+                      {voiceAvailable > 0 && bulkGenStatus.state === "idle" ? (
                         <Pressable
                           onPress={() =>
                             handleStartBulkGenerate(refreshTargetIds)
                           }
                           disabled={
-                            voiceLibraryStatus.isRefreshing ||
+                            voiceLibrary.isRefreshing ||
                             (!quotaUnlimited && quotaRemaining === 0)
                           }
                           accessibilityRole="button"

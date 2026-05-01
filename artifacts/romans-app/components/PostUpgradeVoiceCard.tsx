@@ -9,6 +9,7 @@ import { GoldButton } from "@/components/ui/GoldButton";
 import { useAuth } from "@/context/AuthContext";
 import { useMeditation } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
+import { useVoiceLibraryStatus } from "@/hooks/useVoiceLibraryStatus";
 import { isPremiumUser } from "@/services/access";
 
 /**
@@ -27,7 +28,7 @@ import { isPremiumUser } from "@/services/access";
  *     fallback via `isPremiumUser`)
  *   • a custom voice is on file (`user.customVoiceId`)
  *   • at least one entitled meditation is missing in their voice on
- *     this device (`voiceLibraryStatus.total > available`).
+ *     this device (`useVoiceLibraryStatus().remainingCount > 0`).
  *   • the bulk generator is not already running
  *
  * The card is purely additive — when any condition flips false it
@@ -40,13 +41,16 @@ export function PostUpgradeVoiceCard({ onPressed }: { onPressed?: () => void }) 
   const colors = useColors();
   const router = useRouter();
   const { user } = useAuth();
-  const { voiceLibraryStatus, bulkGenStatus } = useMeditation();
+  const { bulkGenStatus } = useMeditation();
+  const {
+    totalCount: total,
+    generatedCount: available,
+    remainingCount: missing,
+    percentComplete,
+  } = useVoiceLibraryStatus();
 
   const isPremium = !!user && isPremiumUser(user);
   const hasVoice = !!user?.customVoiceId;
-  const total = voiceLibraryStatus.total;
-  const available = voiceLibraryStatus.available;
-  const missing = Math.max(0, total - available);
   const bulkBusy = bulkGenStatus.state === "running";
 
   if (!isPremium || !hasVoice || missing <= 0 || bulkBusy) return null;
@@ -67,11 +71,9 @@ export function PostUpgradeVoiceCard({ onPressed }: { onPressed?: () => void }) 
   // when there is at least one generated track so the gold sliver
   // is visible even on day-zero (1/60 ≈ 1.6% would otherwise look
   // empty). 100% case is impossible here (missing > 0 gates render).
-  const progressFraction = total > 0 ? available / total : 0;
-  const progressPct = Math.max(
-    available > 0 ? 0.035 : 0,
-    Math.min(1, progressFraction),
-  );
+  // The fraction itself comes from the shared helper so this card and
+  // every other surface stay perfectly in sync (task-592).
+  const progressPct = Math.max(available > 0 ? 0.035 : 0, percentComplete);
 
   return (
     <GlassCard
@@ -81,7 +83,7 @@ export function PostUpgradeVoiceCard({ onPressed }: { onPressed?: () => void }) 
       style={styles.card}
       accessible
       accessibilityRole="summary"
-      accessibilityLabel={`Your Premium Voice Library. ${missing} of ${total} meditations ready to personalize. ${available} of ${total} already in your voice.`}
+      accessibilityLabel={`Your Premium Voice Library. ${available} of ${total} meditations personalized in your voice. ${missing} remaining to generate.`}
     >
       {/* Soft gold halo behind the header — pure decoration. */}
       <LinearGradient
@@ -130,7 +132,7 @@ export function PostUpgradeVoiceCard({ onPressed }: { onPressed?: () => void }) 
           { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
         ]}
       >
-        {`${missing} of ${total} meditations ready to personalize`}
+        {`${available} of ${total} meditations personalized in your voice`}
       </Text>
 
       {/* Visible progress bar — shows generated / total. The numeric
