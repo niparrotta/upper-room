@@ -26,3 +26,4 @@ export * from "./supportRequests";
 export * from "./analyticsEvents";
 export * from "./emailSendLog";
 export * from "./marketingEmailDrafts";
+export * from "./systemMigrations";

@@ -153,8 +153,12 @@ export async function getUserProfile(
     // re-reads OS permission separately so we don't double-gate here.
     pushRemindersEnabled: reminderPref !== "off",
     pushReminderTime: reminderWindow,
-    marketingEmailConsent: user?.marketingEmailConsent ?? false,
-    productEmailConsent: user?.productEmailConsent ?? false,
+    // Defensive `?? true` fallbacks (Task #540): the schema default
+    // and the server's `publicUser()` serializer both default to ON,
+    // so a missing/null read should also resolve to ON instead of
+    // silently flipping the toggle OFF in the Profile UI.
+    marketingEmailConsent: user?.marketingEmailConsent ?? true,
+    productEmailConsent: user?.productEmailConsent ?? true,
     onboardingDate: user?.onboardingDate ?? user?.createdAt ?? null,
     lastActiveDate: user?.lastActiveDate ?? null,
     currentStreak: streakSummary.currentStreak,
@@ -306,8 +310,11 @@ export function useUserCommunicationProfile(): {
     // immediately overwrites this with the persisted value.
     pushRemindersEnabled: true,
     pushReminderTime: "morning" as ReminderWindow,
-    marketingEmailConsent: user?.marketingEmailConsent ?? false,
-    productEmailConsent: user?.productEmailConsent ?? false,
+    // Default ON (Task #540) so the toggles render in the ON
+    // position immediately on mount, before the server response
+    // lands — matching the schema/serializer default.
+    marketingEmailConsent: user?.marketingEmailConsent ?? true,
+    productEmailConsent: user?.productEmailConsent ?? true,
     onboardingDate: user?.onboardingDate ?? user?.createdAt ?? null,
     lastActiveDate: user?.lastActiveDate ?? null,
     currentStreak: 0,

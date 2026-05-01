@@ -1379,19 +1379,24 @@ export default function ProfileScreen() {
   // after sign-in). On failure we revert and surface a calm Alert.
   // No marketing emails are sent today; this is foundational data
   // plumbing only.
+  // Default ON (Task #540) so the toggles never momentarily flash
+  // OFF before the server response lands. `?? true` (not
+  // `Boolean(...)`) treats `undefined`/`null` as the new ON default
+  // while still honoring an explicit `false` from a user who has
+  // previously toggled the channel OFF.
   const [marketingConsent, setMarketingConsentState] = useState<boolean>(
-    Boolean(user?.marketingEmailConsent),
+    user?.marketingEmailConsent ?? true,
   );
   const [productConsent, setProductConsentState] = useState<boolean>(
-    Boolean(user?.productEmailConsent),
+    user?.productEmailConsent ?? true,
   );
   const [consentBusy, setConsentBusy] = useState<
     "marketing" | "product" | null
   >(null);
 
   useEffect(() => {
-    setMarketingConsentState(Boolean(user?.marketingEmailConsent));
-    setProductConsentState(Boolean(user?.productEmailConsent));
+    setMarketingConsentState(user?.marketingEmailConsent ?? true);
+    setProductConsentState(user?.productEmailConsent ?? true);
   }, [user?.marketingEmailConsent, user?.productEmailConsent]);
 
   const handleToggleMarketingConsent = useCallback(

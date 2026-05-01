@@ -6,6 +6,7 @@ import {
   syncMeditationsFromSeed,
 } from "./lib/meditationStore";
 import { preWarmMissingDefaultAudio } from "./routes/adminMeditations";
+import { backfillEmailConsentDefaults } from "./lib/userConsentBackfill";
 
 const rawPort = process.env["PORT"];
 
@@ -34,6 +35,18 @@ const server = app.listen(port, () => {
   } else {
     verifyElevenLabsKey();
   }
+
+  // One-time email-consent default flip (Task #540). Idempotent — a
+  // second start with no pre-#540 rows is a cheap SELECT no-op.
+  // Failures are logged but never block the server from accepting
+  // traffic; the schema default is already TRUE so any new rows are
+  // ON regardless.
+  void backfillEmailConsentDefaults(logger).catch((err) => {
+    logger.error(
+      { err },
+      "[userConsentBackfill] startup backfill failed — continuing",
+    );
+  });
 
   // Bootstrap the meditation library (Task #417):
   //   1. Rewrite legacy short IDs to their new long counterparts in

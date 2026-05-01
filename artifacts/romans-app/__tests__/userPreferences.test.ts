@@ -345,8 +345,10 @@ describe("getUserProfile", () => {
       // default-on posture for new installs).
       pushRemindersEnabled: true,
       pushReminderTime: "morning",
-      marketingEmailConsent: false,
-      productEmailConsent: false,
+      // Defaults flipped to ON in Task #540 — every channel in the
+      // Communication Preferences section now starts ON.
+      marketingEmailConsent: true,
+      productEmailConsent: true,
       onboardingDate: null,
       lastActiveDate: null,
       currentStreak: 0,

@@ -53,12 +53,18 @@ export const usersTable = pgTable("users", {
   pushTokenUpdatedAt: timestamp("push_token_updated_at", {
     withTimezone: true,
   }),
-  // Communication preferences (Task #514). Foundational data plumbing
-  // only — no marketing emails are sent today. Both consent flags are
-  // additive booleans defaulted to `false` so existing rows keep
-  // working with no manual backfill. The matching `*UpdatedAt`
-  // timestamps are stamped server-side every time the user flips the
-  // toggle so a future export can prove the consent moment.
+  // Communication preferences (Task #514, default flipped in Task #540).
+  // Foundational data plumbing only — no marketing emails are sent
+  // today. Both consent flags are additive booleans defaulted to
+  // `true` (Task #540) so every channel in the Profile →
+  // Communication Preferences section starts ON, matching the
+  // default-on push reminder posture. The matching `*UpdatedAt`
+  // timestamps are stamped server-side at signup AND every time the
+  // user flips the toggle so a future export can prove the consent
+  // moment. Existing pre-#540 rows are flipped + stamped by the
+  // one-time backfill in `lib/userConsentBackfill.ts`, which is
+  // gated on a marker row in `system_migrations` so it cannot
+  // re-trigger and undo a user's later OFF toggle.
   //
   // FUTURE: when an email service provider (Mailchimp / Klaviyo /
   // ConvertKit / SendGrid / Resend marketing) is wired in, publish a
@@ -66,14 +72,14 @@ export const usersTable = pgTable("users", {
   // export this table joined with the user email as the seed list.
   marketingEmailConsent: boolean("marketing_email_consent")
     .notNull()
-    .default(false),
+    .default(true),
   marketingEmailConsentUpdatedAt: timestamp(
     "marketing_email_consent_updated_at",
     { withTimezone: true },
   ),
   productEmailConsent: boolean("product_email_consent")
     .notNull()
-    .default(false),
+    .default(true),
   productEmailConsentUpdatedAt: timestamp(
     "product_email_consent_updated_at",
     { withTimezone: true },

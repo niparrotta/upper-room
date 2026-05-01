@@ -344,13 +344,16 @@ async function publicUser(user: User) {
       : ("free" as const),
     planType: quota.isPremium ? ("premium" as const) : ("free" as const),
     /**
-     * Communication preferences (Task #514). The matching `*UpdatedAt`
-     * timestamps stay server-only — the client only needs the booleans
-     * to render the toggles and the timestamps are an audit trail
-     * read out of the DB by future exports.
+     * Communication preferences (Task #514, defaults flipped in
+     * Task #540). The matching `*UpdatedAt` timestamps stay
+     * server-only — the client only needs the booleans to render the
+     * toggles and the timestamps are an audit trail read out of the
+     * DB by future exports. Defensive `?? true` fallbacks match the
+     * new default-ON posture so an unexpected null/missing read still
+     * resolves to ON instead of silently flipping the toggle OFF.
      */
-    marketingEmailConsent: user.marketingEmailConsent ?? false,
-    productEmailConsent: user.productEmailConsent ?? false,
+    marketingEmailConsent: user.marketingEmailConsent ?? true,
+    productEmailConsent: user.productEmailConsent ?? true,
     onboardingDate: user.onboardingDate ?? user.createdAt,
     lastActiveDate: user.lastActiveDate,
     createdAt: user.createdAt,
@@ -391,9 +394,22 @@ router.post(
     }
 
     const passwordHash = await hashPassword(password);
+    // Stamp the email-consent `*UpdatedAt` columns at insert time so
+    // the audit trail records the consent moment for new accounts
+    // (Task #540 — both flags default to TRUE at the column level;
+    // we explicitly stamp the timestamps the same way the PATCH
+    // preferences route does on a manual toggle, mirroring how
+    // `marketingEmailConsentUpdatedAt` is set everywhere else).
+    const signupNow = new Date();
     const [user] = await db
       .insert(usersTable)
-      .values({ email, passwordHash, name })
+      .values({
+        email,
+        passwordHash,
+        name,
+        marketingEmailConsentUpdatedAt: signupNow,
+        productEmailConsentUpdatedAt: signupNow,
+      })
       .returning();
 
     // Brand-new account, so the device cap is structurally unreachable
@@ -544,9 +560,18 @@ router.post(
       // password is what locks future sign-ins; whoever knows it can keep
       // re-resetting the account.
       const passwordHash = await hashPassword(password);
+      // Stamp the email-consent `*UpdatedAt` columns at insert time
+      // for the audit trail (Task #540) — both flags default to TRUE
+      // at the column level.
+      const autoCreateNow = new Date();
       const [created] = await db
         .insert(usersTable)
-        .values({ email, passwordHash })
+        .values({
+          email,
+          passwordHash,
+          marketingEmailConsentUpdatedAt: autoCreateNow,
+          productEmailConsentUpdatedAt: autoCreateNow,
+        })
         .returning();
       user = created;
       justAutoCreated = true;

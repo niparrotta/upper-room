@@ -137,9 +137,11 @@ export interface PublicUser {
   subscriptionStatus?: UserTier;
   planType?: UserTier;
   /**
-   * Communication-preferences (Task #514). Default to `false` on the
-   * server when unset, so the client toggles render correctly even
-   * for older accounts that pre-date the columns.
+   * Communication-preferences (Task #514). Default to `true` on the
+   * server when unset (Task #540 — every channel in the
+   * Communication Preferences section starts ON, matching the
+   * default-on push reminder posture); the client mirrors the same
+   * fallback so the toggles render in the ON position immediately.
    */
   marketingEmailConsent?: boolean;
   productEmailConsent?: boolean;
