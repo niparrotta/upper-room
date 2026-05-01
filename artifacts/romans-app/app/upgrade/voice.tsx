@@ -10,9 +10,10 @@
  * `next` query param drives where we go after the user picks:
  *   • `dismiss` — close the whole modal (entry=profile sign-in flow).
  *   • `upgrade` — replace into `/upgrade` (entry=tryVoice flow).
- *   • `record`  — replace into `/upgrade/prepare` (default upgrade
- *     flow). The prepare screen front-loads the quiet-place warning
- *     before handing off to `/upgrade/record` (Task #459).
+ *   • `record`  — replace into `/upgrade/intro` (default upgrade
+ *     flow). The intro screen front-loads the value prop and hands
+ *     off through `/upgrade/prepare` to `/upgrade/record`
+ *     (Task #459, refreshed by #598).
  *
  * Visual style is the existing dark / gold "voice picker" surface —
  * it used to also be mirrored on a dedicated onboarding voice-picker
@@ -69,8 +70,10 @@ export default function PostSignInVoicePickerScreen() {
     if (next === "upgrade") {
       router.replace("/upgrade");
     } else if (next === "record") {
-      // Task #459: hand off to the quiet-place prepare screen first.
-      router.replace("/upgrade/prepare");
+      // Task #598: route through the calm /upgrade/intro value-prop
+      // screen first, which then forwards to /upgrade/prepare and
+      // /upgrade/record.
+      router.replace("/upgrade/intro");
     } else {
       // `dismiss` — close the whole modal stack and stay wherever the
       // user came from (Profile, Library, etc). When neither dismiss

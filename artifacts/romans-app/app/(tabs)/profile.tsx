@@ -1119,10 +1119,11 @@ export default function ProfileScreen() {
   };
 
   // Premium voice-only entry point. Bypasses /upgrade for paid users
-  // and routes straight into the recording UI in voice-only mode.
+  // and routes straight into the calm intro screen in voice-only mode,
+  // which then forwards through prepare → record (Task #598).
   const startVoiceRecord = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    router.push("/upgrade/prepare?mode=voice-only");
+    router.push("/upgrade/intro?mode=voice-only");
   };
 
   const openPaywall = () => {

@@ -1,26 +1,24 @@
 /**
- * Pre-record "Prepare Your Voice Sample" screen.
+ * Screen 2 of the redesigned voice creation flow (Task #598).
  *
- * Task #538 — premium voice setup messaging upgrade. Replaces the
- * previous "quiet place" warning with calm, elite framing. Sits in
- * front of `/upgrade/record` for every fresh entry into the recording
- * flow (free upgrade and Premium voice-only re-record alike).
+ * "Before you record" — sets quality expectations and a single calm
+ * trust line before handing off to the recording UI.
  *
- * Flow contract (unchanged from #459):
- *   • Entry points (`/upgrade/index`, `/upgrade/auth`, `/upgrade/voice`,
- *     Profile's "Record my voice" CTA) navigate here instead of
- *     straight to `/upgrade/record`, forwarding `?mode=voice-only`
- *     when present.
+ * Flow contract (unchanged from #459, copy refreshed by #598):
+ *   • Entered from `/upgrade/intro` (Screen 1) for both flows.
  *   • Primary "I'm Ready" → `router.replace("/upgrade/record" + mode param)`
  *     so this screen drops out of the back stack: hitting back from
- *     record returns to where the user came from before prepare.
- *   • Secondary "Do This Later" → dismiss the whole upgrade modal
- *     and land on the right tab: Profile for voice-only (Premium
- *     re-record), Library for the free upgrade flow.
- *   • The in-flow "Re-record" buttons in `generate.tsx` /
- *     `save-voice.tsx` deliberately keep going to `/upgrade/record`
- *     directly — the user has already seen this screen and is just
- *     retrying after a failed take.
+ *     record returns to the intro the user came from.
+ *   • Secondary "I'll Try Later When It's Quiet" → dismiss the whole
+ *     upgrade modal and land on the right tab: Profile for voice-only
+ *     (Premium re-record), Library for the free upgrade flow.
+ *   • The in-flow "Re-record" buttons in the success state deliberately
+ *     keep going to `/upgrade/record` directly — the user has already
+ *     seen this screen and is just retrying after a failed take.
+ *
+ * Task #598 explicitly removed the "Advanced Voice Personalization"
+ * and "Your Privacy Matters" cards and replaced the four older tips
+ * with the new bullet list + single trust line.
  */
 
 import { Feather } from "@expo/vector-icons";
@@ -36,7 +34,6 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { GlassCard } from "@/components/ui/GlassCard";
 import { GoldButton } from "@/components/ui/GoldButton";
 import { shadows } from "@/constants/theme";
 import { useColors } from "@/hooks/useColors";
@@ -60,8 +57,7 @@ export default function UpgradePrepareScreen() {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     } catch {}
     // Replace (not push) so the back stack stays clean: hitting back
-    // from record skips this screen and returns to where the user
-    // came from before prepare.
+    // from record skips this screen and returns to the intro.
     router.replace(recordHref);
   };
 
@@ -69,9 +65,6 @@ export default function UpgradePrepareScreen() {
     try {
       void Haptics.selectionAsync();
     } catch {}
-    // Tear down the whole upgrade modal stack and land on the right
-    // tab. Premium voice-only re-record came from Profile; the free
-    // upgrade flow came from (or naturally belongs back on) the Library.
     if (router.canDismiss()) {
       router.dismissAll();
     }
@@ -112,7 +105,7 @@ export default function UpgradePrepareScreen() {
             },
           ]}
         >
-          <Feather name="mic" size={26} color={colors.gold} />
+          <Feather name="headphones" size={26} color={colors.gold} />
         </View>
 
         <Text
@@ -121,7 +114,7 @@ export default function UpgradePrepareScreen() {
             { color: colors.cream, fontFamily: "Inter_600SemiBold" },
           ]}
         >
-          Prepare Your Voice Sample
+          Before you record
         </Text>
 
         <Text
@@ -130,74 +123,41 @@ export default function UpgradePrepareScreen() {
             { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
           ]}
         >
-          A clear sample helps create natural, accurate personalized
-          meditations.
+          A quiet, clear sample creates the best result.
         </Text>
 
         <View style={styles.tips}>
           <Tip
             icon="volume-x"
-            text="Choose a quiet environment"
+            text="Quiet room recommended"
             colors={colors}
           />
           <Tip
             icon="feather"
-            text="Speak naturally and steadily"
+            text="Speak naturally and calmly"
             colors={colors}
           />
-          <Tip icon="shield" text="Avoid interruptions" colors={colors} />
           <Tip
-            icon="moon"
-            text="A calm tone improves results"
+            icon="clock"
+            text="30 to 60 seconds is ideal"
+            colors={colors}
+          />
+          <Tip
+            icon="refresh-cw"
+            text="We recommend refreshing your voice every 4 months"
             colors={colors}
           />
         </View>
 
-        <GlassCard lifted padded style={styles.infoCard}>
-          <View style={styles.infoHeader}>
-            <Feather name="zap" size={16} color={colors.gold} />
-            <Text
-              style={[
-                styles.infoTitle,
-                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              Advanced Voice Personalization
-            </Text>
-          </View>
-          <Text
-            style={[
-              styles.infoBody,
-              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            Your sample is securely processed to create your personalized
-            meditation voice.
-          </Text>
-        </GlassCard>
-
-        <GlassCard lifted padded style={styles.infoCard}>
-          <View style={styles.infoHeader}>
-            <Feather name="lock" size={16} color={colors.gold} />
-            <Text
-              style={[
-                styles.infoTitle,
-                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              Your Privacy Matters
-            </Text>
-          </View>
-          <Text
-            style={[
-              styles.infoBody,
-              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            Your sample is used only for voice creation and related account
-            functionality.
-          </Text>
-        </GlassCard>
+        <Text
+          style={[
+            styles.trust,
+            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+          ]}
+        >
+          Your recording stays tied to your account and is only used to
+          create your voice.
+        </Text>
 
         <View style={styles.ctaWrap}>
           <GoldButton
@@ -211,7 +171,7 @@ export default function UpgradePrepareScreen() {
         <Pressable
           onPress={handleBackOut}
           accessibilityRole="button"
-          accessibilityLabel="Do this later"
+          accessibilityLabel="I'll try later when it's quiet"
           style={({ pressed }) => [
             styles.ctaSecondary,
             {
@@ -226,7 +186,7 @@ export default function UpgradePrepareScreen() {
               { color: colors.gold, fontFamily: "Inter_600SemiBold" },
             ]}
           >
-            Do This Later
+            {"I\u2019ll Try Later When It\u2019s Quiet"}
           </Text>
         </Pressable>
       </ScrollView>
@@ -302,7 +262,7 @@ const styles = StyleSheet.create({
   },
   tips: {
     gap: 14,
-    marginBottom: 28,
+    marginBottom: 24,
   },
   tip: {
     flexDirection: "row",
@@ -322,24 +282,13 @@ const styles = StyleSheet.create({
     flex: 1,
     letterSpacing: -0.1,
   },
-  infoCard: {
-    marginBottom: 16,
-    gap: 10,
+  trust: {
+    fontSize: 13,
+    lineHeight: 19,
+    marginBottom: 24,
+    paddingHorizontal: 4,
   },
-  ctaWrap: { marginTop: 12 },
-  infoHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  infoTitle: {
-    fontSize: 15,
-    letterSpacing: -0.1,
-  },
-  infoBody: {
-    fontSize: 14,
-    lineHeight: 20,
-  },
+  ctaWrap: { marginTop: 4 },
   ctaSecondary: {
     paddingVertical: 14,
     borderRadius: 14,

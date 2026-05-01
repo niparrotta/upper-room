@@ -14,8 +14,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { GlassCard } from "@/components/ui/GlassCard";
 import { GoldButton } from "@/components/ui/GoldButton";
+import { shadows } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import { MEDITATIONS, useMeditation } from "@/context/MeditationContext";
 import { useOnboarding } from "@/context/OnboardingContext";
@@ -278,6 +278,10 @@ export default function UpgradeGenerateScreen() {
     });
   };
 
+  // Defensive gate from main: while the bootstrapping effect is still
+  // deciding whether to redirect (e.g. premium-only routing, missing
+  // recording uri, signed-out fallback), render a quiet loader instead
+  // of flashing the success UI for one frame.
   if (shouldGateRender) {
     return (
       <SafeAreaView style={styles.safe}>
@@ -294,161 +298,177 @@ export default function UpgradeGenerateScreen() {
     );
   }
 
+  // Task #598 — error state aside, every other pipeline state shows
+  // the same calm "voice is being prepared" screen with a single
+  // "Continue to App" CTA. The underlying state machine (idle →
+  // uploading → cloning → generating → done) still runs untouched in
+  // the background, but the user is no longer asked to watch a
+  // step-by-step progress card.
+  const isError = stage === "error";
+
+  const handleContinue = () => {
+    // If the pipeline already completed, run the existing
+    // play-on-Library handoff so the chosen meditation auto-plays
+    // (today's done-state behaviour).
+    if (stage === "done") {
+      handleDone();
+      return;
+    }
+    // Otherwise dismiss back to Library while the clone + generation
+    // continue running in the background. Existing AuthContext
+    // refreshes (on next focus, on the next API call) will surface
+    // the freshly-saved voice on Library and Profile when it lands.
+    router.dismissAll();
+    router.navigate("/");
+  };
+
   return (
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.scroll}>
-        <Text
-          style={[
-            styles.eyebrow,
-            { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-          ]}
-        >
-          STEP 4 OF 4
-        </Text>
-        <Text
-          style={[
-            styles.title,
-            { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-          ]}
-        >
-          {stage === "done"
-            ? "Your voice is ready"
-            : skipClone
-              ? "Generating your meditation"
-              : "Creating your voice"}
-        </Text>
-        <Text
-          style={[
-            styles.subtitle,
-            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-          ]}
-        >
-          {stage === "done"
-            ? `“${meditation?.title}” will play first in your own voice, followed by the rest of your library.`
-            : skipClone
-              ? "Hang tight while we generate your meditation in your own voice. This usually takes under a minute."
-              : "Hang tight while we create your voice and generate your meditation. This usually takes under a minute."}
-        </Text>
-
-        <GlassCard lifted style={styles.progressCard}>
-          {skipClone ? null : (
-            // Task #569: the underlying state machine still has separate
-            // `uploading` and `cloning` stages (see Stage type and run()
-            // above) because the API call genuinely has two phases, but
-            // from the user's perspective these are the same action —
-            // they recorded their voice, we're making it usable. Render
-            // one unified "Creating your voice" row that stays active
-            // for the whole upload + clone window so the displayed step
-            // count matches what the user actually experiences.
-            <ProgressRow
-              label="Creating your voice"
-              done={stageOrder(stage) > stageOrder("cloning")}
-              active={stage === "uploading" || stage === "cloning"}
-              colors={colors}
-            />
-          )}
-          <ProgressRow
-            label={`Generating "${meditation?.title ?? "meditation"}"`}
-            done={stage === "done"}
-            active={stage === "generating"}
+        {isError ? (
+          <ErrorBlock
             colors={colors}
+            error={error}
+            canReRecord={!skipClone}
+            onReRecord={() => router.replace("/upgrade/record")}
+            onTryAgain={() => {
+              startedRef.current = false;
+              run();
+            }}
           />
-        </GlassCard>
-
-        {stage === "error" ? (
-          <View
-            style={[
-              styles.errorBox,
-              {
-                backgroundColor: "rgba(255,255,255,0.025)",
-                borderColor: colors.destructive,
-              },
-            ]}
-          >
-            <Feather name="alert-triangle" size={18} color={colors.destructive} />
-            <ScrollView
-              style={styles.errorScroll}
-              contentContainerStyle={styles.errorScrollContent}
-              nestedScrollEnabled
-            >
-              <Text
-                style={[
-                  styles.errorText,
-                  { color: colors.cream, fontFamily: "Inter_400Regular" },
-                ]}
-              >
-                {error ?? "Something went wrong."}
-              </Text>
-            </ScrollView>
-          </View>
-        ) : null}
-
-        {stage === "done" ? (
-          <View style={styles.ctaWrap}>
-            <GoldButton label="Play in the library" onPress={handleDone} />
-          </View>
-        ) : stage === "error" ? (
-          <View style={styles.actionRow}>
-            {skipClone ? null : (
-              // Re-record only makes sense when we actually have a
-              // recording to replace. The returning-user fast path
-              // (Task #350) skips the recording step entirely, so
-              // show only the "Try again" CTA in that case.
-              <Pressable
-                onPress={() => router.replace("/upgrade/record")}
-                style={({ pressed }) => [
-                  styles.secondaryCta,
-                  {
-                    backgroundColor: "rgba(255,255,255,0.025)",
-                    borderColor: "rgba(212,176,113,0.28)",
-                    opacity: pressed ? 0.85 : 1,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.secondaryText,
-                    { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-                  ]}
-                >
-                  Re-record
-                </Text>
-              </Pressable>
-            )}
-            <View style={styles.ctaFlex}>
-              <GoldButton
-                label="Try again"
-                onPress={() => {
-                  startedRef.current = false;
-                  run();
-                }}
-              />
-            </View>
-          </View>
         ) : (
-          <View
-            style={[
-              styles.cta,
-              {
-                backgroundColor: "rgba(255,255,255,0.025)",
-                borderWidth: 1,
-                borderColor: "rgba(212,176,113,0.28)",
-              },
-            ]}
-          >
-            <ActivityIndicator color={colors.gold} />
+          <View style={styles.successBlock}>
+            <View
+              style={[
+                styles.successBadge,
+                shadows.goldGlowSoft,
+                {
+                  backgroundColor: "rgba(212,176,113,0.18)",
+                  borderColor: "rgba(212,176,113,0.55)",
+                },
+              ]}
+            >
+              <Feather name="check" size={26} color={colors.gold} />
+            </View>
+
             <Text
               style={[
-                styles.ctaPlaceholder,
+                styles.title,
+                { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+              ]}
+            >
+              Your voice is being prepared
+            </Text>
+            <Text
+              style={[
+                styles.subtitle,
+                { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+              ]}
+            >
+              {`We\u2019re creating your meditation now. Take a slow breath \u2014 you don\u2019t need to wait here.`}
+            </Text>
+
+            <Text
+              style={[
+                styles.helper,
                 { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
               ]}
             >
-              Working…
+              Usually ready in 1-3 minutes
             </Text>
+
+            <View style={styles.ctaWrap}>
+              <GoldButton
+                label="Continue to App"
+                icon="arrow-right"
+                onPress={handleContinue}
+              />
+            </View>
           </View>
         )}
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+interface ErrorBlockProps {
+  colors: ReturnType<typeof useColors>;
+  error: string | null;
+  canReRecord: boolean;
+  onReRecord: () => void;
+  onTryAgain: () => void;
+}
+
+function ErrorBlock({
+  colors,
+  error,
+  canReRecord,
+  onReRecord,
+  onTryAgain,
+}: ErrorBlockProps) {
+  return (
+    <View style={styles.successBlock}>
+      <View
+        style={[
+          styles.successBadge,
+          {
+            backgroundColor: "rgba(255,255,255,0.04)",
+            borderColor: colors.destructive,
+          },
+        ]}
+      >
+        <Feather name="alert-triangle" size={22} color={colors.destructive} />
+      </View>
+      <Text
+        style={[
+          styles.title,
+          { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+        ]}
+      >
+        Something went wrong
+      </Text>
+      <ScrollView
+        style={styles.errorScroll}
+        contentContainerStyle={styles.errorScrollContent}
+        nestedScrollEnabled
+      >
+        <Text
+          style={[
+            styles.errorText,
+            { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+          ]}
+        >
+          {error ?? "Something went wrong."}
+        </Text>
+      </ScrollView>
+
+      <View style={styles.ctaWrap}>
+        <GoldButton label="Try again" onPress={onTryAgain} />
+      </View>
+      {canReRecord ? (
+        <Pressable
+          onPress={onReRecord}
+          accessibilityRole="button"
+          accessibilityLabel="Re-record"
+          style={({ pressed }) => [
+            styles.secondaryCta,
+            {
+              borderColor: "rgba(212,176,113,0.45)",
+              opacity: pressed ? 0.7 : 1,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.secondaryText,
+              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+            ]}
+          >
+            Re-record
+          </Text>
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
 
@@ -503,123 +523,59 @@ async function readRecordingAsBase64(uri: string): Promise<string> {
   return FS.readAsStringAsync(uri, { encoding: "base64" });
 }
 
-interface ProgressRowProps {
-  label: string;
-  done: boolean;
-  active: boolean;
-  colors: ReturnType<typeof useColors>;
-}
-
-function ProgressRow({ label, done, active, colors }: ProgressRowProps) {
-  return (
-    <View style={styles.progressRow}>
-      <View
-        style={[
-          styles.progressIcon,
-          {
-            backgroundColor: done ? colors.gold : "rgba(255,255,255,0.06)",
-            borderWidth: done ? 0 : 1,
-            borderColor: "rgba(212,176,113,0.28)",
-          },
-        ]}
-      >
-        {done ? (
-          <Feather name="check" size={14} color={colors.deepNavy} />
-        ) : active ? (
-          <ActivityIndicator color={colors.gold} size="small" />
-        ) : null}
-      </View>
-      <Text
-        style={[
-          styles.progressLabel,
-          {
-            color: done || active ? colors.cream : colors.creamMuted,
-            fontFamily:
-              done || active ? "Inter_500Medium" : "Inter_400Regular",
-          },
-        ]}
-      >
-        {label}
-      </Text>
-    </View>
-  );
-}
-
-function stageOrder(stage: Stage): number {
-  switch (stage) {
-    case "idle":
-      return 0;
-    case "uploading":
-      return 1;
-    case "cloning":
-      return 2;
-    case "generating":
-      return 3;
-    case "done":
-      return 4;
-    case "error":
-      return -1;
-    default:
-      return 0;
-  }
-}
-
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: "transparent" },
-  scroll: { padding: 24, paddingBottom: 60 },
-  eyebrow: {
-    fontSize: 11,
-    letterSpacing: 2,
-    textTransform: "uppercase",
-    marginBottom: 12,
+  scroll: {
+    paddingHorizontal: 24,
+    paddingTop: 32,
+    paddingBottom: 60,
+    flexGrow: 1,
   },
-  title: { fontSize: 28, lineHeight: 34, letterSpacing: -0.3, marginBottom: 12 },
-  subtitle: { fontSize: 15, lineHeight: 22, marginBottom: 24 },
-  progressCard: {
-    padding: 20,
-    gap: 16,
+  successBlock: {
+    alignItems: "center",
+    paddingTop: 24,
+  },
+  successBadge: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    alignItems: "center",
+    justifyContent: "center",
     marginBottom: 24,
-  },
-  ctaWrap: { marginTop: 4 },
-  ctaFlex: { flex: 1 },
-  progressRow: { flexDirection: "row", alignItems: "center", gap: 12 },
-  progressIcon: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  progressLabel: { fontSize: 15, flex: 1 },
-  errorBox: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 10,
-    padding: 14,
-    borderRadius: 12,
     borderWidth: 1,
-    marginBottom: 16,
   },
-  errorScroll: { flex: 1, maxHeight: 96 },
-  errorScrollContent: { paddingRight: 4 },
-  errorText: { fontSize: 14, lineHeight: 20 },
-  cta: {
-    paddingVertical: 16,
-    borderRadius: 14,
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "center",
-    gap: 12,
+  title: {
+    fontSize: 26,
+    lineHeight: 32,
+    letterSpacing: -0.3,
+    marginBottom: 12,
+    textAlign: "center",
   },
-  ctaText: { fontSize: 16, letterSpacing: 0.2 },
-  ctaPlaceholder: { fontSize: 14 },
-  actionRow: { flexDirection: "row", gap: 12 },
+  subtitle: {
+    fontSize: 15,
+    lineHeight: 22,
+    marginBottom: 20,
+    textAlign: "center",
+    paddingHorizontal: 8,
+  },
+  helper: {
+    fontSize: 13,
+    letterSpacing: 0.2,
+    marginBottom: 28,
+    textAlign: "center",
+  },
+  ctaWrap: { marginTop: 4, alignSelf: "stretch" },
+  errorScroll: { alignSelf: "stretch", maxHeight: 140, marginBottom: 24 },
+  errorScrollContent: { paddingHorizontal: 4 },
+  errorText: { fontSize: 14, lineHeight: 20, textAlign: "center" },
   secondaryCta: {
-    paddingVertical: 16,
-    paddingHorizontal: 18,
+    paddingVertical: 14,
     borderRadius: 14,
-    borderWidth: 1,
     alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    marginTop: 12,
+    alignSelf: "stretch",
   },
-  secondaryText: { fontSize: 14 },
+  secondaryText: { fontSize: 15, letterSpacing: 0.2 },
 });

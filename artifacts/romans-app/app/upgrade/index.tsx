@@ -73,16 +73,12 @@ export default function UpgradePickMeditationScreen() {
   // copy to someone on the paid plan.
   const isPremium = isPremiumUser(user);
 
-  // Signed-in free unlocked users land on a NEW intro screen first
-  // (title + "Create in My Voice" CTA + "Upgrade to Premium"). Tapping
-  // CIMV reveals the meditation picker inline so the rest of the
-  // existing flow (record → generate) continues to work without a new
-  // route. Signed-out users skip the intro and see the picker
-  // immediately so their experience is unchanged from today.
-  const isSignedInFreeUnlocked = !!user && !isPremium && !isLocked;
-  const [pickerOpen, setPickerOpen] = React.useState<boolean>(
-    !isSignedInFreeUnlocked,
-  );
+  // Task #598 — the pre-picker "Create your first voice meditation"
+  // intro card was retired in favor of a calm picker followed by the
+  // dedicated `/upgrade/intro` (Screen 1) → `/upgrade/prepare` (Screen
+  // 2) → `/upgrade/record` (Screen 3) → success state flow. Both
+  // signed-in free unlocked users and signed-out users now land
+  // straight on the picker.
 
   // The free voice upgrade only covers ONE meditation, and only the 4
   // free meditations are eligible — premium meditations would be rejected
@@ -149,9 +145,10 @@ export default function UpgradePickMeditationScreen() {
     if (isLocked) return;
     setChosenMeditationId(id);
     if (user) {
-      // Task #459: route every fresh recording entry through the
-      // quiet-place "prepare" warning before landing on /upgrade/record.
-      router.push("/upgrade/prepare");
+      // Task #598: route every fresh recording entry through the
+      // calm `/upgrade/intro` value-prop screen, which then forwards
+      // to `/upgrade/prepare` and `/upgrade/record`.
+      router.push("/upgrade/intro");
     } else {
       router.push("/upgrade/auth");
     }
@@ -161,31 +158,17 @@ export default function UpgradePickMeditationScreen() {
     router.push("/paywall");
   };
 
-  // Single safe close for the locked screen, the signed-in free
-  // intro screen, and the picker. When the user lands on this
-  // screen cold (deep link, push notification, fresh launch onto
-  // /upgrade) there's nothing on the back stack, so fall back to
-  // the Library tab instead of leaving Close as a no-op.
+  // Single safe close for the locked screen and the picker screen.
+  // When the user lands on this screen cold (deep link, push
+  // notification, fresh launch onto /upgrade) there's nothing on the
+  // back stack, so fall back to the Library tab instead of leaving
+  // Close as a no-op. Task #598 retired the inline "create in my
+  // voice" intro card, so the close handler no longer needs to
+  // un-reveal an inline picker — every entry point now hands off to
+  // the dedicated /upgrade/intro screen.
   const handleClose = () => {
     if (router.canGoBack()) router.back();
     else router.replace("/");
-  };
-
-  // Picker-screen close that first un-reveals the inline picker for
-  // signed-in free unlocked users (so the X mirrors the visual step
-  // they're on) and otherwise routes through the safe close above.
-  const handlePickerClose = () => {
-    if (isSignedInFreeUnlocked && pickerOpen) {
-      setPickerOpen(false);
-      return;
-    }
-    handleClose();
-  };
-
-  const handleCreateInMyVoice = () => {
-    // Signed-in free unlocked users: reveal the existing meditation
-    // picker inline so they can continue into the record/generate flow.
-    setPickerOpen(true);
   };
 
   const handlePlayLocked = () => {
@@ -427,110 +410,11 @@ export default function UpgradePickMeditationScreen() {
     );
   }
 
-  // Signed-in free unlocked users see a new intro screen until they
-  // tap "Create in My Voice", at which point the picker is revealed
-  // inline and the rest of the flow (record → generate) continues
-  // unchanged. Signed-out users open straight to the picker (their
-  // experience is unchanged per the spec).
-  if (isSignedInFreeUnlocked && !pickerOpen) {
-    return (
-      <SafeAreaView style={styles.safe}>
-        <ScrollView contentContainerStyle={styles.scroll}>
-          <Pressable
-            onPress={handleClose}
-            hitSlop={12}
-            style={styles.backRow}
-          >
-            <Feather name="x" size={22} color={colors.creamMuted} />
-            <Text
-              style={[
-                styles.backText,
-                { color: colors.creamMuted, fontFamily: "Inter_500Medium" },
-              ]}
-            >
-              Close
-            </Text>
-          </Pressable>
-
-          <View
-            style={[
-              styles.readyBadge,
-              shadows.goldGlowSoft,
-              {
-                backgroundColor: "rgba(212,176,113,0.18)",
-                borderWidth: 1,
-                borderColor: "rgba(212,176,113,0.55)",
-              },
-            ]}
-          >
-            <Feather name="mic" size={22} color={colors.gold} />
-          </View>
-
-          <Text
-            style={[
-              styles.title,
-              { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            Create your first voice meditation
-          </Text>
-          <Text
-            style={[
-              styles.subtitle,
-              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            You have 1 free voice generation included.
-          </Text>
-
-          <GoldButton
-            label="Create in My Voice"
-            icon="mic"
-            onPress={handleCreateInMyVoice}
-            accessibilityLabel="Create in My Voice"
-          />
-
-          <Text
-            style={[
-              styles.upgradePitch,
-              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
-            ]}
-          >
-            Want more? Premium unlocks all 60 meditations in your own voice.
-          </Text>
-
-          <Pressable
-            onPress={handleOpenPaywall}
-            accessibilityRole="button"
-            accessibilityLabel="Upgrade to Premium"
-            style={({ pressed }) => [
-              styles.ctaSecondary,
-              {
-                borderColor: "rgba(212,176,113,0.55)",
-                opacity: pressed ? 0.7 : 1,
-              },
-            ]}
-          >
-            <Feather name="star" size={16} color={colors.gold} />
-            <Text
-              style={[
-                styles.ctaSecondaryText,
-                { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-              ]}
-            >
-              Upgrade to Premium
-            </Text>
-          </Pressable>
-        </ScrollView>
-      </SafeAreaView>
-    );
-  }
-
   return (
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <Pressable
-          onPress={handlePickerClose}
+          onPress={handleClose}
           hitSlop={12}
           style={styles.backRow}
         >
@@ -545,14 +429,6 @@ export default function UpgradePickMeditationScreen() {
           </Text>
         </Pressable>
 
-        <Text
-          style={[
-            styles.eyebrow,
-            { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-          ]}
-        >
-          STEP 1 OF 4
-        </Text>
         <Text
           style={[
             styles.title,
@@ -661,14 +537,6 @@ const styles = StyleSheet.create({
     backgroundColor: "transparent",
   },
   ctaSecondaryText: { fontSize: 15, letterSpacing: 0.2 },
-  upgradePitch: {
-    fontSize: 13,
-    lineHeight: 19,
-    textAlign: "center",
-    marginTop: 18,
-    marginBottom: 4,
-    paddingHorizontal: 8,
-  },
   list: { gap: 12 },
   row: {
     flexDirection: "row",

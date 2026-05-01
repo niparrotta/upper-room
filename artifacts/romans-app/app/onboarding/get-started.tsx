@@ -10,7 +10,7 @@
  *     and explore the app first.
  *   • Create My Voice Now   → marks complete, replaces to `/upgrade`
  *     (the existing voice setup entry point, which already branches
- *     to `/upgrade/auth` or `/upgrade/prepare` based on sign-in
+ *     to `/upgrade/auth` or `/upgrade/intro` based on sign-in
  *     state — we deliberately do NOT bypass that).
  *
  * A small tertiary line below reminds the user the choice isn't

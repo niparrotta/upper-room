@@ -924,18 +924,17 @@ export default function UpgradeRecordScreen() {
       );
       return;
     }
-    // Task #538: every post-record handoff now goes through the
-    // /upgrade/review-sample screen first. That screen clones the
-    // voice once, plays an on-device TTS preview, and then hands off
-    // to /upgrade/save-voice (voice-only mode) or /upgrade/generate
-    // (free upgrade flow) — both of which detect the pre-cloned
-    // voice id in upgrade context and skip their own clone-voice
-    // call so the user is only billed for one clone per recording.
-    // Mode is forwarded so review-sample knows where to push next.
+    // Task #598: the redesigned voice creation flow lands the user
+    // on a calm "Your voice is being prepared" success state
+    // immediately after they tap Create My Voice. Voice-only mode
+    // hands off to /upgrade/save-voice (which kicks off the clone
+    // and waits for completion); the free upgrade flow goes to
+    // /upgrade/generate (which clones the voice and generates the
+    // chosen meditation). Both screens own the success-state UI and
+    // the post-success navigation. The previous TTS-preview
+    // intermediate screen (/upgrade/review-sample) was retired.
     router.push(
-      isVoiceOnly
-        ? "/upgrade/review-sample?mode=voice-only"
-        : "/upgrade/review-sample",
+      isVoiceOnly ? "/upgrade/save-voice?mode=voice-only" : "/upgrade/generate",
     );
   };
 
@@ -1113,14 +1112,6 @@ export default function UpgradeRecordScreen() {
         >
           <Text
             style={[
-              styles.eyebrow,
-              { color: colors.gold, fontFamily: "Inter_600SemiBold" },
-            ]}
-          >
-            STEP 3 OF 4
-          </Text>
-          <Text
-            style={[
               styles.title,
               { color: colors.cream, fontFamily: "Inter_600SemiBold" },
             ]}
@@ -1133,9 +1124,16 @@ export default function UpgradeRecordScreen() {
               { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
             ]}
           >
-            Read calmly at your own pace — your meditations will sound
-            exactly as fast as you read this. A quiet room and at least
-            30 seconds give the cleanest result.
+            Read naturally at your own pace.
+          </Text>
+          <Text
+            style={[
+              styles.helperLine,
+              { color: colors.creamMuted, fontFamily: "Inter_400Regular" },
+            ]}
+          >
+            Use the script below or speak from the heart. Your meditations
+            will sound just like you do here.
           </Text>
         </Animated.View>
 
@@ -1299,6 +1297,58 @@ export default function UpgradeRecordScreen() {
               >
                 {formatSeconds(seconds)}
               </Text>
+              {state === "idle" || state === "recording" ? (
+                <View style={styles.timingRow}>
+                  <View style={styles.timingItem}>
+                    <Text
+                      style={[
+                        styles.timingValue,
+                        { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                      ]}
+                    >
+                      Minimum
+                    </Text>
+                    <Text
+                      style={[
+                        styles.timingLabel,
+                        {
+                          color: colors.creamMuted,
+                          fontFamily: "Inter_400Regular",
+                        },
+                      ]}
+                    >
+                      30 sec
+                    </Text>
+                  </View>
+                  <View
+                    style={[
+                      styles.timingDivider,
+                      { backgroundColor: "rgba(212,176,113,0.32)" },
+                    ]}
+                  />
+                  <View style={styles.timingItem}>
+                    <Text
+                      style={[
+                        styles.timingValue,
+                        { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                      ]}
+                    >
+                      Ideal
+                    </Text>
+                    <Text
+                      style={[
+                        styles.timingLabel,
+                        {
+                          color: colors.creamMuted,
+                          fontFamily: "Inter_400Regular",
+                        },
+                      ]}
+                    >
+                      60 sec
+                    </Text>
+                  </View>
+                </View>
+              ) : null}
               <View style={styles.recordButtonHost}>
                 {state === "idle" ? (
                   <Animated.View
@@ -1376,7 +1426,7 @@ export default function UpgradeRecordScreen() {
                   ? "Tap to start — we'll guide you in with a slow breath"
                   : state === "recording"
                     ? "Recording… follow the highlighted line. Tap to stop."
-                    : "Tap to re-record"}
+                    : "Voice captured successfully. Hit Create my voice when you're ready, or re-record."}
               </Text>
             </>
           )}
@@ -1406,43 +1456,37 @@ export default function UpgradeRecordScreen() {
         ) : null}
 
         {state === "recorded" ? (
-          isFast ? (
-            <View style={styles.actionRow}>
-              <View style={{ flex: 1 }}>
-                <GoldButton
-                  label="Re-record"
-                  icon="refresh-ccw"
-                  onPress={reset}
-                />
-              </View>
-              <Pressable
-                onPress={proceed}
-                style={({ pressed }) => [
-                  styles.secondaryCta,
-                  {
-                    backgroundColor: "rgba(255,255,255,0.025)",
-                    borderColor: "rgba(212,176,113,0.28)",
-                    opacity: pressed ? 0.85 : 1,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.secondaryText,
-                    { color: colors.cream, fontFamily: "Inter_600SemiBold" },
-                  ]}
-                >
-                  Use anyway
-                </Text>
-              </Pressable>
-            </View>
-          ) : (
+          <View style={styles.recordedActions}>
             <GoldButton
-              label="Use this recording"
+              label="Create My Voice"
               icon="check"
               onPress={proceed}
             />
-          )
+            <Pressable
+              onPress={reset}
+              accessibilityRole="button"
+              accessibilityLabel="Re-record"
+              style={({ pressed }) => [
+                styles.secondaryCta,
+                styles.secondaryCtaRow,
+                {
+                  backgroundColor: "transparent",
+                  borderColor: "rgba(212,176,113,0.45)",
+                  opacity: pressed ? 0.7 : 1,
+                },
+              ]}
+            >
+              <Feather name="refresh-ccw" size={16} color={colors.gold} />
+              <Text
+                style={[
+                  styles.secondaryText,
+                  { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+                ]}
+              >
+                Re-record
+              </Text>
+            </Pressable>
+          </View>
         ) : (
           <View
             style={[
@@ -1510,7 +1554,20 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   title: { fontSize: 28, lineHeight: 34, letterSpacing: -0.3, marginBottom: 10 },
-  headerSubtitle: { fontSize: 14, lineHeight: 21 },
+  headerSubtitle: { fontSize: 15, lineHeight: 22, marginBottom: 8 },
+  helperLine: { fontSize: 13, lineHeight: 19 },
+  timingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 18,
+    marginTop: 4,
+    marginBottom: 4,
+  },
+  timingItem: { alignItems: "center", gap: 2 },
+  timingValue: { fontSize: 12, letterSpacing: 0.4, textTransform: "uppercase" },
+  timingLabel: { fontSize: 13 },
+  timingDivider: { width: 1, height: 22 },
+  recordedActions: { gap: 12 },
   passageEyebrow: {
     fontSize: 11,
     letterSpacing: 1.6,
@@ -1622,6 +1679,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
+  },
+  secondaryCtaRow: {
+    flexDirection: "row",
+    gap: 10,
   },
   secondaryText: { fontSize: 14 },
 });
