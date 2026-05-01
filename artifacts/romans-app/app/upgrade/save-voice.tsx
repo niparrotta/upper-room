@@ -163,20 +163,21 @@ export default function UpgradeSaveVoiceScreen() {
         >
           {stage === "done"
             ? "Your meditations will now play in your own voice. You can change this anytime in Profile."
-            : "Hang tight while we send your recording to ElevenLabs. This usually takes a few seconds."}
+            : "Hang tight while we create your voice. This usually takes a few seconds."}
         </Text>
 
         <GlassCard lifted style={styles.progressCard}>
+          {/* Task #569: from the user's perspective the upload and clone
+              are a single action — they recorded their voice, we're
+              making it usable. The state machine keeps both internal
+              stages because the underlying request genuinely has two
+              phases, but the displayed UI collapses them into one
+              "Creating your voice" row that stays active for the whole
+              upload + clone window. */}
           <ProgressRow
-            label="Uploading recording"
-            done={stageOrder(stage) > stageOrder("uploading")}
-            active={stage === "uploading"}
-            colors={colors}
-          />
-          <ProgressRow
-            label="Cloning your voice"
+            label="Creating your voice"
             done={stageOrder(stage) > stageOrder("cloning")}
-            active={stage === "cloning"}
+            active={stage === "uploading" || stage === "cloning"}
             colors={colors}
           />
           <ProgressRow

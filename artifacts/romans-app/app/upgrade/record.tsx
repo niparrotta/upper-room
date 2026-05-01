@@ -912,7 +912,7 @@ export default function UpgradeRecordScreen() {
     if (seconds > 0 && seconds < MIN_RECORDING_SECONDS) {
       Alert.alert(
         "Recording too short",
-        `Please record at least ${MIN_RECORDING_SECONDS} seconds for the best voice clone quality.`,
+        `Please record at least ${MIN_RECORDING_SECONDS} seconds for the best voice quality.`,
       );
       return;
     }

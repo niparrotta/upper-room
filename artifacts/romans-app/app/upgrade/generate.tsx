@@ -279,7 +279,7 @@ export default function UpgradeGenerateScreen() {
             ? "Your voice is ready"
             : skipClone
               ? "Generating your meditation"
-              : "Cloning your voice"}
+              : "Creating your voice"}
         </Text>
         <Text
           style={[
@@ -291,25 +291,25 @@ export default function UpgradeGenerateScreen() {
             ? `“${meditation?.title}” will play first in your own voice, followed by the rest of your library.`
             : skipClone
               ? "Hang tight while we generate your meditation in your own voice. This usually takes under a minute."
-              : "Hang tight while we send your recording to ElevenLabs and generate your meditation. This usually takes under a minute."}
+              : "Hang tight while we create your voice and generate your meditation. This usually takes under a minute."}
         </Text>
 
         <GlassCard lifted style={styles.progressCard}>
           {skipClone ? null : (
-            <>
-              <ProgressRow
-                label="Uploading recording"
-                done={stageOrder(stage) > stageOrder("uploading")}
-                active={stage === "uploading"}
-                colors={colors}
-              />
-              <ProgressRow
-                label="Cloning your voice"
-                done={stageOrder(stage) > stageOrder("cloning")}
-                active={stage === "cloning"}
-                colors={colors}
-              />
-            </>
+            // Task #569: the underlying state machine still has separate
+            // `uploading` and `cloning` stages (see Stage type and run()
+            // above) because the API call genuinely has two phases, but
+            // from the user's perspective these are the same action —
+            // they recorded their voice, we're making it usable. Render
+            // one unified "Creating your voice" row that stays active
+            // for the whole upload + clone window so the displayed step
+            // count matches what the user actually experiences.
+            <ProgressRow
+              label="Creating your voice"
+              done={stageOrder(stage) > stageOrder("cloning")}
+              active={stage === "uploading" || stage === "cloning"}
+              colors={colors}
+            />
           )}
           <ProgressRow
             label={`Generating "${meditation?.title ?? "meditation"}"`}

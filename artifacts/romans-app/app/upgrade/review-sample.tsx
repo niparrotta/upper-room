@@ -386,9 +386,7 @@ export default function UpgradeReviewSampleScreen() {
                   { color: colors.cream, fontFamily: "Inter_500Medium" },
                 ]}
               >
-                {stage === "uploading"
-                  ? "Uploading your sample…"
-                  : stage === "cloning"
+                {stage === "uploading" || stage === "cloning"
                   ? "Creating your voice…"
                   : "Preparing preview…"}
               </Text>
