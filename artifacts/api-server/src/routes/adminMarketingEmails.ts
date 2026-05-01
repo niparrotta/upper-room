@@ -561,6 +561,70 @@ router.post("/drafts", requireAuth, async (req, res) => {
   }
 });
 
+router.put("/drafts/:id", requireAuth, async (req, res) => {
+  if (!ensureOwner(req.user)) {
+    res.status(403).json({ error: "forbidden", message: "Owner only" });
+    return;
+  }
+  const params = draftIdParamSchema.safeParse(req.params);
+  if (!params.success) {
+    res.status(400).json({
+      error: "validation_failed",
+      message: params.error.issues[0]?.message ?? "Invalid draft id",
+    });
+    return;
+  }
+  const parsed = draftBodySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: "validation_failed",
+      message: parsed.error.issues[0]?.message ?? "Invalid draft payload",
+    });
+    return;
+  }
+  const { name, type, subject, headline, body, ctaLabel, ctaUrl } =
+    parsed.data;
+  try {
+    // Scope the update to the requesting owner so a future
+    // multi-owner setup can't accidentally cross-edit. Drizzle's
+    // `$onUpdate` callback on `updatedAt` bumps the timestamp for us
+    // — that's what powers "updated drafts move to the top of the
+    // list" on the client.
+    const [row] = await db
+      .update(marketingEmailDraftsTable)
+      .set({
+        name: name.trim(),
+        type,
+        subject,
+        headline,
+        body,
+        ctaLabel: ctaLabel?.trim() || null,
+        ctaUrl: ctaUrl?.trim() || null,
+      })
+      .where(
+        and(
+          eq(marketingEmailDraftsTable.id, params.data.id),
+          eq(marketingEmailDraftsTable.createdByUserId, req.user.id),
+        ),
+      )
+      .returning();
+    if (!row) {
+      res.status(404).json({
+        error: "not_found",
+        message: "Draft not found",
+      });
+      return;
+    }
+    res.json({ draft: serializeDraft(row) });
+  } catch (err) {
+    req.log.error({ err }, "marketing draft update error");
+    res.status(500).json({
+      error: "internal_error",
+      message: "Could not update draft",
+    });
+  }
+});
+
 router.delete("/drafts/:id", requireAuth, async (req, res) => {
   if (!ensureOwner(req.user)) {
     res.status(403).json({ error: "forbidden", message: "Owner only" });

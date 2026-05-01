@@ -1627,6 +1627,29 @@ export async function apiAdminMarketingDraftCreate(
   return body.draft;
 }
 
+export async function apiAdminMarketingDraftUpdate(
+  token: string,
+  id: string,
+  payload: MarketingDraftPayload,
+): Promise<MarketingEmailDraft> {
+  const res = await apiFetch(
+    `${BASE_URL}/api/admin/marketing-emails/drafts/${encodeURIComponent(id)}`,
+    {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    },
+  );
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not update draft");
+  }
+  const body = await readJson<MarketingDraftCreateResponse>(res);
+  return body.draft;
+}
+
 export async function apiAdminMarketingDraftDelete(
   token: string,
   id: string,

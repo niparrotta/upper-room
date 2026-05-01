@@ -59,6 +59,7 @@ import { isOwnerEmail } from "@/services/access";
 import {
   apiAdminMarketingDraftCreate,
   apiAdminMarketingDraftDelete,
+  apiAdminMarketingDraftUpdate,
   apiAdminMarketingDraftsList,
   apiAdminMarketingLog,
   apiAdminMarketingRecipients,
@@ -213,6 +214,25 @@ export default function MarketingEmailsAdminScreen() {
   const [savingDraft, setSavingDraft] = useState(false);
   const [draftSaveError, setDraftSaveError] = useState<string | null>(null);
   const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null);
+
+  // Tapping a draft pops a Load/Edit/Cancel chooser (Task #527). The
+  // chooser feeds either applyComposerState (Load) or the inline edit
+  // modal (Edit). Kept in this file because nothing else opens it.
+  const [chooserDraft, setChooserDraft] = useState<MarketingEmailDraft | null>(
+    null,
+  );
+  const [editingDraft, setEditingDraft] = useState<MarketingEmailDraft | null>(
+    null,
+  );
+  const [editName, setEditName] = useState("");
+  const [editType, setEditType] = useState<MarketingEmailType>("marketing");
+  const [editSubject, setEditSubject] = useState("");
+  const [editHeadline, setEditHeadline] = useState("");
+  const [editBody, setEditBody] = useState("");
+  const [editCtaLabel, setEditCtaLabel] = useState("");
+  const [editCtaUrl, setEditCtaUrl] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
 
   // Bounce non-owners as a defence-in-depth measure. The Profile entry
   // row already gates owner-only, but a deep link could land someone
@@ -522,6 +542,147 @@ export default function MarketingEmailsAdminScreen() {
       ctaUrl: draft.ctaUrl ?? "",
     });
   };
+
+  // ─── Edit draft (Task #527) ──────────────────────────────────────
+  // Tapping a saved draft now pops a Load / Edit / Cancel chooser
+  // rather than loading immediately. Keeping the chooser in this
+  // file (rather than as a separate sheet component) because the
+  // wiring is dead simple — set state, render a Modal in the JSX
+  // tree below.
+  const openDraftChooser = (draft: MarketingEmailDraft) => {
+    Haptics.selectionAsync().catch(() => {});
+    setChooserDraft(draft);
+  };
+
+  const closeDraftChooser = () => {
+    setChooserDraft(null);
+  };
+
+  const handleChooserLoad = () => {
+    if (!chooserDraft) return;
+    const target = chooserDraft;
+    setChooserDraft(null);
+    handleLoadDraft(target);
+  };
+
+  const handleChooserEdit = () => {
+    if (!chooserDraft) return;
+    const target = chooserDraft;
+    setChooserDraft(null);
+    setEditingDraft(target);
+    setEditName(target.name);
+    setEditType(target.type);
+    setEditSubject(target.subject);
+    setEditHeadline(target.headline);
+    setEditBody(target.body);
+    setEditCtaLabel(target.ctaLabel ?? "");
+    setEditCtaUrl(target.ctaUrl ?? "");
+    setEditError(null);
+    Haptics.selectionAsync().catch(() => {});
+  };
+
+  const closeEditModal = () => {
+    if (savingEdit) return;
+    setEditingDraft(null);
+    setEditError(null);
+  };
+
+  const trimmedEditName = editName.trim();
+  const trimmedEditCtaLabel = editCtaLabel.trim();
+  const trimmedEditCtaUrl = editCtaUrl.trim();
+  const editIsProduct = editType === "product";
+
+  // Drafts are intentionally permissive — by definition a half-
+  // finished campaign — so we only enforce the name-required rule
+  // and the field length caps that match the server's draft schema.
+  // Strict CTA pairing / required-field checks live on /send, not
+  // here, so the operator can save partial work without fighting
+  // the form.
+  const editValidationError: string | null = useMemo(() => {
+    if (!trimmedEditName) return "Give the draft a name.";
+    if (trimmedEditName.length > 120)
+      return "Draft name must be 120 characters or fewer.";
+    if (editSubject.length > SUBJECT_MAX)
+      return `Subject must be ${SUBJECT_MAX} characters or fewer.`;
+    if (editHeadline.length > HEADLINE_MAX)
+      return `Headline must be ${HEADLINE_MAX} characters or fewer.`;
+    if (editBody.length > BODY_MAX)
+      return `Body must be ${BODY_MAX} characters or fewer.`;
+    if (editIsProduct) {
+      if (trimmedEditCtaLabel.length > CTA_LABEL_MAX)
+        return `CTA label must be ${CTA_LABEL_MAX} characters or fewer.`;
+      if (trimmedEditCtaUrl) {
+        try {
+          // eslint-disable-next-line no-new
+          new URL(trimmedEditCtaUrl);
+        } catch {
+          return "CTA URL must be a valid URL (https://…).";
+        }
+      }
+    }
+    return null;
+  }, [
+    trimmedEditName,
+    editSubject,
+    editHeadline,
+    editBody,
+    editIsProduct,
+    trimmedEditCtaLabel,
+    trimmedEditCtaUrl,
+  ]);
+
+  const performEditSave = useCallback(async () => {
+    if (!token || !editingDraft) return;
+    if (editValidationError) return;
+    setSavingEdit(true);
+    setEditError(null);
+    try {
+      const updated = await apiAdminMarketingDraftUpdate(token, editingDraft.id, {
+        name: trimmedEditName,
+        type: editType,
+        subject: editSubject,
+        headline: editHeadline,
+        body: editBody,
+        ctaLabel:
+          editIsProduct && trimmedEditCtaLabel ? trimmedEditCtaLabel : null,
+        ctaUrl:
+          editIsProduct && trimmedEditCtaUrl ? trimmedEditCtaUrl : null,
+      });
+      // Move the updated row to the top — the API also re-sorts by
+      // updatedAt, but doing it client-side avoids a refetch and
+      // keeps the UI in sync immediately. Also de-dup by id in case
+      // the same draft appears twice for any reason.
+      setDrafts((prev) => [
+        updated,
+        ...prev.filter((d) => d.id !== updated.id),
+      ]);
+      setEditingDraft(null);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
+        () => {},
+      );
+    } catch (err) {
+      setEditError(
+        err instanceof Error ? err.message : "Could not update draft.",
+      );
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(
+        () => {},
+      );
+    } finally {
+      setSavingEdit(false);
+    }
+  }, [
+    token,
+    editingDraft,
+    editValidationError,
+    trimmedEditName,
+    editType,
+    editSubject,
+    editHeadline,
+    editBody,
+    editIsProduct,
+    trimmedEditCtaLabel,
+    trimmedEditCtaUrl,
+  ]);
 
   const handleLoadFromSend = (entry: MarketingLogEntry) => {
     // Map the `email_send_log.kind` discriminator back to the
@@ -1436,9 +1597,10 @@ export default function MarketingEmailsAdminScreen() {
                       ]}
                     >
                       <Pressable
-                        onPress={() => handleLoadDraft(draft)}
+                        onPress={() => openDraftChooser(draft)}
                         accessibilityRole="button"
-                        accessibilityLabel={`Load draft "${draft.name}"`}
+                        accessibilityLabel={`Open actions for draft "${draft.name}"`}
+                        accessibilityHint="Choose to load or edit this draft"
                         style={({ pressed }) => [
                           styles.draftRowMain,
                           { opacity: pressed ? 0.7 : 1 },
@@ -2087,6 +2249,537 @@ export default function MarketingEmailsAdminScreen() {
             </SafeAreaView>
           </View>
         </Modal>
+
+        {/* ── Draft action chooser (Task #527) ─────────────────── */}
+        {/* Opens when the operator taps a saved draft row. Centered
+            sheet rather than an OS Alert because Alert.alert is
+            inconsistent on web with multiple action buttons, and
+            keeping the same Modal pattern as the preview keeps the
+            visual language consistent. */}
+        <Modal
+          visible={chooserDraft !== null}
+          transparent
+          animationType="fade"
+          onRequestClose={closeDraftChooser}
+        >
+          <Pressable
+            onPress={closeDraftChooser}
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss draft actions"
+            style={styles.chooserBackdrop}
+          >
+            {/* Inner pressable swallows the tap so tapping inside the
+                sheet doesn't dismiss it. */}
+            <Pressable
+              onPress={() => {}}
+              style={[
+                styles.chooserSheet,
+                {
+                  backgroundColor: "#0F1428",
+                  borderColor: "rgba(212,175,55,0.30)",
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.chooserTitle,
+                  { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                ]}
+                numberOfLines={2}
+              >
+                {chooserDraft?.name ?? ""}
+              </Text>
+              <Text
+                style={[
+                  styles.chooserHint,
+                  {
+                    color: colors.creamMuted,
+                    fontFamily: "Inter_400Regular",
+                  },
+                ]}
+              >
+                Load this draft into the composer, or edit it in place.
+              </Text>
+              <Pressable
+                onPress={handleChooserLoad}
+                accessibilityRole="button"
+                accessibilityLabel="Load draft into composer"
+                style={({ pressed }) => [
+                  styles.chooserPrimaryBtn,
+                  {
+                    backgroundColor: colors.gold,
+                    opacity: pressed ? 0.85 : 1,
+                  },
+                ]}
+              >
+                <Feather name="upload" size={15} color={colors.deepNavy} />
+                <Text
+                  style={[
+                    styles.chooserPrimaryBtnText,
+                    {
+                      color: colors.deepNavy,
+                      fontFamily: "Inter_600SemiBold",
+                    },
+                  ]}
+                >
+                  Load
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={handleChooserEdit}
+                accessibilityRole="button"
+                accessibilityLabel="Edit draft"
+                style={({ pressed }) => [
+                  styles.chooserSecondaryBtn,
+                  {
+                    borderColor: colors.gold,
+                    opacity: pressed ? 0.75 : 1,
+                  },
+                ]}
+              >
+                <Feather name="edit-2" size={14} color={colors.gold} />
+                <Text
+                  style={[
+                    styles.chooserSecondaryBtnText,
+                    { color: colors.gold, fontFamily: "Inter_600SemiBold" },
+                  ]}
+                >
+                  Edit
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={closeDraftChooser}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel"
+                style={({ pressed }) => [
+                  styles.chooserCancelBtn,
+                  { opacity: pressed ? 0.6 : 1 },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.chooserCancelBtnText,
+                    {
+                      color: colors.creamMuted,
+                      fontFamily: "Inter_500Medium",
+                    },
+                  ]}
+                >
+                  Cancel
+                </Text>
+              </Pressable>
+            </Pressable>
+          </Pressable>
+        </Modal>
+
+        {/* ── Edit draft modal (Task #527) ─────────────────────── */}
+        <Modal
+          visible={editingDraft !== null}
+          animationType="slide"
+          onRequestClose={closeEditModal}
+          presentationStyle="pageSheet"
+        >
+          <View
+            style={[
+              styles.previewModalHost,
+              { backgroundColor: colors.deepNavy },
+            ]}
+          >
+            <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
+              <View style={styles.header}>
+                <Pressable
+                  onPress={closeEditModal}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close edit draft"
+                  hitSlop={12}
+                  disabled={savingEdit}
+                  style={({ pressed }) => [
+                    styles.headerBtn,
+                    { opacity: pressed || savingEdit ? 0.5 : 1 },
+                  ]}
+                >
+                  <Feather name="x" size={20} color={colors.cream} />
+                </Pressable>
+                <View style={styles.headerTitleWrap}>
+                  <Text
+                    style={[
+                      styles.headerTitle,
+                      { color: colors.cream, fontFamily: "Inter_600SemiBold" },
+                    ]}
+                  >
+                    Edit draft
+                  </Text>
+                  <Text
+                    style={[
+                      styles.headerSubtitle,
+                      {
+                        color: colors.creamMuted,
+                        fontFamily: "Inter_400Regular",
+                      },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    Rename or update content in place
+                  </Text>
+                </View>
+                <View style={styles.headerBtn} />
+              </View>
+
+              <KeyboardAwareScrollViewCompat
+                contentContainerStyle={styles.previewScroll}
+                keyboardShouldPersistTaps="handled"
+              >
+                <View
+                  style={[
+                    styles.card,
+                    {
+                      backgroundColor: "rgba(255,255,255,0.04)",
+                      borderColor: "rgba(212,175,55,0.30)",
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.fieldLabel,
+                      {
+                        color: colors.creamMuted,
+                        fontFamily: "Inter_500Medium",
+                      },
+                    ]}
+                  >
+                    Draft name
+                  </Text>
+                  <TextInput
+                    value={editName}
+                    onChangeText={setEditName}
+                    placeholder="Weekly encouragement"
+                    placeholderTextColor={colors.mutedForeground}
+                    editable={!savingEdit}
+                    maxLength={120}
+                    style={[
+                      styles.input,
+                      {
+                        color: colors.cream,
+                        backgroundColor: "rgba(255,255,255,0.04)",
+                        borderColor: "rgba(212,175,55,0.30)",
+                        fontFamily: "Inter_500Medium",
+                      },
+                    ]}
+                  />
+
+                  <Text
+                    style={[
+                      styles.fieldLabel,
+                      {
+                        color: colors.creamMuted,
+                        fontFamily: "Inter_500Medium",
+                      },
+                    ]}
+                  >
+                    Type
+                  </Text>
+                  <View style={styles.chipRow}>
+                    {CAMPAIGN_TYPES.map((opt) => {
+                      const selected = opt.value === editType;
+                      return (
+                        <Pressable
+                          key={opt.value}
+                          onPress={() => {
+                            if (savingEdit) return;
+                            setEditType(opt.value);
+                            if (opt.value === "marketing") {
+                              setEditCtaLabel("");
+                              setEditCtaUrl("");
+                            }
+                            Haptics.selectionAsync().catch(() => {});
+                          }}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected }}
+                          style={({ pressed }) => [
+                            styles.chip,
+                            {
+                              borderColor: selected
+                                ? colors.gold
+                                : "rgba(212,175,55,0.30)",
+                              backgroundColor: selected
+                                ? "rgba(212,175,55,0.18)"
+                                : "transparent",
+                              opacity: pressed ? 0.75 : 1,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.chipText,
+                              {
+                                color: selected ? colors.gold : colors.cream,
+                                fontFamily: selected
+                                  ? "Inter_600SemiBold"
+                                  : "Inter_500Medium",
+                              },
+                            ]}
+                          >
+                            {opt.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  <Text
+                    style={[
+                      styles.fieldLabel,
+                      {
+                        color: colors.creamMuted,
+                        fontFamily: "Inter_500Medium",
+                      },
+                    ]}
+                  >
+                    Subject
+                  </Text>
+                  <TextInput
+                    value={editSubject}
+                    onChangeText={setEditSubject}
+                    placeholder={
+                      editIsProduct
+                        ? "Romans 12:2: what's new"
+                        : "A note from Romans 12:2"
+                    }
+                    placeholderTextColor={colors.mutedForeground}
+                    editable={!savingEdit}
+                    maxLength={SUBJECT_MAX}
+                    style={[
+                      styles.input,
+                      {
+                        color: colors.cream,
+                        backgroundColor: "rgba(255,255,255,0.04)",
+                        borderColor: "rgba(212,175,55,0.30)",
+                        fontFamily: "Inter_500Medium",
+                      },
+                    ]}
+                  />
+
+                  <Text
+                    style={[
+                      styles.fieldLabel,
+                      {
+                        color: colors.creamMuted,
+                        fontFamily: "Inter_500Medium",
+                      },
+                    ]}
+                  >
+                    Headline
+                  </Text>
+                  <TextInput
+                    value={editHeadline}
+                    onChangeText={setEditHeadline}
+                    placeholder={editIsProduct ? "What's new" : "Thinking of you"}
+                    placeholderTextColor={colors.mutedForeground}
+                    editable={!savingEdit}
+                    maxLength={HEADLINE_MAX}
+                    style={[
+                      styles.input,
+                      {
+                        color: colors.cream,
+                        backgroundColor: "rgba(255,255,255,0.04)",
+                        borderColor: "rgba(212,175,55,0.30)",
+                        fontFamily: "Inter_500Medium",
+                      },
+                    ]}
+                  />
+
+                  <Text
+                    style={[
+                      styles.fieldLabel,
+                      {
+                        color: colors.creamMuted,
+                        fontFamily: "Inter_500Medium",
+                      },
+                    ]}
+                  >
+                    Body
+                  </Text>
+                  <TextInput
+                    value={editBody}
+                    onChangeText={setEditBody}
+                    placeholder="Write the email body. Blank lines become paragraphs."
+                    placeholderTextColor={colors.mutedForeground}
+                    editable={!savingEdit}
+                    multiline
+                    maxLength={BODY_MAX}
+                    style={[
+                      styles.input,
+                      styles.inputMultiline,
+                      {
+                        color: colors.cream,
+                        backgroundColor: "rgba(255,255,255,0.04)",
+                        borderColor: "rgba(212,175,55,0.30)",
+                        fontFamily: "Inter_400Regular",
+                      },
+                    ]}
+                  />
+                  <Text
+                    style={[
+                      styles.charCount,
+                      {
+                        color: colors.creamMuted,
+                        fontFamily: "Inter_400Regular",
+                      },
+                    ]}
+                  >
+                    {editBody.trim().length} / {BODY_MAX}
+                  </Text>
+
+                  {editIsProduct ? (
+                    <>
+                      <Text
+                        style={[
+                          styles.subEyebrow,
+                          {
+                            color: colors.gold,
+                            fontFamily: "Inter_600SemiBold",
+                          },
+                        ]}
+                      >
+                        CALL TO ACTION (OPTIONAL)
+                      </Text>
+                      <Text
+                        style={[
+                          styles.fieldLabel,
+                          {
+                            color: colors.creamMuted,
+                            fontFamily: "Inter_500Medium",
+                          },
+                        ]}
+                      >
+                        Button label
+                      </Text>
+                      <TextInput
+                        value={editCtaLabel}
+                        onChangeText={setEditCtaLabel}
+                        placeholder="Open the app"
+                        placeholderTextColor={colors.mutedForeground}
+                        editable={!savingEdit}
+                        maxLength={CTA_LABEL_MAX}
+                        style={[
+                          styles.input,
+                          {
+                            color: colors.cream,
+                            backgroundColor: "rgba(255,255,255,0.04)",
+                            borderColor: "rgba(212,175,55,0.30)",
+                            fontFamily: "Inter_500Medium",
+                          },
+                        ]}
+                      />
+                      <Text
+                        style={[
+                          styles.fieldLabel,
+                          {
+                            color: colors.creamMuted,
+                            fontFamily: "Inter_500Medium",
+                          },
+                        ]}
+                      >
+                        Button URL
+                      </Text>
+                      <TextInput
+                        value={editCtaUrl}
+                        onChangeText={setEditCtaUrl}
+                        placeholder="https://example.com"
+                        placeholderTextColor={colors.mutedForeground}
+                        editable={!savingEdit}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        keyboardType="url"
+                        style={[
+                          styles.input,
+                          {
+                            color: colors.cream,
+                            backgroundColor: "rgba(255,255,255,0.04)",
+                            borderColor: "rgba(212,175,55,0.30)",
+                            fontFamily: "Inter_500Medium",
+                          },
+                        ]}
+                      />
+                    </>
+                  ) : null}
+
+                  {editValidationError ? (
+                    <Text
+                      style={[
+                        styles.errorText,
+                        {
+                          color: colors.destructive,
+                          fontFamily: "Inter_500Medium",
+                        },
+                      ]}
+                    >
+                      {editValidationError}
+                    </Text>
+                  ) : null}
+
+                  {editError ? (
+                    <Text
+                      style={[
+                        styles.errorText,
+                        {
+                          color: colors.destructive,
+                          fontFamily: "Inter_500Medium",
+                        },
+                      ]}
+                    >
+                      {editError}
+                    </Text>
+                  ) : null}
+
+                  <Pressable
+                    onPress={() => void performEditSave()}
+                    disabled={savingEdit || Boolean(editValidationError)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Save draft changes"
+                    style={({ pressed }) => [
+                      styles.cta,
+                      {
+                        backgroundColor:
+                          savingEdit || editValidationError
+                            ? "rgba(212,175,55,0.25)"
+                            : colors.gold,
+                        opacity:
+                          pressed && !savingEdit && !editValidationError
+                            ? 0.85
+                            : 1,
+                      },
+                    ]}
+                  >
+                    {savingEdit ? (
+                      <ActivityIndicator
+                        size="small"
+                        color={colors.deepNavy}
+                      />
+                    ) : (
+                      <Feather
+                        name="check"
+                        size={15}
+                        color={colors.deepNavy}
+                      />
+                    )}
+                    <Text
+                      style={[
+                        styles.ctaText,
+                        {
+                          color: colors.deepNavy,
+                          fontFamily: "Inter_600SemiBold",
+                        },
+                      ]}
+                    >
+                      {savingEdit ? "Saving…" : "Save changes"}
+                    </Text>
+                  </Pressable>
+                </View>
+              </KeyboardAwareScrollViewCompat>
+            </SafeAreaView>
+          </View>
+        </Modal>
       </SafeAreaView>
     </View>
   );
@@ -2448,4 +3141,48 @@ const styles = StyleSheet.create({
     borderLeftWidth: 1,
     borderLeftColor: "rgba(212,175,55,0.18)",
   },
+
+  // Draft action chooser (Task #527).
+  chooserBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 24,
+  },
+  chooserSheet: {
+    width: "100%",
+    maxWidth: 360,
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 20,
+    gap: 10,
+  },
+  chooserTitle: { fontSize: 16, lineHeight: 22 },
+  chooserHint: { fontSize: 13, lineHeight: 18, marginBottom: 4 },
+  chooserPrimaryBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+  chooserPrimaryBtnText: { fontSize: 14, letterSpacing: 0.2 },
+  chooserSecondaryBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    backgroundColor: "rgba(212,175,55,0.08)",
+  },
+  chooserSecondaryBtnText: { fontSize: 14, letterSpacing: 0.2 },
+  chooserCancelBtn: {
+    paddingVertical: 10,
+    alignItems: "center",
+  },
+  chooserCancelBtnText: { fontSize: 13, letterSpacing: 0.2 },
 });
