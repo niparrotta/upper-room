@@ -1,0 +1,139 @@
+This request is ONLY for the separate Voice Creation / Recording flow after onboarding.
+
+Do NOT modify the main onboarding screens.
+Do NOT change welcome slides, signup flow, first launch intro, paywall onboarding, meditation player, read along UI, library UI, profile UI, notifications UI, or any other existing feature screens.
+
+Especially IMPORTANT:
+Do NOT break or alter the Read Along experience in any way.
+Do NOT change synchronized text timing.
+Do NOT change player controls.
+Do NOT change verse highlighting.
+Do NOT change mini player behavior.
+Do NOT change playback logic.
+Do NOT affect any meditation playback screens.
+
+Only redesign the in-app voice creation journey when users tap:
+Create in My Voice
+Create My Voice Now
+Refresh My Voice
+Re-record Voice
+Voice Library setup
+
+Keep all existing logic, permissions, generation systems, premium/free limits, timers, uploads, navigation, and backend flows exactly as they are.
+
+GOAL:
+Make voice creation clearer, more trustworthy, more premium, and higher converting.
+
+-----------------------------------
+NEW VOICE CREATION FLOW (3 screens max)
+-----------------------------------
+
+SCREEN 1
+
+Headline:
+Create meditations in your own voice
+
+Subheadline:
+Record one short sample now. We use it to create personalized meditations that sound like you.
+
+Bullets:
+• Takes about 1 minute  
+• Hearing truth in your own voice feels powerful  
+• You can refresh your voice again later
+
+Primary CTA:
+Continue
+
+Secondary:
+Maybe Later
+
+-----------------------------------
+
+SCREEN 2
+
+Headline:
+Before you record
+
+Subheadline:
+A quiet, clear sample creates the best result.
+
+Bullets:
+• Quiet room recommended  
+• Speak naturally and calmly  
+• 30 to 60 seconds is ideal  
+• We recommend refreshing your voice every 4 months
+
+Trust text:
+Your recording stays tied to your account and is only used to create your voice.
+
+Primary CTA:
+I’m Ready
+
+Secondary CTA:
+I’ll Try Later When It’s Quiet
+
+-----------------------------------
+
+SCREEN 3
+
+Headline:
+Record your voice
+
+Subheadline:
+Read naturally at your own pace.
+
+Show above mic:
+Minimum 30 sec  
+Ideal 60 sec
+
+Helper text:
+The clearer your recording, the better your meditations will sound.
+
+After success:
+Voice captured successfully
+
+Primary CTA:
+Create My Voice
+
+Secondary:
+Re-record
+
+-----------------------------------
+
+SUCCESS STATE
+
+Headline:
+Your voice is being prepared
+
+Subheadline:
+We’re generating your personalized meditation voice now.
+
+Small text:
+Usually ready in 1 to 3 minutes.
+
+CTA:
+Continue to App
+
+-----------------------------------
+
+REMOVE:
+Advanced Voice Personalization blocks
+Long privacy cards
+Walls of text
+Robotic language
+Duplicate explanations
+
+DESIGN RULES:
+Keep Romans 12:2 premium dark + gold style
+Minimal text
+Strong hierarchy
+Large readable typography
+Obvious next action
+Feels valuable and trustworthy
+
+IMPORTANT:
+Separate feature flow only.
+Do not touch any meditation playback systems.
+Do not touch Read Along UI.
+Do not break any existing logic.
+UI / copy improvements only.
