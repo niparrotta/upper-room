@@ -136,6 +136,37 @@ export default function UpgradeSaveVoiceScreen() {
     reset();
   };
 
+  // Suppress the protected body when the prerequisites for this step
+  // aren't satisfied AND we haven't started yet. Without this gate a
+  // cold deep link to `/upgrade/save-voice` (no recording AND no
+  // pre-cloned voice, no token, or a free user) would briefly render
+  // the "Saving your voice" progress card before the redirect effect
+  // above bounced them.
+  //
+  // Restricting the gate to the pre-run "idle" stage keeps it from
+  // accidentally re-firing later if the user object changes shape
+  // mid-flow (e.g. an AuthContext refresh after the clone settles).
+  const shouldGateRender =
+    stage === "idle" &&
+    (!token ||
+      (!hasPreClonedVoice && !recordingUri) ||
+      !isPremiumUser(user));
+  if (shouldGateRender) {
+    return (
+      <SafeAreaView style={styles.safe}>
+        <View
+          style={{
+            flex: 1,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <ActivityIndicator color={colors.gold} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.scroll}>

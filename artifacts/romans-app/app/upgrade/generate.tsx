@@ -199,6 +199,26 @@ export default function UpgradeGenerateScreen() {
     }
   };
 
+  // Suppress the protected body when the prerequisites for this step
+  // aren't satisfied AND we haven't started yet. Without this gate a
+  // cold deep link to `/upgrade/generate` (no recording AND no existing
+  // voice, no chosen meditation, no token, or a free user who already
+  // burned their generation) would briefly render the progress card
+  // before the redirect effect above bounced them.
+  //
+  // We only suppress while still in the pre-run "idle" stage. After
+  // run() advances the stage, the screen owns the rest of the flow —
+  // and `hasUsedFreeGeneration(user)` flips to true mid-success once
+  // the generation completes and AuthContext.refresh() updates the
+  // user, so a stage-agnostic gate would accidentally hide the
+  // "Your voice is ready" success screen.
+  const shouldGateRender =
+    stage === "idle" &&
+    (!meditation ||
+      !token ||
+      (!recordingUri && !hasExistingVoice) ||
+      hasUsedFreeGeneration(user));
+
   const handleDone = () => {
     // Task #497 — for a signed-in free user who just generated their
     // own voice, the success-screen subtitle promises that the chosen
@@ -257,6 +277,22 @@ export default function UpgradeGenerateScreen() {
       }
     });
   };
+
+  if (shouldGateRender) {
+    return (
+      <SafeAreaView style={styles.safe}>
+        <View
+          style={{
+            flex: 1,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <ActivityIndicator color={colors.gold} />
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safe}>

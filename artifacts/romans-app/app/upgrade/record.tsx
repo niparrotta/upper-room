@@ -1018,6 +1018,31 @@ export default function UpgradeRecordScreen() {
   const currentCountdown =
     COUNTDOWN_STEPS[Math.min(countdownIndex, COUNTDOWN_STEPS.length - 1)];
 
+  // Suppress the protected body when the prerequisites for this step
+  // aren't satisfied. Without this gate a cold deep link to
+  // `/upgrade/record` (no chosen meditation, or a free user who has
+  // already burned their generation) would briefly render the
+  // teleprompter / record button before the redirect effects above
+  // bounced them. We render a calm placeholder instead so the
+  // redirect is silent.
+  const missingChosenMeditation = !isVoiceOnly && !chosenMeditationId;
+  const lockedFreeUser = !premium && hasUsedFreeGeneration(user);
+  if (missingChosenMeditation || lockedFreeUser) {
+    return (
+      <SafeAreaView style={styles.safe}>
+        <View
+          style={{
+            flex: 1,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <ActivityIndicator color={colors.gold} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.scroll}>

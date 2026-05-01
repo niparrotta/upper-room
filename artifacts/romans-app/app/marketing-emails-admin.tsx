@@ -870,6 +870,30 @@ export default function MarketingEmailsAdminScreen() {
     else router.replace("/");
   };
 
+  // Suppress the protected body until we're sure the viewer is the
+  // owner. Without this, a non-owner who deep-links here would briefly
+  // see the composer/log shell before the redirect effect above kicks
+  // them back to Profile. Render a calm placeholder instead so the
+  // bounce is silent.
+  if (!ready || !isOwner) {
+    return (
+      <View style={[styles.host, { backgroundColor: colors.deepNavy }]}>
+        <PremiumBackground showPhoto={false} glowStrength="calm" />
+        <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
+          <View
+            style={{
+              flex: 1,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <ActivityIndicator size="large" color={colors.gold} />
+          </View>
+        </SafeAreaView>
+      </View>
+    );
+  }
+
   // ─── Render ──────────────────────────────────────────────────────
   return (
     <View style={[styles.host, { backgroundColor: colors.deepNavy }]}>
