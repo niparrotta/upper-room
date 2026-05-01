@@ -38,6 +38,8 @@ vi.mock("@/services/notifications", () => ({
   getRemindersPreference: vi.fn(),
   getReminderWindow: vi.fn(),
   setReminderWindow: vi.fn(),
+  getReminderCustomTime: vi.fn(),
+  setReminderCustomTime: vi.fn(),
 }));
 
 vi.mock("@/services/api", () => ({
@@ -58,6 +60,8 @@ const userPreferences = await import("@/services/userPreferences");
 const {
   setPushRemindersEnabled,
   setPushReminderTime,
+  setPushReminderCustomTime,
+  getPushReminderCustomTime,
   getPushRemindersPreference,
   getPushReminderTime,
   setMarketingEmailConsent,
@@ -72,6 +76,8 @@ beforeEach(() => {
   vi.mocked(notifications.getRemindersPreference).mockReset();
   vi.mocked(notifications.getReminderWindow).mockReset();
   vi.mocked(notifications.setReminderWindow).mockReset();
+  vi.mocked(notifications.getReminderCustomTime).mockReset();
+  vi.mocked(notifications.setReminderCustomTime).mockReset();
   vi.mocked(api.apiUpdatePreferences).mockReset();
   vi.mocked(streakTracker.getStreakSummary).mockReset();
 });
@@ -164,6 +170,90 @@ describe("setPushReminderTime", () => {
     await expect(
       setPushReminderTime("night", { hasOwnVoice: false }),
     ).rejects.toThrow("scheduler offline");
+  });
+
+  // Task #586 / #588: the Profile UI uses the same `setPushReminderTime`
+  // entry point to atomically flip the active window to "custom" and
+  // persist the freshly-picked HH:MM in one call. The wrapper must
+  // forward `customTimeMinutes` verbatim to the lower-level helper so
+  // the immediate reschedule reads a consistent (window, time) pair.
+  it("forwards customTimeMinutes to setReminderWindow when switching to the custom window", async () => {
+    vi.mocked(notifications.setReminderWindow).mockResolvedValue(undefined);
+
+    await setPushReminderTime("custom", {
+      hasOwnVoice: true,
+      customTimeMinutes: 7 * 60 + 30,
+    });
+
+    expect(notifications.setReminderWindow).toHaveBeenCalledTimes(1);
+    expect(notifications.setReminderWindow).toHaveBeenCalledWith("custom", {
+      hasOwnVoice: true,
+      customTimeMinutes: 7 * 60 + 30,
+    });
+  });
+
+  it("omits customTimeMinutes when the caller does not supply it (re-selecting Custom without re-picking)", async () => {
+    vi.mocked(notifications.setReminderWindow).mockResolvedValue(undefined);
+
+    await setPushReminderTime("custom", { hasOwnVoice: false });
+
+    expect(notifications.setReminderWindow).toHaveBeenCalledWith("custom", {
+      hasOwnVoice: false,
+      customTimeMinutes: undefined,
+    });
+  });
+});
+
+// ─── setPushReminderCustomTime / getPushReminderCustomTime ─────────────
+//
+// Wrappers the Profile UI calls when the user is already on the
+// "Custom" chip and re-opens the time picker to change just the time
+// (Task #586). The wrappers must thread through to the lower-level
+// notifications helpers without massaging the value, and the getter
+// must surface the documented default so the picker always seeds to
+// a sensible time on first use.
+
+describe("setPushReminderCustomTime", () => {
+  it("forwards minutes-from-midnight and hasOwnVoice to setReminderCustomTime", async () => {
+    vi.mocked(notifications.setReminderCustomTime).mockResolvedValue(undefined);
+
+    await setPushReminderCustomTime(8 * 60 + 45, { hasOwnVoice: true });
+
+    expect(notifications.setReminderCustomTime).toHaveBeenCalledTimes(1);
+    expect(notifications.setReminderCustomTime).toHaveBeenCalledWith(
+      8 * 60 + 45,
+      { hasOwnVoice: true },
+    );
+  });
+
+  it("propagates failures so the Profile UI can roll back its optimistic state", async () => {
+    vi.mocked(notifications.setReminderCustomTime).mockRejectedValue(
+      new Error("storage unavailable"),
+    );
+
+    await expect(
+      setPushReminderCustomTime(9 * 60, { hasOwnVoice: false }),
+    ).rejects.toThrow("storage unavailable");
+  });
+});
+
+describe("getPushReminderCustomTime", () => {
+  it("returns the persisted custom time verbatim", async () => {
+    vi.mocked(notifications.getReminderCustomTime).mockResolvedValue(
+      9 * 60 + 15,
+    );
+
+    await expect(getPushReminderCustomTime()).resolves.toBe(9 * 60 + 15);
+  });
+
+  it("surfaces the documented 7:00am default that the lower-level helper falls back to", async () => {
+    // The wrapper does not impose its own default — it returns
+    // whatever the notifications layer provides. The notifications
+    // layer is documented to fall back to 420 when unset; this test
+    // pins the wrapper to that contract.
+    vi.mocked(notifications.getReminderCustomTime).mockResolvedValue(7 * 60);
+
+    await expect(getPushReminderCustomTime()).resolves.toBe(7 * 60);
   });
 });
 
