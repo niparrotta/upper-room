@@ -35,3 +35,9 @@ id = "7hTj_5_YXlmMt9teRJyC7"
 uri = "file://.local/tasks/romans-12-2-changelog-505-to-611.md"
 type = "text"
 title = "Romans 12:2 — Changelog #505 → #611"
+
+[[outputs]]
+id = "aggFvds79dVh_UDTmoPzh"
+uri = "file://.local/tasks/voice-generation-audit.md"
+type = "text"
+title = "Romans 12:2 — Voice Generation System Audit"

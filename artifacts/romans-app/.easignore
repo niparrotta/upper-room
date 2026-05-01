@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.expo/
+web-build/
+__tests__/
+*.test.ts
+*.test.tsx
+coverage/
+.metro-health-check*
+.DS_Store
+*.log

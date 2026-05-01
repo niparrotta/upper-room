@@ -43,8 +43,8 @@
     "production": {
       "ios": {
         "ascAppId": "6763769654",
-        "ascApiKeyPath": "/tmp/AuthKey_HPUZJLFC82.p8",
-        "ascApiKeyId": "HPUZJLFC82",
+        "ascApiKeyPath": "/tmp/AuthKey_Y4D2MNZBDG.p8",
+        "ascApiKeyId": "Y4D2MNZBDG",
         "ascApiKeyIssuerId": "3aae09ed-f7af-4dc5-824f-d03b8a4ffc49",
         "appleTeamId": "MB68UV67FW"
       }
