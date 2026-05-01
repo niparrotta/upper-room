@@ -1,0 +1,133 @@
+FULL TODAY SCREEN REMODEL ONLY. DO NOT TOUCH OTHER PAGES YET.
+
+The current Today page still feels like a toy / early prototype. I need a serious premium redesign that feels like Calm + Headspace + Apple + luxury wellness.
+
+This is NOT a polish pass. This is a full visual remodel of the Today screen while keeping all existing functionality and logic exactly the same.
+
+GOALS:
+- Make first impression feel world class
+- More mature, premium, elegant, calming
+- Stronger emotional impact
+- Better conversion into pressing play daily
+- Less cluttered / less cheap looking
+- More depth and sophistication
+
+KEEP:
+- Existing data
+- Existing actions/buttons
+- Existing navigation
+- Existing functionality
+- Existing text can be refined slightly if needed
+
+REDESIGN THE TODAY SCREEN:
+
+1. HERO SECTION
+Current title area is weak.
+
+Replace with a premium hero layout:
+
+- Larger elegant headline:
+  Today’s Renewal
+
+- Softer supporting text:
+  10 minutes to reset your thoughts and return to peace
+
+- Add subtle sunrise / glow / ambient gradient behind hero
+- Better top spacing
+- Stronger hierarchy
+
+2. PRIMARY CTA
+Current gold button looks generic.
+
+Rebuild CTA:
+
+- Full width luxurious button
+- Better height
+- Softer radius
+- Rich gold gradient
+- Inner glow
+- Slight shadow
+- Premium typography
+
+Change text to:
+Start Today’s Renewal
+
+or
+
+Begin 10 Minute Renewal
+
+Must feel irresistible to tap.
+
+3. STREAK CARD
+Current streak bar looks cheap.
+
+Replace with elegant stat card:
+
+🔥 Day 0 Streak
+Start your journey today
+
+Include:
+- subtle glass card
+- progress ring or icon
+- tiny reward text:
+Consistency changes identity
+
+4. SECONDARY INFO CARD
+Replace second random text bar with meaningful card:
+
+☀ Daily Reminder
+Press play once today and protect your peace
+
+5. FOCUS FILTERS
+Current chips feel tiny and weak.
+
+Rebuild filter chips:
+
+- Larger pills
+- Better spacing
+- Better selected state
+- Premium borders
+- Softer text
+
+6. COMMUNITY / SOCIAL AREA
+Current bottom bar feels dead.
+
+Replace with premium card:
+
+🤝 Renew with others
+Join people building daily peace
+
+Small arrow / CTA feel
+
+7. BACKGROUND
+Entire page needs premium atmosphere:
+
+- deep navy base
+- subtle radial glows
+- layered gradients
+- tiny texture / depth
+- elegant contrast
+
+8. TAB BAR
+Make Today tab bar feel more premium:
+
+- stronger glass morphism
+- cleaner active state
+- better icon spacing
+- more Apple quality
+
+9. TYPOGRAPHY
+Use more mature scale:
+- clearer hierarchy
+- less cramped
+- better line height
+- stronger premium weight balance
+
+10. MICRO ANIMATION
+Add subtle fade / lift when page loads and soft button press feedback.
+
+IMPORTANT:
+DO NOT change any backend, logic, routes, auth, payments, state, data, or functionality.
+
+This should feel like a completely different app page visually.
+Only remodel the Today page right now.

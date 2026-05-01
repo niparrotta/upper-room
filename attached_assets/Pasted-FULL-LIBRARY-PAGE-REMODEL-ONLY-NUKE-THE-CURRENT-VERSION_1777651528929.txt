@@ -1,0 +1,250 @@
+FULL LIBRARY PAGE REMODEL ONLY. NUKE THE CURRENT VERSION AND REBUILD IT INTO A TRUE PREMIUM APP EXPERIENCE.
+
+The current Library page is better than before, but it still feels like blocks on a screen. It needs to feel addictive, elegant, emotional, and world class.
+
+Think Spotify + Calm + Apple + luxury wellness brand.
+
+IMPORTANT:
+DO NOT touch backend, logic, audio system, routing, auth, subscriptions, playlists functionality, data models, or existing actions.
+VISUAL / UX ONLY.
+
+GOAL:
+When users open Library they should instantly feel:
+“Wow. I want to stay here.”
+“This app is worth paying for.”
+“I want to press play right now.”
+
+--------------------------------------------------
+1. TOP HERO REBUILD
+--------------------------------------------------
+
+Replace current top section entirely.
+
+Current:
+What do you need right now?
+
+New premium hero:
+
+Small eyebrow:
+LIBRARY
+
+Large elegant headline:
+Choose your renewal
+
+Subtext:
+Press play instantly or explore what your soul needs today.
+
+Right side Premium pill stays but redesign:
+- richer gold gradient
+- subtle shine
+- softer shadow
+- smaller tighter padding
+- more premium typography
+
+Add ambient gold/navy glow behind hero.
+
+--------------------------------------------------
+2. PREMIUM STATUS CARD REBUILD
+--------------------------------------------------
+
+Current card is flat and boring.
+
+Transform into a high-end progress / ownership card.
+
+Headline:
+Your Premium Voice Library
+
+Subtext dynamic:
+55 of 60 meditations ready to personalize
+
+Add progress bar:
+5 generated / 60 total
+
+Primary CTA:
+Complete My Voice Library
+
+Button should feel expensive:
+- full width
+- gold gradient
+- soft glow
+- deeper shadow
+- tactile press feedback
+
+Optional tiny footer:
+Built for daily renewal
+
+--------------------------------------------------
+3. PLAYLIST GRID REBUILD
+--------------------------------------------------
+
+Current tiles look decent but still “template”.
+
+Rebuild all category cards.
+
+Each card should have:
+- richer gradient backgrounds
+- layered lighting
+- subtle depth
+- stronger shadows
+- premium rounded corners
+- elegant oversized ghost icon in background
+- cleaner spacing
+- title lower left
+- count smaller beneath
+- micro hover/tap scale
+
+Use consistent luxury palette:
+
+Identity = warm gold sunrise
+Peace = midnight blue moonlight
+Anxiety = cool steel calm air
+Healing = royal violet restore
+Favorites = charcoal gold
+Custom Playlist = outlined premium builder card
+
+Make cards slightly taller and more immersive.
+
+--------------------------------------------------
+4. CUSTOM PLAYLIST CARD
+--------------------------------------------------
+
+Current dotted card is weak.
+
+Rebuild as premium creation card:
+
+Large centered plus icon in gold ring
+Title:
+Create Your Playlist
+
+Sub:
+Build your own guided flow
+
+Subtle animated pulse halo around plus icon.
+
+--------------------------------------------------
+5. ALL MEDITATIONS SECTION REBUILD
+--------------------------------------------------
+
+Current list feels utilitarian.
+
+Make it premium streaming quality.
+
+Header:
+All Meditations
+
+Subtext:
+Start instantly or browse all 60
+
+Each row should feel like mini luxury media row:
+
+LEFT:
+- artwork tile with premium gradient
+- optional tiny category icon
+
+CENTER:
+- meditation title stronger weight
+- scripture smaller elegant muted text
+
+RIGHT:
+- circular play button with glass/gold border
+- animated ripple on tap
+
+Rows need:
+- better spacing
+- separators almost invisible
+- soft hover state
+- more breathing room
+
+--------------------------------------------------
+6. SHOW ALL BUTTON
+--------------------------------------------------
+
+Current text button weak.
+
+Replace with premium center CTA:
+
+View Full Library (60)
+
+with elegant chevron
+glass capsule style
+
+--------------------------------------------------
+7. PAGE FLOW / SPACING
+--------------------------------------------------
+
+Need stronger rhythm:
+
+Hero
+Premium Card
+Playlists
+All Meditations
+Bottom breathing room above tab bar
+
+Use more vertical spacing.
+Nothing cramped.
+
+--------------------------------------------------
+8. BACKGROUND ATMOSPHERE
+--------------------------------------------------
+
+Upgrade entire screen:
+
+- deep navy base
+- subtle radial gold glow near hero
+- faint blue glow lower page
+- premium texture/noise
+- richer contrast
+
+Should feel expensive and immersive.
+
+--------------------------------------------------
+9. TAB BAR UPGRADE
+--------------------------------------------------
+
+Keep existing nav but make premium:
+
+- stronger glass blur
+- cleaner active pill
+- subtle glow on selected tab
+- better icon/text spacing
+- more Apple native quality
+
+--------------------------------------------------
+10. MICRO INTERACTIONS
+--------------------------------------------------
+
+Add tasteful motion:
+
+- cards rise slightly on tap
+- buttons depress softly
+- rows fade in staggered on load
+- gentle shimmer on premium badge
+
+--------------------------------------------------
+11. TYPOGRAPHY
+--------------------------------------------------
+
+More mature hierarchy:
+
+Hero title large elegant bold
+Section titles cleaner
+Body text calmer
+Counts smaller refined
+No cheap bold overload
+
+--------------------------------------------------
+12. EMOTIONAL CONVERSION FOCUS
+--------------------------------------------------
+
+This page should make users want to:
+- play immediately
+- explore categories
+- finish generating their voice library
+- feel premium ownership
+- subscribe if free
+
+--------------------------------------------------
+FINAL RULE:
+This should feel like a completely different app page, not a minor update.
+Make it App Store feature quality.
+LIBRARY PAGE ONLY.

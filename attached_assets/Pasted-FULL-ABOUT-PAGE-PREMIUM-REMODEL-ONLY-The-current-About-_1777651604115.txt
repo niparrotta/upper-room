@@ -1,0 +1,267 @@
+FULL ABOUT PAGE PREMIUM REMODEL ONLY.
+
+The current About page is clean, but still feels informational and generic. It must feel emotionally powerful, premium, spiritual, and deeply intentional.
+
+Think Apple product page + Calm + luxury faith wellness brand.
+
+IMPORTANT:
+DO NOT change routing, backend, subscriptions, logic, support actions, auth, analytics, notifications, or existing functionality.
+VISUAL / UX + COPY POLISH ONLY.
+
+GOAL:
+When someone opens About they should feel:
+
+“This app has meaning.”
+“This is beautifully built.”
+“I trust this brand.”
+“I want to use this daily.”
+
+This page should strengthen trust, conversion, identity, and retention.
+
+--------------------------------------------------
+1. HERO SECTION REBUILD
+--------------------------------------------------
+
+Replace current top area.
+
+Current:
+Built on the Word
+
+New premium hero:
+
+Small eyebrow:
+ABOUT
+
+Large elegant headline:
+Renew your mind daily
+
+Subheadline:
+Scripture based meditations designed to bring peace, clarity, and truth into your everyday life.
+
+Add subtle ambient gold glow behind headline.
+
+Optional tiny floating badge:
+Romans 12:2
+
+Use stronger hierarchy and more breathing room.
+
+--------------------------------------------------
+2. ROMANS 12:2 SCRIPTURE FEATURE CARD
+--------------------------------------------------
+
+Current verse card is okay but passive.
+
+Turn it into a signature statement piece.
+
+Use large premium glass card with:
+
+Top micro label:
+FOUNDATION VERSE
+
+Elegant verse styling with better spacing and typography.
+
+Highlight “renewing of your mind”.
+
+Footer:
+Romans 12:2
+
+Add subtle gold edge lighting and soft inner glow.
+
+This card should feel iconic.
+
+--------------------------------------------------
+3. WHY THIS APP EXISTS SECTION
+--------------------------------------------------
+
+Rename:
+
+Current:
+About This App
+
+New:
+Why This Exists
+
+Subtext:
+Truth repeated becomes belief.
+
+Rewrite copy cleaner and more premium:
+
+Romans 12:2 was created for people who want peace, stronger faith, and renewed thinking in a noisy world.
+
+These meditations are built from scripture and designed to help truth go deeper through repetition, stillness, and consistency.
+
+When you hear truth often, your inner world begins to change.
+
+Use elegant spacing and 2 to 3 short paragraphs max.
+
+--------------------------------------------------
+4. HOW TO USE SECTION REBUILD
+--------------------------------------------------
+
+Current cards too standard.
+
+Rebuild into premium step cards.
+
+Header:
+How To Use Daily
+
+Sub:
+Three simple habits that create renewal
+
+Use 3 stacked luxury cards with richer icons.
+
+CARD 1
+Listen Daily
+Start with 10 minutes each day. Let truth shape your thinking consistently.
+
+CARD 2
+Use Your Voice
+Hear meditations in your own voice for deeper personal connection.
+
+CARD 3
+Loop & Rest
+Play during walks, work, prayer, or sleep.
+
+Cards need:
+- glass premium surface
+- stronger spacing
+- icon halos
+- subtle lift on tap
+
+--------------------------------------------------
+5. SOCIAL PROOF / TRUST SECTION (NEW)
+--------------------------------------------------
+
+Add new section after How To Use.
+
+Header:
+Why people stay
+
+Three mini metrics or trust chips:
+
+10 minutes a day
+Built for consistency
+Scripture centered
+
+Or similar chips.
+
+This builds confidence.
+
+--------------------------------------------------
+6. START FREE SECTION REBUILD
+--------------------------------------------------
+
+Current section weak.
+
+Turn into conversion card.
+
+Header:
+Begin Free
+
+Sub:
+Experience renewal before upgrading.
+
+Card copy:
+
+Listen free in default voices.
+Try one meditation in your own voice.
+Upgrade anytime for the full personalized experience.
+
+Primary CTA button:
+Explore Library
+
+Secondary subtle text:
+Premium unlocks full voice experience
+
+--------------------------------------------------
+7. SUPPORT SECTION REBUILD
+--------------------------------------------------
+
+Keep support function but make more premium.
+
+Header:
+Need Help?
+
+Sub:
+We’re here for questions, feedback, or support.
+
+Card should feel elegant, not utility.
+
+Chevron cleaner.
+Better spacing.
+Soft hover state.
+
+--------------------------------------------------
+8. PAGE FLOW / SPACING
+--------------------------------------------------
+
+Need stronger emotional rhythm:
+
+Hero
+Foundation Verse
+Why This Exists
+How To Use
+Trust Section
+Begin Free
+Support
+
+Use more breathing room between sections.
+
+--------------------------------------------------
+9. BACKGROUND ATMOSPHERE
+--------------------------------------------------
+
+Upgrade full page:
+
+- deep navy base
+- subtle radial gold glow near hero
+- faint blue glow lower page
+- elegant grain texture
+- richer contrast
+
+--------------------------------------------------
+10. TAB BAR MATCH LIBRARY
+--------------------------------------------------
+
+Use same upgraded premium glass nav style as Library page.
+
+Must feel like same design system.
+
+--------------------------------------------------
+11. MICRO INTERACTIONS
+--------------------------------------------------
+
+- cards fade in upward on load
+- slight press scale
+- button tactile feedback
+- soft shimmer on premium accents
+
+--------------------------------------------------
+12. TYPOGRAPHY
+--------------------------------------------------
+
+More mature and expensive:
+
+Hero bold and elegant
+Section headers cleaner
+Body copy calmer
+Less chunky bold text
+More premium hierarchy
+
+--------------------------------------------------
+13. EMOTIONAL OBJECTIVE
+--------------------------------------------------
+
+This page should quietly make users think:
+
+“This is legitimate.”
+“This app was built with care.”
+“I trust this enough to subscribe.”
+“I want this in my daily life.”
+
+--------------------------------------------------
+FINAL RULE:
+Do not make this look like a settings/info page.
+
+Make it feel like a premium brand story page inside a world class app.
+ABOUT PAGE ONLY.

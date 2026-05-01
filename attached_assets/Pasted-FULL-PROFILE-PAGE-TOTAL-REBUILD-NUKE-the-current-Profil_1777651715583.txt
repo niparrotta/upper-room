@@ -1,0 +1,331 @@
+FULL PROFILE PAGE TOTAL REBUILD.
+
+NUKE the current Profile page and rebuild it from zero.
+
+Right now it feels like:
+settings dumped onto one screen,
+mixed priorities,
+too much owner/admin stuff,
+confusing hierarchy,
+no emotional value,
+no premium identity.
+
+It should feel like:
+Apple Account page + Calm membership page + premium spiritual wellness dashboard.
+
+IMPORTANT:
+DO NOT change backend logic, auth system, notifications logic, subscriptions logic, owner tools functionality, support actions, voice generation systems, or routing.
+
+UI / UX / COPY / HIERARCHY ONLY.
+
+GOAL:
+When users open Profile they should instantly understand:
+
+Who they are in the app  
+What progress they’ve made  
+What benefits they have  
+What action matters next  
+Where settings live
+
+This page must increase retention + clarity + premium trust.
+
+==================================================
+NEW PAGE STRUCTURE
+==================================================
+
+1. HERO ACCOUNT HEADER
+2. JOURNEY / STREAK CARD
+3. MEMBERSHIP CARD
+4. YOUR VOICE CARD
+5. QUICK SETTINGS
+6. ACCOUNT CARD
+7. SUPPORT
+8. OWNER TOOLS (hidden lower)
+9. LEGAL FOOTER
+
+==================================================
+1. HERO ACCOUNT HEADER
+==================================================
+
+REMOVE current:
+Your voice, your account
+
+Replace with premium identity header:
+
+Small eyebrow:
+PROFILE
+
+Large title:
+Welcome back, Nicola
+(or if no name:
+Welcome back)
+
+Subtext:
+Your renewal journey, voice, and settings.
+
+Right side:
+small circular profile avatar glow.
+
+Optional tiny badge:
+Premium Member
+
+More breathing room.
+
+==================================================
+2. JOURNEY CARD (MOST IMPORTANT)
+==================================================
+
+Move progress to top priority.
+
+Current card weak.
+
+Rebuild as premium dashboard card:
+
+Title:
+Your Journey
+
+Large streak area:
+
+🔥 Day 0 Streak
+Start today with 10 minutes
+
+Metrics row:
+
+0 Sessions
+0 Minutes
+Next Milestone: Day 1
+
+Add progress bar to first 10 min session.
+
+Primary CTA button:
+
+Start Today’s Renewal
+
+This should be the emotional anchor.
+
+==================================================
+3. MEMBERSHIP CARD
+==================================================
+
+Current dropdown ugly/confusing.
+
+Replace with clean premium card.
+
+Header:
+Membership
+
+Status pill:
+Premium Active
+
+Benefits bullets:
+
+Full meditation library  
+Your own voice features  
+Priority future upgrades
+
+CTA smaller:
+Manage Membership
+
+If free user:
+Upgrade to Premium
+
+==================================================
+4. YOUR VOICE CARD
+==================================================
+
+This should be major feature.
+
+Current version cluttered.
+
+Rebuild:
+
+Header:
+Your Voice
+
+Status:
+Ready
+
+Sub:
+5 of 60 meditations personalized
+
+Beautiful progress bar:
+5 / 60 complete
+
+Primary CTA:
+Complete Voice Library
+
+Secondary subtle:
+Refresh My Voice
+
+Danger text small below:
+Delete Voice Data
+
+Make this feel like exclusive magic.
+
+==================================================
+5. QUICK SETTINGS SECTION
+==================================================
+
+Do NOT dump everything open.
+
+Create elegant grouped controls:
+
+Header:
+Preferences
+
+A. Daily Reminder
+Toggle ON/OFF
+
+If ON:
+show selected time chip:
+Morning / Afternoon / Night
+
+B. Email Updates
+single clean toggle
+
+C. Default Playback Voice
+
+3 segmented premium chips:
+
+Female
+Male
+My Voice
+
+Much cleaner than giant boxes.
+
+==================================================
+6. ACCOUNT CARD
+==================================================
+
+Current account block ugly.
+
+Rebuild:
+
+Header:
+Account
+
+Email shown clean:
+niparrotta@gmail.com
+
+Optional editable name row.
+
+Buttons:
+
+Sign Out (secondary)
+
+Delete Account (small red text button lower emphasis)
+
+==================================================
+7. SUPPORT SECTION
+==================================================
+
+Header:
+Need Help?
+
+Rows:
+
+Contact Support
+Send Feedback
+FAQ (if exists)
+
+Elegant rows with chevrons.
+
+==================================================
+8. OWNER TOOLS (MOVE TO VERY BOTTOM)
+==================================================
+
+Current owner tools ruin normal user experience.
+
+Move below everything else.
+
+Collapse inside discreet admin section:
+
+Owner Tools
+
+Tap to expand.
+
+Inside:
+
+Meditation Library
+Users
+Support Inbox
+Marketing Emails
+
+Only visible to owner account.
+Minimal styling.
+
+==================================================
+9. LEGAL FOOTER
+==================================================
+
+Small clean footer:
+
+Terms
+Privacy
+Version number
+
+Muted text.
+
+==================================================
+VISUAL DESIGN RULES
+==================================================
+
+Use same premium system as Library/About:
+
+Deep navy background  
+Soft gold radial glows  
+Glass cards  
+Elegant shadows  
+Rounded corners  
+Premium spacing
+
+==================================================
+TYPOGRAPHY
+==================================================
+
+Need cleaner hierarchy:
+
+Large title only once.
+Everything else calmer.
+
+No giant random bold headers.
+
+==================================================
+SPACING
+==================================================
+
+Massive improvement needed.
+
+Current page cramped.
+
+Use sections with breathing room.
+
+==================================================
+MICRO INTERACTIONS
+==================================================
+
+Cards fade in.
+Buttons depress softly.
+Toggles smooth.
+Progress bars animate.
+
+==================================================
+EMOTIONAL OBJECTIVE
+==================================================
+
+This page should make users feel:
+
+I’m progressing  
+I belong here  
+This is premium  
+I know what to do next  
+I trust this product
+
+==================================================
+FINAL RULE
+==================================================
+
+This should feel like a premium member dashboard,
+NOT a cluttered settings page.
+
+PROFILE PAGE ONLY.
