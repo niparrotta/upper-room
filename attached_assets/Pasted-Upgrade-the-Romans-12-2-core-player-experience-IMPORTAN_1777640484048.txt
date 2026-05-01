@@ -1,0 +1,101 @@
+Upgrade the Romans 12:2 core player experience.
+
+IMPORTANT:
+Do not break subscriptions, voice generation, existing generated audio, Today page, Library browsing, Profile, streaks, rewards, notifications, or navigation.
+Do not redesign unrelated screens.
+Focus only on player experience, queue logic, smart sessions, and timer accuracy.
+
+GOAL:
+Make playback feel premium, intelligent, habit-friendly, and simple like top audio apps.
+
+PHASE 3 FEATURES
+
+1. BETTER PLAYER
+
+Add the following to the main player:
+
+TEXT READ ALONG:
+- Show meditation text while audio plays.
+- Highlight current phrase/line if feasible with existing timing data.
+- If exact timing is not available, smoothly auto-scroll synced to playback progress.
+- Keep text clean and readable.
+
+QUEUE SYSTEM:
+- Add a visible upcoming queue section in player or mini player flow.
+- Show current meditation + next items.
+
+ADD TO QUEUE:
+- From meditation cards/items in Library, playlists, and All Meditations:
+  Add option: Add to Queue
+
+SAVE TO LIBRARY / FAVORITES:
+- Allow users to favorite/save meditations.
+- Add a Favorites section in Library if not already present.
+
+2. SMART SESSION PLAY
+
+Main play button should support session lengths:
+
+- 10 Minutes
+- 15 Minutes
+- 20 Minutes
+- 33 Minutes
+
+Behavior:
+- User taps session length.
+- Build a smart queue close to selected duration.
+
+Queue sources can include:
+
+- All Meditations
+- Built in playlists
+- User playlists
+- Favorites if selected later
+
+SMART QUEUE RULES:
+- Avoid repeating same meditation back to back.
+- Prioritize smooth transitions.
+- Stay near selected duration without going far over.
+- Resume gracefully if interrupted.
+
+3. TIMER FIX
+
+Anywhere session timer appears, it must:
+
+- Count only while audio is actively playing.
+- Pause instantly when audio pauses.
+- Resume when playback resumes.
+- Stop when queue/session completes.
+- Reset correctly for next session.
+
+4. SESSION COMPLETE EXPERIENCE
+
+When a selected timed session finishes:
+
+Show elegant popup/modal:
+
+Title: Today’s Renewal Complete
+Message: You gave time to renew your mind today.
+
+Optional actions:
+- Play Again
+- Share
+- Close
+
+DESIGN:
+- Match current dark navy and gold premium style.
+- Keep controls simple and obvious.
+- Premium, calm, not cluttered.
+
+TECHNICAL:
+- Reuse existing audio engine where possible.
+- Do not create unstable custom playback logic.
+- Preserve current playlists and library data.
+- Keep implementation performant.
+- No unnecessary dependencies.
+
+AFTER IMPLEMENTATION RETURN:
+1. Files changed
+2. Queue architecture used
+3. How timer accuracy works
+4. Any limitations remaining

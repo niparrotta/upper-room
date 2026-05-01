@@ -1,0 +1,66 @@
+Simplify and update the Romans 12:2 voice generation rules only.
+
+IMPORTANT:
+Do not redesign onboarding.
+Do not change UI design unless needed for basic messaging.
+Do not change playback, Library, Today page, Profile, streaks, rewards, notifications, or navigation.
+Do not delete existing generated audio.
+Do not break existing users.
+
+GOAL:
+Make generation rules simple, reliable, and easy to audit.
+
+FINAL GENERATION RULES:
+
+FREE USERS:
+- Free users can generate 1 meditation only.
+- Free users cannot generate the full 60 meditation library.
+- Free users do not receive monthly regeneration credits.
+
+PAID USERS:
+
+FIRST BILLING CYCLE:
+- Paid users can generate the full 60 meditation library.
+- Paid users get 3 full library generations total during their first paid billing cycle.
+- This includes the first full generation.
+- Example: 1 initial generation + 2 additional full regenerations if needed.
+
+AFTER FIRST BILLING CYCLE:
+- Paid users get 1 full library generation per billing cycle.
+
+NO ROLLOVER:
+- Unused generations do not carry over.
+- Credits reset each billing cycle.
+- A user never accumulates extra generations.
+
+GENERATION SCOPE:
+- A full generation means generating all 60 meditations together.
+- Paid users should not regenerate individual meditations one by one.
+- Free users only generate their 1 selected/free meditation.
+
+VOICE RECORDING:
+- Recording or re-recording voice does not consume generation quota.
+- Only actual audio generation consumes quota.
+
+BILLING:
+- Use the user’s billing cycle when available.
+- Do not use calendar month if RevenueCat billing cycle data exists.
+
+SYNC SAFETY:
+- Preserve existing generated audio.
+- If generated audio already exists for the user, do not ask them to regenerate unnecessarily.
+- Do not show regeneration prompts just because local cache is missing if cloud assets exist.
+
+TECHNICAL:
+- Clean up or wrap confusing quota logic so rules are clear.
+- Keep backward compatibility with existing fields if needed.
+- Avoid unnecessary database changes.
+- No new dependencies unless absolutely required.
+
+AFTER IMPLEMENTATION:
+Return:
+1. Final generation rules
+2. Files changed
+3. How quotas are counted
+4. How existing users are protected
+5. Any remaining risks
