@@ -30,13 +30,14 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { MINI_PLAYER_HEIGHT } from "@/components/MiniPlayer";
-import {
-  CATEGORY_LABEL,
-  MeditationCategory,
-  useMeditation,
-} from "@/context/MeditationContext";
+import { CATEGORY_LABEL, useMeditation } from "@/context/MeditationContext";
 import { useColors } from "@/hooks/useColors";
 import { hasListenedToday } from "@/services/listeningTracker";
+import {
+  getTodayFocus,
+  setTodayFocus as persistTodayFocus,
+  type TodayFocus,
+} from "@/services/todayPreferences";
 
 // Today's session is fixed at the existing 10-minute default per the
 // task spec. The length selector for other surfaces lives elsewhere
@@ -45,9 +46,9 @@ const TODAY_DURATION_MIN = 10;
 
 // Single-select focus options. "all" maps to the catalogue-wide
 // `loopAllTimed`; the four named categories map to
-// `loopCategoryTimed(category)`.
-type TodayFocus = "all" | MeditationCategory;
-
+// `loopCategoryTimed(category)`. `TodayFocus` is shared with
+// `services/todayPreferences.ts` so the persisted value matches the
+// in-memory shape exactly.
 const FOCUS_OPTIONS: { value: TodayFocus; label: string }[] = [
   { value: "all", label: "All Meditations" },
   { value: "Identity", label: CATEGORY_LABEL.Identity },
@@ -71,8 +72,28 @@ export default function TodayScreen() {
     isPlaying,
   } = useMeditation();
 
+  // Default to "all" pre-hydration so the chip row renders immediately
+  // (no skeleton flash) and corrects on the next frame if the user
+  // had previously chosen something else. The persisted value is read
+  // once at mount via `getTodayFocus()` and then written every time
+  // the user picks a different chip — surviving full app restarts.
   const [focus, setFocus] = React.useState<TodayFocus>("all");
   const [renewalComplete, setRenewalComplete] = React.useState(false);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    getTodayFocus()
+      .then((stored) => {
+        if (!cancelled) setFocus(stored);
+      })
+      .catch(() => {
+        // Best-effort — leave the "all" default in place on read
+        // failure so the screen stays usable.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Force the timed window to 10 minutes whenever Today comes into
   // focus so the CTA's "10 minutes" promise is honored regardless of
@@ -158,6 +179,9 @@ export default function TodayScreen() {
     if (next === focus) return;
     Haptics.selectionAsync().catch(() => {});
     setFocus(next);
+    // Fire-and-forget — `persistTodayFocus` swallows storage errors
+    // internally, so we don't need to await or surface anything here.
+    void persistTodayFocus(next);
   };
 
   const topPad = Platform.OS === "web" ? 67 + 16 : insets.top + 16;
