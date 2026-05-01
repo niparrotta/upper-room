@@ -273,6 +273,10 @@ function GatedNav() {
         options={{ headerShown: false, presentation: "modal" }}
       />
       <Stack.Screen
+        name="marketing-emails-admin"
+        options={{ headerShown: false, presentation: "modal" }}
+      />
+      <Stack.Screen
         name="contact-support"
         options={{ headerShown: false, presentation: "modal" }}
       />

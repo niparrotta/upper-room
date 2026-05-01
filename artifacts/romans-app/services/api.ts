@@ -1345,3 +1345,129 @@ export async function apiAdminListSupport(
   return body.requests ?? [];
 }
 
+// ─── Owner-only marketing & product-update emails (Task #519) ─────────────
+//
+// Backed by `routes/adminMarketingEmails.ts`. The owner-only "Marketing
+// emails" screen under Profile → Owner Tools uses these to:
+//   - preview the audience size before composing,
+//   - dry-run a send so each recipient is rendered + audited but no real
+//     email leaves the server,
+//   - fire the real campaign,
+//   - and pull the most recent send-log rows for an audit trail.
+
+export type MarketingEmailType = "marketing" | "product";
+
+/**
+ * Discriminator written into `email_send_log.kind`. Mirrors the server's
+ * `EMAIL_KIND` map so the recent-sends list can render a friendly label
+ * without re-deriving from the campaign type.
+ */
+export type MarketingEmailKind =
+  | "marketing_encouragement"
+  | "product_update";
+
+export interface MarketingRecipient {
+  userId: string;
+  email: string;
+  /** ISO-8601 — when the user flipped the matching consent toggle on. */
+  consentChangedAt: string;
+}
+
+export interface MarketingRecipientsResponse {
+  type: MarketingEmailType;
+  total: number;
+  recipients: MarketingRecipient[];
+}
+
+export interface MarketingSendPayload {
+  type: MarketingEmailType;
+  subject: string;
+  headline: string;
+  body: string;
+  /** Product-update only — the route rejects these on `marketing` sends. */
+  ctaLabel?: string;
+  ctaUrl?: string;
+  /** When true the server walks the audience + writes `skipped` log rows
+   *  with reason `dry_run`, but does NOT hand anything to Resend. */
+  dryRun?: boolean;
+}
+
+export interface MarketingSendResponse {
+  type: MarketingEmailType;
+  dryRun: boolean;
+  total: number;
+  delivered: number;
+  skipped: number;
+  failed: number;
+}
+
+export type MarketingLogStatus = "delivered" | "skipped" | "failed";
+
+export interface MarketingLogEntry {
+  id: string;
+  userId: string | null;
+  email: string;
+  kind: MarketingEmailKind;
+  subject: string;
+  status: MarketingLogStatus;
+  reason: string | null;
+  consentChangedAt: string | null;
+  sentAt: string;
+}
+
+export interface MarketingLogResponse {
+  total: number;
+  entries: MarketingLogEntry[];
+}
+
+export async function apiAdminMarketingRecipients(
+  token: string,
+  type: MarketingEmailType,
+): Promise<MarketingRecipientsResponse> {
+  const url = `${BASE_URL}/api/admin/marketing-emails/recipients?type=${encodeURIComponent(
+    type,
+  )}`;
+  const res = await apiFetch(url, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not load recipients");
+  }
+  return readJson<MarketingRecipientsResponse>(res);
+}
+
+export async function apiAdminMarketingSend(
+  token: string,
+  payload: MarketingSendPayload,
+): Promise<MarketingSendResponse> {
+  const res = await apiFetch(`${BASE_URL}/api/admin/marketing-emails/send`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not send the campaign");
+  }
+  return readJson<MarketingSendResponse>(res);
+}
+
+export async function apiAdminMarketingLog(
+  token: string,
+  limit = 50,
+): Promise<MarketingLogEntry[]> {
+  const url = `${BASE_URL}/api/admin/marketing-emails/log?limit=${encodeURIComponent(
+    String(limit),
+  )}`;
+  const res = await apiFetch(url, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    throw await httpErrorFromResponse(res, "Could not load the send log");
+  }
+  const body = await readJson<MarketingLogResponse>(res);
+  return body.entries ?? [];
+}
+

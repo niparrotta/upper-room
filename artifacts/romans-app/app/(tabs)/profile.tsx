@@ -1556,6 +1556,11 @@ export default function ProfileScreen() {
     router.push("/support-admin");
   };
 
+  const openMarketingEmailsAdmin = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    router.push("/marketing-emails-admin");
+  };
+
   const handleSignOut = () => {
     confirmAnd(
       "Sign out",
@@ -2159,6 +2164,61 @@ export default function ProfileScreen() {
                         ]}
                       >
                         Read messages sent from Contact Support
+                      </Text>
+                    </View>
+                    <Feather
+                      name="chevron-right"
+                      size={18}
+                      color={colors.creamMuted}
+                    />
+                  </Pressable>
+
+                  <View
+                    style={[
+                      styles.ownerRowDivider,
+                      { backgroundColor: "rgba(212,175,55,0.18)" },
+                    ]}
+                  />
+
+                  <Pressable
+                    onPress={openMarketingEmailsAdmin}
+                    accessibilityRole="button"
+                    accessibilityLabel="Marketing emails"
+                    style={({ pressed }) => [
+                      styles.ownerRow,
+                      { opacity: pressed ? 0.7 : 1 },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.ownerRowIcon,
+                        { backgroundColor: "rgba(212,175,55,0.12)" },
+                      ]}
+                    >
+                      <Feather name="mail" size={16} color={colors.gold} />
+                    </View>
+                    <View style={styles.ownerRowText}>
+                      <Text
+                        style={[
+                          styles.ownerRowLabel,
+                          {
+                            color: colors.cream,
+                            fontFamily: "Inter_600SemiBold",
+                          },
+                        ]}
+                      >
+                        Marketing emails
+                      </Text>
+                      <Text
+                        style={[
+                          styles.ownerRowHint,
+                          {
+                            color: colors.creamMuted,
+                            fontFamily: "Inter_400Regular",
+                          },
+                        ]}
+                      >
+                        Compose & send encouragement and product updates
                       </Text>
                     </View>
                     <Feather
