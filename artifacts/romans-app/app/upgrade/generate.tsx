@@ -297,7 +297,7 @@ export default function UpgradeGenerateScreen() {
             styles.progressCard,
             {
               backgroundColor: "rgba(255,255,255,0.025)",
-              borderColor: "rgba(212,175,55,0.28)",
+              borderColor: "rgba(212,176,113,0.28)",
             },
           ]}
         >
@@ -383,7 +383,7 @@ export default function UpgradeGenerateScreen() {
                   styles.secondaryCta,
                   {
                     backgroundColor: "rgba(255,255,255,0.025)",
-                    borderColor: "rgba(212,175,55,0.28)",
+                    borderColor: "rgba(212,176,113,0.28)",
                     opacity: pressed ? 0.85 : 1,
                   },
                 ]}
@@ -429,7 +429,7 @@ export default function UpgradeGenerateScreen() {
               {
                 backgroundColor: "rgba(255,255,255,0.025)",
                 borderWidth: 1,
-                borderColor: "rgba(212,175,55,0.28)",
+                borderColor: "rgba(212,176,113,0.28)",
               },
             ]}
           >
@@ -516,7 +516,7 @@ function ProgressRow({ label, done, active, colors }: ProgressRowProps) {
           {
             backgroundColor: done ? colors.gold : "rgba(255,255,255,0.06)",
             borderWidth: done ? 0 : 1,
-            borderColor: "rgba(212,175,55,0.28)",
+            borderColor: "rgba(212,176,113,0.28)",
           },
         ]}
       >

@@ -132,7 +132,7 @@ export default function TryScreen() {
             styles.scriptureCard,
             {
               backgroundColor: colors.midNavy,
-              borderColor: "rgba(212,175,55,0.45)",
+              borderColor: "rgba(212,176,113,0.45)",
             },
           ]}
         >
@@ -140,8 +140,8 @@ export default function TryScreen() {
             style={[
               styles.scriptureBadge,
               {
-                backgroundColor: "rgba(212,175,55,0.16)",
-                borderColor: "rgba(212,175,55,0.45)",
+                backgroundColor: "rgba(212,176,113,0.16)",
+                borderColor: "rgba(212,176,113,0.45)",
               },
             ]}
           >
@@ -181,7 +181,7 @@ export default function TryScreen() {
                 isWide && styles.benefitCardWide,
                 {
                   backgroundColor: colors.midNavy,
-                  borderColor: "rgba(212,175,55,0.28)",
+                  borderColor: "rgba(212,176,113,0.28)",
                 },
               ]}
             >
@@ -189,8 +189,8 @@ export default function TryScreen() {
                 style={[
                   styles.benefitIcon,
                   {
-                    backgroundColor: "rgba(212,175,55,0.16)",
-                    borderColor: "rgba(212,175,55,0.40)",
+                    backgroundColor: "rgba(212,176,113,0.16)",
+                    borderColor: "rgba(212,176,113,0.40)",
                   },
                 ]}
               >

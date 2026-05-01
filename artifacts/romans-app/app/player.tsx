@@ -1,6 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
+import { BottomSheetSurface } from "@/components/ui/BottomSheetSurface";
 import { PremiumBackground } from "@/components/ui/PremiumBackground";
 import { useRouter } from "expo-router";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -465,7 +466,7 @@ export default function PlayerScreen() {
             <View
               style={[
                 styles.categoryChip,
-                { backgroundColor: "rgba(212,175,55,0.16)" },
+                { backgroundColor: "rgba(212,176,113,0.16)" },
               ]}
             >
               <Text
@@ -718,10 +719,10 @@ export default function PlayerScreen() {
                 styles.loopBtn,
                 {
                   backgroundColor: loopActive
-                    ? "rgba(212,175,55,0.18)"
+                    ? "rgba(212,176,113,0.18)"
                     : "rgba(255,255,255,0.04)",
                   borderColor: loopActive
-                    ? "rgba(212,175,55,0.55)"
+                    ? "rgba(212,176,113,0.55)"
                     : colors.border,
                   opacity: pressed ? 0.8 : 1,
                 },
@@ -819,16 +820,7 @@ function DurationPickerModal({
       onRequestClose={onClose}
     >
       <Pressable style={styles.modalBackdrop} onPress={onClose}>
-        <Pressable
-          style={[
-            styles.modalSheet,
-            {
-              backgroundColor: colors.deepNavy,
-              borderColor: colors.border,
-            },
-          ]}
-          onPress={(e) => e.stopPropagation()}
-        >
+        <BottomSheetSurface style={styles.modalSheet}>
           <Text
             style={[
               styles.modalTitle,
@@ -856,10 +848,10 @@ function DurationPickerModal({
                     styles.modalOption,
                     {
                       backgroundColor: selected
-                        ? "rgba(212,175,55,0.18)"
+                        ? "rgba(212,176,113,0.18)"
                         : "rgba(255,255,255,0.04)",
                       borderColor: selected
-                        ? "rgba(212,175,55,0.55)"
+                        ? "rgba(212,176,113,0.55)"
                         : colors.border,
                       opacity: pressed ? 0.8 : 1,
                     },
@@ -880,7 +872,7 @@ function DurationPickerModal({
               );
             })}
           </View>
-        </Pressable>
+        </BottomSheetSurface>
       </Pressable>
     </Modal>
   );
@@ -1145,11 +1137,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingTop: 24,
     paddingBottom: 36,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    borderTopWidth: 1,
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
     gap: 8,
   },
   modalTitle: {

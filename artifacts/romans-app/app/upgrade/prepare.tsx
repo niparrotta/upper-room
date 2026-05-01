@@ -103,8 +103,8 @@ export default function UpgradePrepareScreen() {
           style={[
             styles.badge,
             {
-              backgroundColor: "rgba(212,175,55,0.18)",
-              borderColor: "rgba(212,175,55,0.55)",
+              backgroundColor: "rgba(212,176,113,0.18)",
+              borderColor: "rgba(212,176,113,0.55)",
             },
           ]}
         >
@@ -154,7 +154,7 @@ export default function UpgradePrepareScreen() {
             styles.infoCard,
             {
               backgroundColor: "rgba(255,255,255,0.025)",
-              borderColor: "rgba(212,175,55,0.28)",
+              borderColor: "rgba(212,176,113,0.28)",
             },
           ]}
         >
@@ -185,7 +185,7 @@ export default function UpgradePrepareScreen() {
             styles.infoCard,
             {
               backgroundColor: "rgba(255,255,255,0.025)",
-              borderColor: "rgba(212,175,55,0.28)",
+              borderColor: "rgba(212,176,113,0.28)",
             },
           ]}
         >
@@ -238,7 +238,7 @@ export default function UpgradePrepareScreen() {
           style={({ pressed }) => [
             styles.ctaSecondary,
             {
-              borderColor: "rgba(212,175,55,0.45)",
+              borderColor: "rgba(212,176,113,0.45)",
               opacity: pressed ? 0.7 : 1,
             },
           ]}
@@ -270,8 +270,8 @@ function Tip({ icon, text, colors }: TipProps) {
         style={[
           styles.tipIcon,
           {
-            backgroundColor: "rgba(212,175,55,0.12)",
-            borderColor: "rgba(212,175,55,0.35)",
+            backgroundColor: "rgba(212,176,113,0.12)",
+            borderColor: "rgba(212,176,113,0.35)",
           },
         ]}
       >

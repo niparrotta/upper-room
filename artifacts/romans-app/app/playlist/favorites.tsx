@@ -40,8 +40,8 @@ import {
 import { useColors } from "@/hooks/useColors";
 
 const HERO_GRADIENT: readonly [string, string] = [
-  "rgba(212,175,55,0.28)",
-  "rgba(212,175,55,0.04)",
+  "rgba(212,176,113,0.28)",
+  "rgba(212,176,113,0.04)",
 ];
 
 export default function FavoritesScreen() {
@@ -131,7 +131,7 @@ export default function FavoritesScreen() {
         <View
           style={[
             styles.heroCard,
-            { borderColor: "rgba(212,175,55,0.30)" },
+            { borderColor: "rgba(212,176,113,0.30)" },
           ]}
         >
           <LinearGradient
@@ -206,7 +206,7 @@ export default function FavoritesScreen() {
                 styles.secondaryBtn,
                 {
                   borderColor: colors.gold,
-                  backgroundColor: "rgba(212,175,55,0.10)",
+                  backgroundColor: "rgba(212,176,113,0.10)",
                   opacity: pressed ? 0.85 : 1,
                 },
               ]}
@@ -316,8 +316,8 @@ const styles = StyleSheet.create({
     height: 40,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: "rgba(212,175,55,0.5)",
-    backgroundColor: "rgba(212,175,55,0.18)",
+    borderColor: "rgba(212,176,113,0.5)",
+    backgroundColor: "rgba(212,176,113,0.18)",
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 12,

@@ -8,18 +8,14 @@
  * files; this module only owns appearance.
  */
 
-import { LinearGradient } from "expo-linear-gradient";
 import React from "react";
 import {
-  ActivityIndicator,
-  Platform,
-  Pressable,
   StyleSheet,
-  Text,
   View,
   ViewStyle,
 } from "react-native";
 
+import { GoldButton } from "@/components/ui/GoldButton";
 import { useColors } from "@/hooks/useColors";
 
 export const ONBOARDING_MAX_CONTENT_WIDTH = 420;
@@ -73,11 +69,12 @@ interface OnboardingCTAProps {
 }
 
 /**
- * Polished primary CTA used on every onboarding screen. A soft gold
- * shadow sits beneath a vertical gold gradient with a faint inner
- * sheen on top — pressable, premium, but still calm. Behaviour
- * (busy state, disabled, onPress) matches the original Pressable
- * the screens used inline so the swap is visual-only.
+ * Polished primary CTA used on every onboarding screen. Delegates
+ * straight to the shared `GoldButton` primitive so the onboarding
+ * flow stays in lockstep with paywall, today, library, profile, and
+ * upgrade — same warm-gold gradient, soft gold shadow, inner sheen,
+ * busy spinner, and press feedback. Keeping the wrapper preserves the
+ * screen-level top margin without each screen having to know about it.
  */
 export function OnboardingCTA({
   label,
@@ -85,50 +82,9 @@ export function OnboardingCTA({
   onPress,
   style,
 }: OnboardingCTAProps) {
-  const colors = useColors();
   return (
     <View style={[ctaStyles.outer, style]}>
-      <View style={ctaStyles.shadow}>
-        <Pressable
-          onPress={onPress}
-          disabled={busy}
-          style={({ pressed }) => [
-            ctaStyles.pressable,
-            {
-              opacity: busy ? 0.7 : 1,
-              transform: [{ scale: pressed ? 0.985 : 1 }],
-            },
-          ]}
-        >
-          <LinearGradient
-            colors={[colors.goldLight, colors.gold]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 0, y: 1 }}
-            style={ctaStyles.gradient}
-          >
-            <LinearGradient
-              colors={["rgba(255,255,255,0.32)", "rgba(255,255,255,0)"]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 0, y: 1 }}
-              style={ctaStyles.sheen}
-              pointerEvents="none"
-            />
-            {busy ? (
-              <ActivityIndicator color="#0A0E1A" />
-            ) : (
-              <Text
-                numberOfLines={1}
-                style={[
-                  ctaStyles.label,
-                  { color: "#0A0E1A", fontFamily: "Inter_600SemiBold" },
-                ]}
-              >
-                {label}
-              </Text>
-            )}
-          </LinearGradient>
-        </Pressable>
-      </View>
+      <GoldButton label={label} busy={busy} onPress={onPress} />
     </View>
   );
 }
@@ -137,46 +93,6 @@ const ctaStyles = StyleSheet.create({
   outer: {
     width: "100%",
     marginTop: 28,
-  },
-  shadow: {
-    borderRadius: 28,
-    ...Platform.select({
-      ios: {
-        shadowColor: "#C9A96E",
-        shadowOpacity: 0.35,
-        shadowRadius: 18,
-        shadowOffset: { width: 0, height: 8 },
-      },
-      android: {
-        elevation: 6,
-      },
-      default: {},
-    }),
-  },
-  pressable: {
-    borderRadius: 28,
-  },
-  gradient: {
-    height: 56,
-    borderRadius: 28,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 20,
-    overflow: "hidden",
-  },
-  sheen: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 28,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-  },
-  label: {
-    fontSize: 16,
-    letterSpacing: 0.2,
-    textAlign: "center",
   },
 });
 

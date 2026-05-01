@@ -236,7 +236,7 @@ export default function MoodPlaylistScreen() {
           style={[
             styles.heroCard,
             {
-              borderColor: "rgba(212,175,55,0.30)",
+              borderColor: "rgba(212,176,113,0.30)",
             },
           ]}
         >
@@ -353,11 +353,11 @@ export default function MoodPlaylistScreen() {
                 styles.loopBtn,
                 {
                   backgroundColor: loopMoodActive
-                    ? "rgba(212,175,55,0.20)"
+                    ? "rgba(212,176,113,0.20)"
                     : "rgba(255,255,255,0.04)",
                   borderColor: loopMoodActive
-                    ? "rgba(212,175,55,0.55)"
-                    : "rgba(212,175,55,0.30)",
+                    ? "rgba(212,176,113,0.55)"
+                    : "rgba(212,176,113,0.30)",
                   opacity: pressed ? 0.85 : 1,
                 },
               ]}

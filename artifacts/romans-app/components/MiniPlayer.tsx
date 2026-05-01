@@ -265,8 +265,8 @@ export function MiniPlayer({ bottomOffset }: Props) {
           {
             backgroundColor: "rgba(17, 23, 39, 0.97)",
             borderColor: isActivelyPlaying
-              ? "rgba(212,175,55,0.55)"
-              : "rgba(212,175,55,0.32)",
+              ? "rgba(212,176,113,0.55)"
+              : "rgba(212,176,113,0.32)",
             shadowColor: isActivelyPlaying ? colors.gold : "#000",
             shadowOpacity: isActivelyPlaying ? 0.28 : 0.35,
             opacity: pressed ? 0.94 : 1,
@@ -298,7 +298,7 @@ export function MiniPlayer({ bottomOffset }: Props) {
             style={[
               styles.cover,
               {
-                borderColor: "rgba(212,175,55,0.35)",
+                borderColor: "rgba(212,176,113,0.35)",
                 opacity: fadeAnim,
               },
             ]}

@@ -140,7 +140,7 @@ export default function ForgotPasswordScreen() {
                   {
                     color: colors.cream,
                     backgroundColor: "rgba(255,255,255,0.04)",
-                    borderColor: "rgba(212,175,55,0.28)",
+                    borderColor: "rgba(212,176,113,0.28)",
                     fontFamily: "Inter_500Medium",
                   },
                 ]}

@@ -627,13 +627,13 @@ export default function LibraryScreen() {
           style={({ pressed }) => [
             styles.moodCard,
             {
-              borderColor: "rgba(212,175,55,0.40)",
+              borderColor: "rgba(212,176,113,0.40)",
               opacity: pressed ? 0.92 : 1,
             },
           ]}
         >
           <LinearGradient
-            colors={["rgba(212,175,55,0.28)", "rgba(212,175,55,0.06)"]}
+            colors={["rgba(212,176,113,0.28)", "rgba(212,176,113,0.06)"]}
             style={StyleSheet.absoluteFillObject}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
@@ -688,7 +688,7 @@ export default function LibraryScreen() {
               style={({ pressed }) => [
                 styles.moodCard,
                 {
-                  borderColor: "rgba(212,175,55,0.30)",
+                  borderColor: "rgba(212,176,113,0.30)",
                   opacity: pressed ? 0.92 : 1,
                 },
               ]}
@@ -763,7 +763,7 @@ export default function LibraryScreen() {
               style={({ pressed }) => [
                 styles.moodCard,
                 {
-                  borderColor: "rgba(212,175,55,0.30)",
+                  borderColor: "rgba(212,176,113,0.30)",
                   opacity: pressed ? 0.92 : 1,
                 },
               ]}
@@ -835,7 +835,7 @@ export default function LibraryScreen() {
             ]}
           >
             <LinearGradient
-              colors={["rgba(212,175,55,0.16)", "rgba(212,175,55,0.04)"]}
+              colors={["rgba(212,176,113,0.16)", "rgba(212,176,113,0.04)"]}
               style={StyleSheet.absoluteFillObject}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
@@ -844,7 +844,7 @@ export default function LibraryScreen() {
               style={[
                 styles.createPlaylistIcon,
                 {
-                  backgroundColor: "rgba(212,175,55,0.18)",
+                  backgroundColor: "rgba(212,176,113,0.18)",
                   borderColor: colors.gold,
                 },
               ]}
@@ -908,7 +908,7 @@ export default function LibraryScreen() {
             ]}
           >
             <LinearGradient
-              colors={["rgba(212,175,55,0.16)", "rgba(212,175,55,0.04)"]}
+              colors={["rgba(212,176,113,0.16)", "rgba(212,176,113,0.04)"]}
               style={StyleSheet.absoluteFillObject}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
@@ -917,7 +917,7 @@ export default function LibraryScreen() {
               style={[
                 styles.createPlaylistIcon,
                 {
-                  backgroundColor: "rgba(212,175,55,0.18)",
+                  backgroundColor: "rgba(212,176,113,0.18)",
                   borderColor: colors.gold,
                 },
               ]}
@@ -1020,8 +1020,8 @@ export default function LibraryScreen() {
                 style={[
                   styles.tryVoicePill,
                   {
-                    backgroundColor: "rgba(212,175,55,0.14)",
-                    borderColor: "rgba(212,175,55,0.55)",
+                    backgroundColor: "rgba(212,176,113,0.14)",
+                    borderColor: "rgba(212,176,113,0.55)",
                   },
                 ]}
               >
@@ -1255,8 +1255,8 @@ export default function LibraryScreen() {
               style={[
                 styles.freeHeroCard,
                 {
-                  backgroundColor: "rgba(212,175,55,0.10)",
-                  borderColor: "rgba(212,175,55,0.55)",
+                  backgroundColor: "rgba(212,176,113,0.10)",
+                  borderColor: "rgba(212,176,113,0.55)",
                 },
               ]}
             >
@@ -1264,8 +1264,8 @@ export default function LibraryScreen() {
                 style={[
                   styles.freeHeroIcon,
                   {
-                    backgroundColor: "rgba(212,175,55,0.20)",
-                    borderColor: "rgba(212,175,55,0.55)",
+                    backgroundColor: "rgba(212,176,113,0.20)",
+                    borderColor: "rgba(212,176,113,0.55)",
                   },
                 ]}
               >
@@ -1340,7 +1340,7 @@ export default function LibraryScreen() {
                 styles.freeUpgradeRow,
                 {
                   backgroundColor: "rgba(255,255,255,0.025)",
-                  borderColor: "rgba(212,175,55,0.30)",
+                  borderColor: "rgba(212,176,113,0.30)",
                   opacity: pressed ? 0.9 : 1,
                 },
               ]}
@@ -1373,8 +1373,8 @@ export default function LibraryScreen() {
                 style={[
                   styles.freeUpgradeBtn,
                   {
-                    backgroundColor: "rgba(212,175,55,0.18)",
-                    borderColor: "rgba(212,175,55,0.55)",
+                    backgroundColor: "rgba(212,176,113,0.18)",
+                    borderColor: "rgba(212,176,113,0.55)",
                   },
                 ]}
               >
@@ -1735,7 +1735,7 @@ const styles = StyleSheet.create({
   // clearly distinct without competing with the idle gold glow.
   heroPrimaryBtnActive: {
     borderColor: "rgba(201,169,110,0.45)",
-    shadowColor: "#0A0E1A",
+    shadowColor: "#070B16",
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.35,
     shadowRadius: 14,

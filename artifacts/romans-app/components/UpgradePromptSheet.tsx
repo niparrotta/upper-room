@@ -187,8 +187,8 @@ export function UpgradePromptSheet({
             style={[
               styles.lockBadge,
               {
-                backgroundColor: "rgba(212,175,55,0.18)",
-                borderColor: "rgba(212,175,55,0.55)",
+                backgroundColor: "rgba(212,176,113,0.18)",
+                borderColor: "rgba(212,176,113,0.55)",
               },
             ]}
           >

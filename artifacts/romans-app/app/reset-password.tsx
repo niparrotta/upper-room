@@ -205,7 +205,7 @@ export default function ResetPasswordScreen() {
                       {
                         color: colors.cream,
                         backgroundColor: "rgba(255,255,255,0.04)",
-                        borderColor: "rgba(212,175,55,0.28)",
+                        borderColor: "rgba(212,176,113,0.28)",
                         fontFamily: "Inter_500Medium",
                       },
                     ]}
@@ -235,7 +235,7 @@ export default function ResetPasswordScreen() {
                       {
                         color: colors.cream,
                         backgroundColor: "rgba(255,255,255,0.04)",
-                        borderColor: "rgba(212,175,55,0.28)",
+                        borderColor: "rgba(212,176,113,0.28)",
                         fontFamily: "Inter_500Medium",
                       },
                     ]}
@@ -272,7 +272,7 @@ export default function ResetPasswordScreen() {
 }
 
 const styles = StyleSheet.create({
-  host: { flex: 1, backgroundColor: "#0A0E1A" },
+  host: { flex: 1, backgroundColor: "#070B16" },
   safe: { flex: 1, backgroundColor: "transparent" },
   // Note: previously this was a centered layout (`flexGrow: 1,
   // justifyContent: "center"`), but that fights keyboard-avoidance —

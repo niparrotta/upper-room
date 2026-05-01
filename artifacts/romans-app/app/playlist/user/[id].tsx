@@ -419,7 +419,7 @@ export default function UserPlaylistScreen() {
         style={[
           styles.heroCard,
           {
-            borderColor: "rgba(212,175,55,0.30)",
+            borderColor: "rgba(212,176,113,0.30)",
           },
         ]}
       >
@@ -577,11 +577,11 @@ export default function UserPlaylistScreen() {
               styles.loopBtn,
               {
                 backgroundColor: loopActive
-                  ? "rgba(212,175,55,0.20)"
+                  ? "rgba(212,176,113,0.20)"
                   : "rgba(255,255,255,0.04)",
                 borderColor: loopActive
-                  ? "rgba(212,175,55,0.55)"
-                  : "rgba(212,175,55,0.30)",
+                  ? "rgba(212,176,113,0.55)"
+                  : "rgba(212,176,113,0.30)",
                 opacity: pressed ? 0.85 : 1,
               },
             ]}

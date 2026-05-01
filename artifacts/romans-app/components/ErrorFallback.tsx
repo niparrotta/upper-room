@@ -76,7 +76,7 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
             {
               top: insets.top + 16,
               backgroundColor: "rgba(255,255,255,0.025)",
-              borderColor: "rgba(212,175,55,0.28)",
+              borderColor: "rgba(212,176,113,0.28)",
               opacity: pressed ? 0.8 : 1,
             },
           ]}
@@ -91,7 +91,7 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
             styles.iconBadge,
             {
               backgroundColor: colors.highlightStrong,
-              borderColor: "rgba(212,175,55,0.40)",
+              borderColor: "rgba(212,176,113,0.40)",
             },
           ]}
         >
@@ -167,7 +167,7 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
               <View
                 style={[
                   styles.modalHeader,
-                  { borderBottomColor: "rgba(212,175,55,0.28)" },
+                  { borderBottomColor: "rgba(212,176,113,0.28)" },
                 ]}
               >
                 <Text
@@ -204,7 +204,7 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
                     styles.errorContainer,
                     {
                       backgroundColor: "rgba(255,255,255,0.025)",
-                      borderColor: "rgba(212,175,55,0.28)",
+                      borderColor: "rgba(212,176,113,0.28)",
                     },
                   ]}
                 >

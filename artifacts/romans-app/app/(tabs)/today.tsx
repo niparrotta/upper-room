@@ -400,8 +400,8 @@ export default function TodayScreen() {
           style={[
             styles.streakCard,
             {
-              backgroundColor: "rgba(212,175,55,0.07)",
-              borderColor: "rgba(212,175,55,0.40)",
+              backgroundColor: "rgba(212,176,113,0.07)",
+              borderColor: "rgba(212,176,113,0.40)",
             },
           ]}
           accessibilityRole="summary"
@@ -496,7 +496,7 @@ export default function TodayScreen() {
                 : "rgba(255,255,255,0.025)",
               borderColor: renewalComplete
                 ? "rgba(80, 200, 120, 0.40)"
-                : "rgba(212,175,55,0.32)",
+                : "rgba(212,176,113,0.32)",
             },
           ]}
         >
@@ -634,10 +634,10 @@ export default function TodayScreen() {
                     styles.focusChip,
                     {
                       backgroundColor: selected
-                        ? "rgba(212,175,55,0.18)"
+                        ? "rgba(212,176,113,0.18)"
                         : "rgba(255,255,255,0.04)",
                       borderColor: selected
-                        ? "rgba(212,175,55,0.55)"
+                        ? "rgba(212,176,113,0.55)"
                         : colors.border,
                       opacity: pressed ? 0.8 : 1,
                     },
@@ -675,8 +675,8 @@ export default function TodayScreen() {
           style={[
             styles.communityCard,
             {
-              backgroundColor: "rgba(212,175,55,0.07)",
-              borderColor: "rgba(212,175,55,0.32)",
+              backgroundColor: "rgba(212,176,113,0.07)",
+              borderColor: "rgba(212,176,113,0.32)",
             },
           ]}
           accessibilityRole="text"
@@ -818,7 +818,7 @@ const styles = StyleSheet.create({
   },
   ctaBtnActive: {
     borderColor: "rgba(201,169,110,0.45)",
-    shadowColor: "#0A0E1A",
+    shadowColor: "#070B16",
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.35,
     shadowRadius: 14,

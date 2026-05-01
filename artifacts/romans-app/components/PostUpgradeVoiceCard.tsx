@@ -77,8 +77,8 @@ export function PostUpgradeVoiceCard({ onPressed }: { onPressed?: () => void }) 
       style={[
         styles.card,
         {
-          backgroundColor: "rgba(212,175,55,0.12)",
-          borderColor: "rgba(212,175,55,0.55)",
+          backgroundColor: "rgba(212,176,113,0.12)",
+          borderColor: "rgba(212,176,113,0.55)",
         },
       ]}
       accessible
@@ -90,8 +90,8 @@ export function PostUpgradeVoiceCard({ onPressed }: { onPressed?: () => void }) 
           style={[
             styles.iconBubble,
             {
-              backgroundColor: "rgba(212,175,55,0.22)",
-              borderColor: "rgba(212,175,55,0.55)",
+              backgroundColor: "rgba(212,176,113,0.22)",
+              borderColor: "rgba(212,176,113,0.55)",
             },
           ]}
         >

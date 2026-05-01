@@ -421,8 +421,8 @@ export default function PaywallScreen() {
           style={[
             styles.heroBadge,
             {
-              backgroundColor: "rgba(212,175,55,0.18)",
-              borderColor: "rgba(212,175,55,0.55)",
+              backgroundColor: "rgba(212,176,113,0.18)",
+              borderColor: "rgba(212,176,113,0.55)",
             },
           ]}
         >
@@ -459,7 +459,7 @@ export default function PaywallScreen() {
             styles.featureCard,
             {
               backgroundColor: "rgba(255,255,255,0.025)",
-              borderColor: "rgba(212,175,55,0.40)",
+              borderColor: "rgba(212,176,113,0.40)",
             },
           ]}
         >
@@ -469,8 +469,8 @@ export default function PaywallScreen() {
                 style={[
                   styles.featureIcon,
                   {
-                    backgroundColor: "rgba(212,175,55,0.18)",
-                    borderColor: "rgba(212,175,55,0.45)",
+                    backgroundColor: "rgba(212,176,113,0.18)",
+                    borderColor: "rgba(212,176,113,0.45)",
                   },
                 ]}
               >
@@ -811,7 +811,7 @@ export default function PaywallScreen() {
               styles.confirmCard,
               {
                 backgroundColor: colors.midNavy,
-                borderColor: "rgba(212,175,55,0.45)",
+                borderColor: "rgba(212,176,113,0.45)",
               },
             ]}
           >
@@ -858,7 +858,7 @@ export default function PaywallScreen() {
                 style={({ pressed }) => [
                   styles.confirmButtonSecondary,
                   {
-                    borderColor: "rgba(212,175,55,0.40)",
+                    borderColor: "rgba(212,176,113,0.40)",
                     opacity: pressed ? 0.7 : 1,
                   },
                 ]}

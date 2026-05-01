@@ -167,8 +167,8 @@ export function AddToPlaylistSheet({ visible, meditationId, onClose }: Props) {
                 style={[
                   styles.createCard,
                   {
-                    backgroundColor: "rgba(212,175,55,0.10)",
-                    borderColor: "rgba(212,175,55,0.45)",
+                    backgroundColor: "rgba(212,176,113,0.10)",
+                    borderColor: "rgba(212,176,113,0.45)",
                   },
                 ]}
               >
@@ -244,8 +244,8 @@ export function AddToPlaylistSheet({ visible, meditationId, onClose }: Props) {
                 style={({ pressed }) => [
                   styles.newRow,
                   {
-                    backgroundColor: "rgba(212,175,55,0.08)",
-                    borderColor: "rgba(212,175,55,0.45)",
+                    backgroundColor: "rgba(212,176,113,0.08)",
+                    borderColor: "rgba(212,176,113,0.45)",
                     opacity: pressed ? 0.85 : 1,
                   },
                 ]}
@@ -296,10 +296,10 @@ export function AddToPlaylistSheet({ visible, meditationId, onClose }: Props) {
                     styles.row,
                     {
                       backgroundColor: inside
-                        ? "rgba(212,175,55,0.10)"
+                        ? "rgba(212,176,113,0.10)"
                         : "rgba(255,255,255,0.025)",
                       borderColor: inside
-                        ? "rgba(212,175,55,0.45)"
+                        ? "rgba(212,176,113,0.45)"
                         : colors.border,
                       opacity: pressed ? 0.8 : 1,
                     },
@@ -312,7 +312,7 @@ export function AddToPlaylistSheet({ visible, meditationId, onClose }: Props) {
                         backgroundColor: inside
                           ? colors.gold
                           : "rgba(255,255,255,0.04)",
-                        borderColor: "rgba(212,175,55,0.30)",
+                        borderColor: "rgba(212,176,113,0.30)",
                       },
                     ]}
                   >

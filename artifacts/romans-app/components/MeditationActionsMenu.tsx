@@ -207,7 +207,7 @@ function ActionRow({
         styles.actionRow,
         {
           backgroundColor: pressed
-            ? "rgba(212,175,55,0.10)"
+            ? "rgba(212,176,113,0.10)"
             : "rgba(255,255,255,0.025)",
           borderColor: colors.border,
           opacity: disabled ? 0.5 : 1,
@@ -219,11 +219,11 @@ function ActionRow({
           styles.actionIcon,
           {
             backgroundColor: iconFilled
-              ? "rgba(212,175,55,0.32)"
-              : "rgba(212,175,55,0.14)",
+              ? "rgba(212,176,113,0.32)"
+              : "rgba(212,176,113,0.14)",
             borderColor: iconFilled
-              ? "rgba(212,175,55,0.55)"
-              : "rgba(212,175,55,0.30)",
+              ? "rgba(212,176,113,0.55)"
+              : "rgba(212,176,113,0.30)",
           },
         ]}
       >

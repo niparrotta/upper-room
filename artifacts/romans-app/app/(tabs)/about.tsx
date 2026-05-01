@@ -128,7 +128,7 @@ export default function AboutScreen() {
             styles.scriptureCard,
             {
               backgroundColor: "rgba(255,255,255,0.025)",
-              borderColor: "rgba(212,175,55,0.55)",
+              borderColor: "rgba(212,176,113,0.55)",
             },
           ]}
         >
@@ -142,8 +142,8 @@ export default function AboutScreen() {
             style={[
               styles.scriptureBadge,
               {
-                backgroundColor: "rgba(212,175,55,0.16)",
-                borderColor: "rgba(212,175,55,0.45)",
+                backgroundColor: "rgba(212,176,113,0.16)",
+                borderColor: "rgba(212,176,113,0.45)",
               },
             ]}
           >
@@ -179,7 +179,7 @@ export default function AboutScreen() {
               styles.ctaCard,
               {
                 backgroundColor: "rgba(255,255,255,0.025)",
-                borderColor: "rgba(212,175,55,0.28)",
+                borderColor: "rgba(212,176,113,0.28)",
               },
             ]}
           >
@@ -221,7 +221,7 @@ export default function AboutScreen() {
             styles.card,
             {
               backgroundColor: "rgba(255,255,255,0.025)",
-              borderColor: "rgba(212,175,55,0.28)",
+              borderColor: "rgba(212,176,113,0.28)",
             },
           ]}
         >
@@ -269,7 +269,7 @@ export default function AboutScreen() {
                 styles.howCard,
                 {
                   backgroundColor: "rgba(255,255,255,0.025)",
-                  borderColor: "rgba(212,175,55,0.28)",
+                  borderColor: "rgba(212,176,113,0.28)",
                 },
               ]}
             >
@@ -277,8 +277,8 @@ export default function AboutScreen() {
                 style={[
                   styles.howIcon,
                   {
-                    backgroundColor: "rgba(212,175,55,0.16)",
-                    borderColor: "rgba(212,175,55,0.40)",
+                    backgroundColor: "rgba(212,176,113,0.16)",
+                    borderColor: "rgba(212,176,113,0.40)",
                   },
                 ]}
               >
@@ -323,7 +323,7 @@ export default function AboutScreen() {
             styles.card,
             {
               backgroundColor: "rgba(255,255,255,0.025)",
-              borderColor: "rgba(212,175,55,0.28)",
+              borderColor: "rgba(212,176,113,0.28)",
             },
           ]}
         >
@@ -364,7 +364,7 @@ export default function AboutScreen() {
             styles.supportCard,
             {
               backgroundColor: "rgba(255,255,255,0.025)",
-              borderColor: "rgba(212,175,55,0.28)",
+              borderColor: "rgba(212,176,113,0.28)",
               opacity: pressed ? 0.85 : 1,
             },
           ]}
@@ -373,8 +373,8 @@ export default function AboutScreen() {
             style={[
               styles.supportIcon,
               {
-                backgroundColor: "rgba(212,175,55,0.16)",
-                borderColor: "rgba(212,175,55,0.40)",
+                backgroundColor: "rgba(212,176,113,0.16)",
+                borderColor: "rgba(212,176,113,0.40)",
               },
             ]}
           >

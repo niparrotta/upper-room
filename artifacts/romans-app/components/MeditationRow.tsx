@@ -372,17 +372,17 @@ export function MeditationRow({
               // a transparent surface that picks up a soft gold tint when
               // active. Keeps the list reading as one continuous column.
               backgroundColor: isActive
-                ? "rgba(212,175,55,0.08)"
+                ? "rgba(212,176,113,0.08)"
                 : "transparent",
               borderColor: "transparent",
               opacity: isBeingDragged ? 0.4 : pressed ? 0.7 : 1,
             }
           : {
               backgroundColor: isActive
-                ? "rgba(212,175,55,0.09)"
+                ? "rgba(212,176,113,0.09)"
                 : colors.card,
               borderColor: isActive
-                ? "rgba(212,175,55,0.50)"
+                ? "rgba(212,176,113,0.50)"
                 : "rgba(255,255,255,0.10)",
               opacity: isBeingDragged ? 0.4 : pressed ? 0.94 : 1,
             },
@@ -443,8 +443,8 @@ export function MeditationRow({
               style={[
                 styles.premiumPill,
                 {
-                  backgroundColor: "rgba(212,175,55,0.18)",
-                  borderColor: "rgba(212,175,55,0.55)",
+                  backgroundColor: "rgba(212,176,113,0.18)",
+                  borderColor: "rgba(212,176,113,0.55)",
                 },
               ]}
             >
@@ -527,7 +527,7 @@ export function MeditationRow({
               {
                 opacity: pressed || isBeingDragged ? 0.55 : 1,
                 backgroundColor: isBeingDragged
-                  ? "rgba(212,175,55,0.18)"
+                  ? "rgba(212,176,113,0.18)"
                   : "transparent",
               },
             ]}
@@ -627,12 +627,12 @@ export function MeditationRow({
                 ? "rgba(255,255,255,0.05)"
                 : isActive
                 ? colors.gold
-                : "rgba(212,175,55,0.14)",
+                : "rgba(212,176,113,0.14)",
               borderColor: isLocked
                 ? "rgba(245,230,211,0.20)"
                 : isActive
-                ? "rgba(212,175,55,0.85)"
-                : "rgba(212,175,55,0.45)",
+                ? "rgba(212,176,113,0.85)"
+                : "rgba(212,176,113,0.45)",
             },
             isActive && !isLocked && styles.playPrimaryGlow,
           ]}
@@ -678,7 +678,7 @@ const styles = StyleSheet.create({
   },
   rowActiveGlow: Platform.select({
     ios: {
-      shadowColor: "#D4AF37",
+      shadowColor: "#D4B071",
       shadowOpacity: 0.22,
       shadowRadius: 10,
       shadowOffset: { width: 0, height: 0 },
@@ -802,7 +802,7 @@ const styles = StyleSheet.create({
   },
   playPrimaryGlow: Platform.select({
     ios: {
-      shadowColor: "#D4AF37",
+      shadowColor: "#D4B071",
       shadowOpacity: 0.55,
       shadowRadius: 8,
       shadowOffset: { width: 0, height: 0 },

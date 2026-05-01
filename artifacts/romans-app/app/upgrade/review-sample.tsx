@@ -345,8 +345,8 @@ export default function UpgradeReviewSampleScreen() {
           style={[
             styles.badge,
             {
-              backgroundColor: "rgba(212,175,55,0.18)",
-              borderColor: "rgba(212,175,55,0.55)",
+              backgroundColor: "rgba(212,176,113,0.18)",
+              borderColor: "rgba(212,176,113,0.55)",
             },
           ]}
         >
@@ -377,7 +377,7 @@ export default function UpgradeReviewSampleScreen() {
             styles.playerCard,
             {
               backgroundColor: "rgba(255,255,255,0.03)",
-              borderColor: "rgba(212,175,55,0.32)",
+              borderColor: "rgba(212,176,113,0.32)",
             },
           ]}
         >
@@ -495,7 +495,7 @@ export default function UpgradeReviewSampleScreen() {
           style={({ pressed }) => [
             styles.ctaSecondary,
             {
-              borderColor: "rgba(212,175,55,0.45)",
+              borderColor: "rgba(212,176,113,0.45)",
               opacity: isWorking ? 0.45 : pressed ? 0.7 : 1,
             },
           ]}

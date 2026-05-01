@@ -264,7 +264,7 @@ export default function ContactSupportScreen() {
                 style={[
                   styles.successIcon,
                   {
-                    backgroundColor: "rgba(212,175,55,0.16)",
+                    backgroundColor: "rgba(212,176,113,0.16)",
                     borderColor: colors.gold,
                   },
                 ]}
@@ -363,7 +363,7 @@ export default function ContactSupportScreen() {
                     backgroundColor: "rgba(255,255,255,0.04)",
                     borderColor: nameError
                       ? colors.destructive
-                      : "rgba(212,175,55,0.30)",
+                      : "rgba(212,176,113,0.30)",
                     fontFamily: "Inter_500Medium",
                   },
                 ]}
@@ -410,7 +410,7 @@ export default function ContactSupportScreen() {
                     backgroundColor: "rgba(255,255,255,0.04)",
                     borderColor: emailError
                       ? colors.destructive
-                      : "rgba(212,175,55,0.30)",
+                      : "rgba(212,176,113,0.30)",
                     fontFamily: "Inter_500Medium",
                   },
                 ]}
@@ -457,7 +457,7 @@ export default function ContactSupportScreen() {
                     backgroundColor: "rgba(255,255,255,0.04)",
                     borderColor: messageError
                       ? colors.destructive
-                      : "rgba(212,175,55,0.30)",
+                      : "rgba(212,176,113,0.30)",
                     fontFamily: "Inter_400Regular",
                   },
                 ]}
@@ -532,7 +532,7 @@ export default function ContactSupportScreen() {
 }
 
 const styles = StyleSheet.create({
-  host: { flex: 1, backgroundColor: "#0B1120" },
+  host: { flex: 1, backgroundColor: "#070B16" },
   safe: { flex: 1 },
   header: {
     flexDirection: "row",

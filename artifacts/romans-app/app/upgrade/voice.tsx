@@ -174,8 +174,8 @@ function VoiceCard({
         {
           backgroundColor: "rgba(255,255,255,0.025)",
           borderColor: pressed
-            ? "rgba(212,175,55,0.55)"
-            : "rgba(212,175,55,0.28)",
+            ? "rgba(212,176,113,0.55)"
+            : "rgba(212,176,113,0.28)",
           opacity: disabled && !loading ? 0.5 : 1,
         },
       ]}
@@ -185,7 +185,7 @@ function VoiceCard({
           styles.cardIcon,
           {
             backgroundColor: colors.highlightStrong,
-            borderColor: "rgba(212,175,55,0.40)",
+            borderColor: "rgba(212,176,113,0.40)",
           },
         ]}
       >

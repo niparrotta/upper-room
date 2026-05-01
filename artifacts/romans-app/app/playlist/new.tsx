@@ -92,7 +92,7 @@ export default function NewPlaylistScreen() {
         <View
           style={[
             styles.heroCard,
-            { borderColor: "rgba(212,175,55,0.30)" },
+            { borderColor: "rgba(212,176,113,0.30)" },
           ]}
         >
           <LinearGradient

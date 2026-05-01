@@ -349,7 +349,7 @@ export default function UpgradePickMeditationScreen() {
                 styles.savedCard,
                 {
                   backgroundColor: "rgba(255,255,255,0.025)",
-                  borderColor: "rgba(212,175,55,0.40)",
+                  borderColor: "rgba(212,176,113,0.40)",
                 },
               ]}
             >
@@ -417,7 +417,7 @@ export default function UpgradePickMeditationScreen() {
               style={({ pressed }) => [
                 styles.ctaSecondary,
                 {
-                  borderColor: "rgba(212,175,55,0.55)",
+                  borderColor: "rgba(212,176,113,0.55)",
                   opacity: pressed ? 0.7 : 1,
                 },
               ]}
@@ -467,9 +467,9 @@ export default function UpgradePickMeditationScreen() {
             style={[
               styles.readyBadge,
               {
-                backgroundColor: "rgba(212,175,55,0.18)",
+                backgroundColor: "rgba(212,176,113,0.18)",
                 borderWidth: 1,
-                borderColor: "rgba(212,175,55,0.55)",
+                borderColor: "rgba(212,176,113,0.55)",
               },
             ]}
           >
@@ -529,7 +529,7 @@ export default function UpgradePickMeditationScreen() {
             style={({ pressed }) => [
               styles.ctaSecondary,
               {
-                borderColor: "rgba(212,175,55,0.55)",
+                borderColor: "rgba(212,176,113,0.55)",
                 opacity: pressed ? 0.7 : 1,
               },
             ]}
@@ -613,8 +613,8 @@ export default function UpgradePickMeditationScreen() {
                 {
                   backgroundColor: "rgba(255,255,255,0.025)",
                   borderColor: pressed
-                    ? "rgba(212,175,55,0.55)"
-                    : "rgba(212,175,55,0.28)",
+                    ? "rgba(212,176,113,0.55)"
+                    : "rgba(212,176,113,0.28)",
                 },
               ]}
             >

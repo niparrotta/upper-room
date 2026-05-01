@@ -180,8 +180,8 @@ const styles = StyleSheet.create({
     marginBottom: 32,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: "rgba(212,175,55,0.22)",
-    backgroundColor: "rgba(212,175,55,0.06)",
+    borderColor: "rgba(212,176,113,0.22)",
+    backgroundColor: "rgba(212,176,113,0.06)",
     alignItems: "center",
   },
   verse: {
@@ -193,7 +193,7 @@ const styles = StyleSheet.create({
   verseRule: {
     width: 28,
     height: 1,
-    backgroundColor: "rgba(212,175,55,0.45)",
+    backgroundColor: "rgba(212,176,113,0.45)",
     marginTop: 14,
     marginBottom: 12,
   },

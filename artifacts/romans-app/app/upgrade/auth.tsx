@@ -351,7 +351,7 @@ export default function UpgradeAuthScreen() {
                 {
                   color: colors.cream,
                   backgroundColor: "rgba(255,255,255,0.04)",
-                  borderColor: "rgba(212,175,55,0.28)",
+                  borderColor: "rgba(212,176,113,0.28)",
                   fontFamily: "Inter_500Medium",
                 },
               ]}
@@ -381,7 +381,7 @@ export default function UpgradeAuthScreen() {
               {
                 color: colors.cream,
                 backgroundColor: "rgba(255,255,255,0.04)",
-                borderColor: "rgba(212,175,55,0.28)",
+                borderColor: "rgba(212,176,113,0.28)",
                 fontFamily: "Inter_500Medium",
               },
             ]}
@@ -408,7 +408,7 @@ export default function UpgradeAuthScreen() {
               {
                 color: colors.cream,
                 backgroundColor: "rgba(255,255,255,0.04)",
-                borderColor: "rgba(212,175,55,0.28)",
+                borderColor: "rgba(212,176,113,0.28)",
                 fontFamily: "Inter_500Medium",
               },
             ]}
@@ -436,7 +436,7 @@ export default function UpgradeAuthScreen() {
                 {
                   color: colors.cream,
                   backgroundColor: "rgba(255,255,255,0.04)",
-                  borderColor: "rgba(212,175,55,0.28)",
+                  borderColor: "rgba(212,176,113,0.28)",
                   fontFamily: "Inter_500Medium",
                 },
               ]}
@@ -562,9 +562,9 @@ function DevicePicker({
             style={({ pressed }) => [
               styles.pickerRow,
               {
-                borderColor: "rgba(212,175,55,0.28)",
+                borderColor: "rgba(212,176,113,0.28)",
                 backgroundColor: pressed
-                  ? "rgba(212,175,55,0.10)"
+                  ? "rgba(212,176,113,0.10)"
                   : "rgba(255,255,255,0.04)",
                 opacity: busy ? 0.5 : 1,
               },
@@ -658,7 +658,7 @@ function ModeTab({ label, active, onPress, colors }: ModeTabProps) {
           backgroundColor: active ? colors.gold : "rgba(255,255,255,0.025)",
           borderColor: active
             ? colors.gold
-            : "rgba(212,175,55,0.28)",
+            : "rgba(212,176,113,0.28)",
           opacity: pressed ? 0.85 : 1,
         },
       ]}

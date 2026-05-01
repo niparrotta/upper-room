@@ -105,7 +105,7 @@ export function ReminderPromptSheet({ visible, onEnable, onLater }: Props) {
             style={({ pressed }) => [
               styles.btnSecondary,
               {
-                borderColor: "rgba(212,175,55,0.40)",
+                borderColor: "rgba(212,176,113,0.40)",
                 opacity: pressed ? 0.85 : 1,
               },
             ]}

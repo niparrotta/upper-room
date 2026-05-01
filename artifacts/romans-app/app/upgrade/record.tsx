@@ -1041,7 +1041,7 @@ export default function UpgradeRecordScreen() {
               style={({ pressed }) => [
                 styles.skipButton,
                 {
-                  borderColor: "rgba(212,175,55,0.32)",
+                  borderColor: "rgba(212,176,113,0.32)",
                   opacity: pressed ? 0.7 : 1,
                 },
               ]}
@@ -1125,7 +1125,7 @@ export default function UpgradeRecordScreen() {
               {
                 height: TELEPROMPTER_HEIGHT,
                 backgroundColor: "rgba(255,255,255,0.025)",
-                borderColor: "rgba(212,175,55,0.22)",
+                borderColor: "rgba(212,176,113,0.22)",
               },
             ]}
           >
@@ -1238,7 +1238,7 @@ export default function UpgradeRecordScreen() {
                 style={({ pressed }) => [
                   styles.cancelButton,
                   {
-                    borderColor: "rgba(212,175,55,0.28)",
+                    borderColor: "rgba(212,176,113,0.28)",
                     opacity: pressed ? 0.7 : 1,
                   },
                 ]}
@@ -1316,7 +1316,7 @@ export default function UpgradeRecordScreen() {
                         borderWidth: state === "recorded" ? 1 : 0,
                         borderColor:
                           state === "recorded"
-                            ? "rgba(212,175,55,0.40)"
+                            ? "rgba(212,176,113,0.40)"
                             : "transparent",
                         opacity: pressed ? 0.85 : 1,
                       },
@@ -1352,7 +1352,7 @@ export default function UpgradeRecordScreen() {
               styles.nudgeBox,
               {
                 backgroundColor: "rgba(255,255,255,0.025)",
-                borderColor: "rgba(212,175,55,0.40)",
+                borderColor: "rgba(212,176,113,0.40)",
               },
             ]}
           >
@@ -1398,7 +1398,7 @@ export default function UpgradeRecordScreen() {
                   styles.secondaryCta,
                   {
                     backgroundColor: "rgba(255,255,255,0.025)",
-                    borderColor: "rgba(212,175,55,0.28)",
+                    borderColor: "rgba(212,176,113,0.28)",
                     opacity: pressed ? 0.85 : 1,
                   },
                 ]}
@@ -1441,7 +1441,7 @@ export default function UpgradeRecordScreen() {
               {
                 backgroundColor: "rgba(255,255,255,0.025)",
                 borderWidth: 1,
-                borderColor: "rgba(212,175,55,0.28)",
+                borderColor: "rgba(212,176,113,0.28)",
               },
             ]}
           >

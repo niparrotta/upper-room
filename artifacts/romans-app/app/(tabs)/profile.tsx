@@ -239,7 +239,7 @@ function RestorePurchasesRow({
         style={({ pressed }) => [
           styles.subscriptionRow,
           {
-            borderColor: "rgba(212,175,55,0.30)",
+            borderColor: "rgba(212,176,113,0.30)",
             opacity: pressed || busy ? 0.7 : 1,
           },
         ]}
@@ -340,7 +340,7 @@ function ManageSubscriptionRow({
           styles.subscriptionRow,
           styles.upgradeCta,
           {
-            borderColor: "rgba(212,175,55,0.45)",
+            borderColor: "rgba(212,176,113,0.45)",
             opacity: pressed ? 0.85 : 1,
           },
         ]}
@@ -380,8 +380,8 @@ function BulkGenerateBlock({
         style={[
           styles.bulkGenBlock,
           {
-            backgroundColor: "rgba(212,175,55,0.06)",
-            borderColor: "rgba(212,175,55,0.40)",
+            backgroundColor: "rgba(212,176,113,0.06)",
+            borderColor: "rgba(212,176,113,0.40)",
           },
         ]}
       >
@@ -612,8 +612,8 @@ function BulkGenerateBlock({
                 styles.btnSecondary,
                 {
                   flex: 1,
-                  backgroundColor: "rgba(212,175,55,0.10)",
-                  borderColor: "rgba(212,175,55,0.45)",
+                  backgroundColor: "rgba(212,176,113,0.10)",
+                  borderColor: "rgba(212,176,113,0.45)",
                   opacity: pressed ? 0.85 : 1,
                 },
               ]}
@@ -637,8 +637,8 @@ function BulkGenerateBlock({
                 styles.btnSecondary,
                 {
                   flex: 1,
-                  backgroundColor: "rgba(212,175,55,0.10)",
-                  borderColor: "rgba(212,175,55,0.45)",
+                  backgroundColor: "rgba(212,176,113,0.10)",
+                  borderColor: "rgba(212,176,113,0.45)",
                   opacity: pressed ? 0.85 : 1,
                 },
               ]}
@@ -1898,8 +1898,8 @@ export default function ProfileScreen() {
                 {
                   backgroundColor: "rgba(255,255,255,0.025)",
                   borderColor: isPremium
-                    ? "rgba(212,175,55,0.55)"
-                    : "rgba(212,175,55,0.28)",
+                    ? "rgba(212,176,113,0.55)"
+                    : "rgba(212,176,113,0.28)",
                 },
               ]}
             >
@@ -1961,7 +1961,7 @@ export default function ProfileScreen() {
                             : "rgba(255,255,255,0.06)",
                           borderColor: isPremium
                             ? colors.gold
-                            : "rgba(212,175,55,0.40)",
+                            : "rgba(212,176,113,0.40)",
                         },
                       ]}
                     >
@@ -2080,7 +2080,7 @@ export default function ProfileScreen() {
                     styles.card,
                     {
                       backgroundColor: "rgba(255,255,255,0.025)",
-                      borderColor: "rgba(212,175,55,0.40)",
+                      borderColor: "rgba(212,176,113,0.40)",
                       gap: 0,
                       paddingVertical: 4,
                       paddingHorizontal: 4,
@@ -2099,7 +2099,7 @@ export default function ProfileScreen() {
                     <View
                       style={[
                         styles.ownerRowIcon,
-                        { backgroundColor: "rgba(212,175,55,0.12)" },
+                        { backgroundColor: "rgba(212,176,113,0.12)" },
                       ]}
                     >
                       <Feather name="book-open" size={16} color={colors.gold} />
@@ -2138,7 +2138,7 @@ export default function ProfileScreen() {
                   <View
                     style={[
                       styles.ownerRowDivider,
-                      { backgroundColor: "rgba(212,175,55,0.18)" },
+                      { backgroundColor: "rgba(212,176,113,0.18)" },
                     ]}
                   />
 
@@ -2154,7 +2154,7 @@ export default function ProfileScreen() {
                     <View
                       style={[
                         styles.ownerRowIcon,
-                        { backgroundColor: "rgba(212,175,55,0.12)" },
+                        { backgroundColor: "rgba(212,176,113,0.12)" },
                       ]}
                     >
                       <Feather name="users" size={16} color={colors.gold} />
@@ -2193,7 +2193,7 @@ export default function ProfileScreen() {
                   <View
                     style={[
                       styles.ownerRowDivider,
-                      { backgroundColor: "rgba(212,175,55,0.18)" },
+                      { backgroundColor: "rgba(212,176,113,0.18)" },
                     ]}
                   />
 
@@ -2209,7 +2209,7 @@ export default function ProfileScreen() {
                     <View
                       style={[
                         styles.ownerRowIcon,
-                        { backgroundColor: "rgba(212,175,55,0.12)" },
+                        { backgroundColor: "rgba(212,176,113,0.12)" },
                       ]}
                     >
                       <Feather
@@ -2252,7 +2252,7 @@ export default function ProfileScreen() {
                   <View
                     style={[
                       styles.ownerRowDivider,
-                      { backgroundColor: "rgba(212,175,55,0.18)" },
+                      { backgroundColor: "rgba(212,176,113,0.18)" },
                     ]}
                   />
 
@@ -2268,7 +2268,7 @@ export default function ProfileScreen() {
                     <View
                       style={[
                         styles.ownerRowIcon,
-                        { backgroundColor: "rgba(212,175,55,0.12)" },
+                        { backgroundColor: "rgba(212,176,113,0.12)" },
                       ]}
                     >
                       <Feather name="mail" size={16} color={colors.gold} />
@@ -2356,7 +2356,7 @@ export default function ProfileScreen() {
                   styles.card,
                   {
                     backgroundColor: "rgba(255,255,255,0.025)",
-                    borderColor: "rgba(212,175,55,0.28)",
+                    borderColor: "rgba(212,176,113,0.28)",
                   },
                 ]}
               >
@@ -2428,7 +2428,7 @@ export default function ProfileScreen() {
                   styles.card,
                   {
                     backgroundColor: "rgba(255,255,255,0.025)",
-                    borderColor: "rgba(212,175,55,0.40)",
+                    borderColor: "rgba(212,176,113,0.40)",
                   },
                 ]}
               >
@@ -2470,7 +2470,7 @@ export default function ProfileScreen() {
                           styles.voiceStatusIcon,
                           {
                             backgroundColor: stoppedNeutral
-                              ? "rgba(212,175,55,0.20)"
+                              ? "rgba(212,176,113,0.20)"
                               : colors.gold,
                           },
                         ]}
@@ -2717,7 +2717,7 @@ export default function ProfileScreen() {
                     styles.card,
                     {
                       backgroundColor: "rgba(255,255,255,0.025)",
-                      borderColor: "rgba(212,175,55,0.40)",
+                      borderColor: "rgba(212,176,113,0.40)",
                     },
                   ]}
                 >
@@ -2814,7 +2814,7 @@ export default function ProfileScreen() {
                               styles.windowOption,
                               {
                                 backgroundColor: active
-                                  ? "rgba(212,175,55,0.18)"
+                                  ? "rgba(212,176,113,0.18)"
                                   : "rgba(255,255,255,0.04)",
                                 borderColor: active
                                   ? colors.gold
@@ -2904,7 +2904,7 @@ export default function ProfileScreen() {
                           {
                             backgroundColor:
                               pushStatus === "granted"
-                                ? "rgba(212,175,55,0.18)"
+                                ? "rgba(212,176,113,0.18)"
                                 : "rgba(255,255,255,0.06)",
                             borderColor:
                               pushStatus === "granted"
@@ -2992,7 +2992,7 @@ export default function ProfileScreen() {
                   styles.card,
                   {
                     backgroundColor: "rgba(255,255,255,0.025)",
-                    borderColor: "rgba(212,175,55,0.40)",
+                    borderColor: "rgba(212,176,113,0.40)",
                   },
                 ]}
               >
@@ -3145,7 +3145,7 @@ export default function ProfileScreen() {
                 styles.card,
                 {
                   backgroundColor: "rgba(255,255,255,0.025)",
-                  borderColor: "rgba(212,175,55,0.28)",
+                  borderColor: "rgba(212,176,113,0.28)",
                 },
               ]}
             >
@@ -3155,7 +3155,7 @@ export default function ProfileScreen() {
                     styles.accountIcon,
                     {
                       backgroundColor: colors.highlightStrong,
-                      borderColor: "rgba(212,175,55,0.40)",
+                      borderColor: "rgba(212,176,113,0.40)",
                     },
                   ]}
                 >
@@ -3180,7 +3180,7 @@ export default function ProfileScreen() {
                           {
                             color: colors.cream,
                             backgroundColor: "rgba(255,255,255,0.04)",
-                            borderColor: "rgba(212,175,55,0.40)",
+                            borderColor: "rgba(212,176,113,0.40)",
                             fontFamily: "Inter_600SemiBold",
                           },
                         ]}
@@ -3306,7 +3306,7 @@ export default function ProfileScreen() {
                         styles.btnSecondary,
                         styles.accountNameActionBtn,
                         {
-                          borderColor: "rgba(212,175,55,0.40)",
+                          borderColor: "rgba(212,176,113,0.40)",
                           backgroundColor: "rgba(255,255,255,0.04)",
                           opacity: pressed || nameSaving ? 0.85 : 1,
                         },
@@ -3368,7 +3368,7 @@ export default function ProfileScreen() {
                 style={({ pressed }) => [
                   styles.btnSecondary,
                   {
-                    borderColor: "rgba(212,175,55,0.40)",
+                    borderColor: "rgba(212,176,113,0.40)",
                     backgroundColor: "rgba(255,255,255,0.04)",
                     opacity: pressed ? 0.85 : 1,
                   },
@@ -3451,7 +3451,7 @@ export default function ProfileScreen() {
                 styles.card,
                 {
                   backgroundColor: "rgba(255,255,255,0.025)",
-                  borderColor: "rgba(212,175,55,0.40)",
+                  borderColor: "rgba(212,176,113,0.40)",
                 },
               ]}
             >
@@ -3513,7 +3513,7 @@ export default function ProfileScreen() {
                 styles.card,
                 {
                   backgroundColor: "rgba(255,255,255,0.025)",
-                  borderColor: "rgba(212,175,55,0.28)",
+                  borderColor: "rgba(212,176,113,0.28)",
                 },
               ]}
             >
@@ -3540,7 +3540,7 @@ export default function ProfileScreen() {
                 style={({ pressed }) => [
                   styles.btnSecondary,
                   {
-                    borderColor: "rgba(212,175,55,0.40)",
+                    borderColor: "rgba(212,176,113,0.40)",
                     backgroundColor: "rgba(255,255,255,0.04)",
                     opacity: pressed ? 0.85 : 1,
                   },
@@ -3606,7 +3606,7 @@ export default function ProfileScreen() {
             styles.supportCard,
             {
               backgroundColor: "rgba(255,255,255,0.025)",
-              borderColor: "rgba(212,175,55,0.28)",
+              borderColor: "rgba(212,176,113,0.28)",
               opacity: pressed ? 0.85 : 1,
             },
           ]}
@@ -3615,8 +3615,8 @@ export default function ProfileScreen() {
             style={[
               styles.supportIcon,
               {
-                backgroundColor: "rgba(212,175,55,0.16)",
-                borderColor: "rgba(212,175,55,0.40)",
+                backgroundColor: "rgba(212,176,113,0.16)",
+                borderColor: "rgba(212,176,113,0.40)",
               },
             ]}
           >
@@ -3766,8 +3766,8 @@ function PlanFeatureRow({ icon, text, unlocked, colors }: PlanFeatureRowProps) {
                 borderColor: colors.gold,
               }
             : {
-                backgroundColor: "rgba(212,175,55,0.16)",
-                borderColor: "rgba(212,175,55,0.40)",
+                backgroundColor: "rgba(212,176,113,0.16)",
+                borderColor: "rgba(212,176,113,0.40)",
               },
         ]}
       >
@@ -3911,7 +3911,7 @@ function ProgressSection({
           styles.card,
           {
             backgroundColor: "rgba(255,255,255,0.025)",
-            borderColor: "rgba(212,175,55,0.28)",
+            borderColor: "rgba(212,176,113,0.28)",
             gap: 18,
           },
         ]}
@@ -4137,8 +4137,8 @@ function DefaultVoiceCard({
             ? colors.highlightStrong
             : "rgba(255,255,255,0.025)",
           borderColor: active
-            ? "rgba(212,175,55,0.55)"
-            : "rgba(212,175,55,0.28)",
+            ? "rgba(212,176,113,0.55)"
+            : "rgba(212,176,113,0.28)",
           opacity: pressed ? 0.85 : 1,
         },
       ]}

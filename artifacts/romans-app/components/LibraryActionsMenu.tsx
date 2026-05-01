@@ -116,12 +116,12 @@ export function LibraryActionsMenu({
                 styles.actionRow,
                 {
                   backgroundColor: action.active
-                    ? "rgba(212,175,55,0.14)"
+                    ? "rgba(212,176,113,0.14)"
                     : pressed
-                      ? "rgba(212,175,55,0.10)"
+                      ? "rgba(212,176,113,0.10)"
                       : "rgba(255,255,255,0.025)",
                   borderColor: action.active
-                    ? "rgba(212,175,55,0.55)"
+                    ? "rgba(212,176,113,0.55)"
                     : colors.border,
                   opacity: action.disabled ? 0.5 : 1,
                 },
@@ -132,9 +132,9 @@ export function LibraryActionsMenu({
                   styles.actionIcon,
                   {
                     backgroundColor: action.active
-                      ? "rgba(212,175,55,0.28)"
-                      : "rgba(212,175,55,0.14)",
-                    borderColor: "rgba(212,175,55,0.30)",
+                      ? "rgba(212,176,113,0.28)"
+                      : "rgba(212,176,113,0.14)",
+                    borderColor: "rgba(212,176,113,0.30)",
                   },
                 ]}
               >
@@ -152,7 +152,7 @@ export function LibraryActionsMenu({
                 <View
                   style={[
                     styles.badge,
-                    { backgroundColor: "rgba(212,175,55,0.20)" },
+                    { backgroundColor: "rgba(212,176,113,0.20)" },
                   ]}
                 >
                   <Text

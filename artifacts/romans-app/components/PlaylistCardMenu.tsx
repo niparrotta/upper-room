@@ -160,8 +160,8 @@ export function PlaylistCardMenu({ visible, playlistId, onClose }: Props) {
               style={[
                 styles.renameWrap,
                 {
-                  backgroundColor: "rgba(212,175,55,0.10)",
-                  borderColor: "rgba(212,175,55,0.45)",
+                  backgroundColor: "rgba(212,176,113,0.10)",
+                  borderColor: "rgba(212,176,113,0.45)",
                 },
               ]}
             >
@@ -257,10 +257,10 @@ function ActionRow({
   const tint = destructive ? colors.destructive : colors.cream;
   const iconBg = destructive
     ? "rgba(192,57,43,0.14)"
-    : "rgba(212,175,55,0.14)";
+    : "rgba(212,176,113,0.14)";
   const iconBorder = destructive
     ? "rgba(192,57,43,0.30)"
-    : "rgba(212,175,55,0.30)";
+    : "rgba(212,176,113,0.30)";
   const iconColor = destructive ? colors.destructive : colors.gold;
 
   return (
@@ -270,7 +270,7 @@ function ActionRow({
         styles.actionRow,
         {
           backgroundColor: pressed
-            ? "rgba(212,175,55,0.10)"
+            ? "rgba(212,176,113,0.10)"
             : "rgba(255,255,255,0.025)",
           borderColor: colors.border,
         },

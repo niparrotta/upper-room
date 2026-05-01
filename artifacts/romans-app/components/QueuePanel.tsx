@@ -159,8 +159,8 @@ export function QueuePanel({ visible, onClose }: Props) {
                   style={[
                     styles.row,
                     {
-                      backgroundColor: "rgba(212,175,55,0.10)",
-                      borderColor: "rgba(212,175,55,0.40)",
+                      backgroundColor: "rgba(212,176,113,0.10)",
+                      borderColor: "rgba(212,176,113,0.40)",
                     },
                   ]}
                 >
@@ -233,8 +233,8 @@ export function QueuePanel({ visible, onClose }: Props) {
                     style={[
                       styles.rowIndicator,
                       {
-                        backgroundColor: "rgba(212,175,55,0.18)",
-                        borderColor: "rgba(212,175,55,0.40)",
+                        backgroundColor: "rgba(212,176,113,0.18)",
+                        borderColor: "rgba(212,176,113,0.40)",
                         borderWidth: 1,
                       },
                     ]}
