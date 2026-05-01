@@ -1,0 +1,114 @@
+Update the Romans 12:2 onboarding flow after the existing first 3 onboarding screens.
+
+IMPORTANT:
+Keep the current first 3 onboarding pages exactly as they are for now.
+Do not redesign those first 3 pages.
+Focus only on what happens immediately after them.
+Do not break subscriptions, playback, generation rules, Library, Today page, Profile, streaks, rewards, notifications, or navigation.
+
+GOAL:
+Improve permission flow and conversion after the existing onboarding pages.
+
+NEW FLOW AFTER PAGE 3:
+
+==================================================
+STEP 4. MICROPHONE PRE PERMISSION SCREEN
+==================================================
+
+Show a custom screen before native microphone permission.
+
+Title:
+Create meditations in your own voice
+
+Message:
+Record once and hear personalized meditations created from your voice.
+
+Buttons:
+- Continue
+- Not Now
+
+If Continue:
+Trigger native microphone permission prompt.
+
+If Not Now:
+Continue to next step.
+
+If permission denied:
+Do not block progress.
+Allow user to continue normally.
+Voice creation can be enabled later.
+
+==================================================
+STEP 5. NOTIFICATION PRE PERMISSION SCREEN
+==================================================
+
+After microphone step, show a custom screen before native notification permission.
+
+Title:
+Stay consistent daily
+
+Message:
+Get gentle reminders, streak support, and alerts when new meditations are available.
+
+Buttons:
+- Continue
+- Not Now
+
+If Continue:
+Trigger native notification permission prompt.
+
+If Not Now:
+Continue.
+
+If denied:
+Do not block progress.
+Allow user to continue normally.
+
+==================================================
+STEP 6. FINAL CHOICE SCREEN
+==================================================
+
+Show two clear options:
+
+Primary CTA:
+Start Listening Now
+
+Secondary CTA:
+Create My Voice Now
+
+If Start Listening Now:
+Enter app immediately.
+
+If Create My Voice Now:
+Open the separate voice creation flow.
+
+==================================================
+VOICE FLOW NOTE
+==================================================
+
+Do not force recording here.
+Voice creation should remain optional and separate.
+
+==================================================
+STATE LOGIC
+==================================================
+
+- Mark onboarding complete after this flow.
+- Do not repeat onboarding every app launch.
+- If user skips voice setup, keep Create My Voice accessible later in Profile / Library.
+
+==================================================
+TECHNICAL
+==================================================
+
+Use existing navigation and auth systems where possible.
+Keep flow smooth, premium, and fast.
+No unnecessary dependencies.
+
+AFTER IMPLEMENTATION RETURN:
+
+1. Final onboarding flow map
+2. Files changed
+3. Where permission prompts trigger
+4. How onboarding completion is stored
+5. Any friction risks
