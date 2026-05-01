@@ -36,6 +36,16 @@ export default function ForgotPasswordScreen() {
   const [error, setError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
 
+  // Both "Back" affordances (the header chevron and the post-submit
+  // "Back to sign in" button) route through this so the same safe
+  // pattern is applied. When this screen is opened cold (deep link,
+  // password-reset email tap) the modal stack is empty, so fall back
+  // to the Library tab instead of leaving the user stuck.
+  const handleBack = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/");
+  };
+
   const submit = async () => {
     if (busy) return;
     setError(null);
@@ -63,7 +73,7 @@ export default function ForgotPasswordScreen() {
         keyboardShouldPersistTaps="handled"
       >
         <Pressable
-          onPress={() => router.back()}
+          onPress={handleBack}
           hitSlop={12}
           style={styles.backRow}
         >
@@ -99,7 +109,7 @@ export default function ForgotPasswordScreen() {
 
         {submitted ? (
           <View style={styles.ctaWrap}>
-            <GoldButton label="Back to sign in" onPress={() => router.back()} />
+            <GoldButton label="Back to sign in" onPress={handleBack} />
           </View>
         ) : (
           <GlassCard padded lifted>

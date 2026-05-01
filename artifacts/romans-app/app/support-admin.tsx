@@ -104,7 +104,13 @@ export default function SupportAdminScreen() {
     void load("initial");
   }, [ready, isOwner, load]);
 
-  const close = () => router.back();
+  // Safe close: when this screen is opened cold (deep link, fresh
+  // launch) there's nothing on the back stack, so fall back to the
+  // Library tab instead of stranding the user here.
+  const close = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/");
+  };
 
   return (
     <View style={[styles.host, { backgroundColor: colors.deepNavy }]}>

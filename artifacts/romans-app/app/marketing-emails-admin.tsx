@@ -862,7 +862,13 @@ export default function MarketingEmailsAdminScreen() {
     ]);
   };
 
-  const close = () => router.back();
+  // Safe close: when this screen is opened cold (deep link, fresh
+  // launch) there's nothing on the back stack, so fall back to the
+  // Library tab instead of stranding the user here.
+  const close = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/");
+  };
 
   // ─── Render ──────────────────────────────────────────────────────
   return (

@@ -62,6 +62,14 @@ export default function UsersAdminScreen() {
 
   const isOwner = isOwnerEmail(user?.email);
 
+  // Safe close: when this screen is opened cold (deep link, fresh
+  // launch, OAuth redirect) there's nothing to go back to, so we
+  // fall back to the Library tab instead of stranding the user.
+  const handleClose = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/");
+  };
+
   // ─── Lookup state ────────────────────────────────────────────────
   const [lookupEmail, setLookupEmail] = useState("");
   const [looking, setLooking] = useState(false);
@@ -458,7 +466,7 @@ export default function UsersAdminScreen() {
       <PremiumBackground showPhoto={false} glowStrength="calm" />
       <View style={styles.header}>
         <Pressable
-          onPress={() => router.back()}
+          onPress={handleClose}
           accessibilityRole="button"
           accessibilityLabel="Close"
           hitSlop={12}

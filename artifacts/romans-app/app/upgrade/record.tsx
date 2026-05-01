@@ -131,6 +131,14 @@ export default function UpgradeRecordScreen() {
   const colors = useColors();
   const router = useRouter();
   const { user } = useAuth();
+
+  // Safe back: if the user lands on this screen cold (deep link,
+  // fresh launch onto /upgrade/record) the back stack is empty and
+  // the chevron would be a no-op, so fall back to the Library tab.
+  const handleBack = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/");
+  };
   const {
     chosenMeditationId,
     setRecordingUri,
@@ -1015,7 +1023,7 @@ export default function UpgradeRecordScreen() {
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.headerRow}>
           <Pressable
-            onPress={() => router.back()}
+            onPress={handleBack}
             hitSlop={12}
             style={styles.backRow}
           >

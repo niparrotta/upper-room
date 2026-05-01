@@ -77,6 +77,49 @@ export default function UpgradeAuthScreen() {
   );
   const [pendingMessage, setPendingMessage] = useState<string | null>(null);
 
+  /**
+   * Close the whole modal stack and stay wherever the user came from
+   * (Profile, Library, etc). Used by the standalone entry points and
+   * by the post-sign-in `dismiss` branch. When neither dismiss nor
+   * history is available — e.g. the user was deep-linked / cold-launched
+   * straight onto this screen — fall back to the Library tab so they're
+   * never stranded.
+   */
+  const dismissModal = () => {
+    if (router.canDismiss()) {
+      router.dismissAll();
+    } else if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/");
+    }
+  };
+
+  /**
+   * Step back one screen inside the upgrade flow (auth → picker). Same
+   * cold-launch fallback to the Library tab when there's no history.
+   */
+  const goBackOneStep = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/");
+  };
+
+  /**
+   * Single source of truth for the header back/close affordance so the
+   * standalone branch and the in-flow branch can't drift apart later.
+   */
+  const handleBackPress = () => {
+    // From Profile (entry=profile or entry=tryVoice): auth is the
+    // only screen on the modal stack, so we dismiss the whole modal
+    // back to Profile. From the upgrade flow: just go back one step
+    // to the picker.
+    if (launchedStandalone) {
+      dismissModal();
+    } else {
+      goBackOneStep();
+    }
+  };
+
   const switchMode = (next: "signup" | "signin") => {
     setMode(next);
     setError(null);
@@ -102,11 +145,7 @@ export default function UpgradeAuthScreen() {
     if (hasExistingVoice) {
       await ensureVoicePreference("original");
       if (next === "dismiss") {
-        if (router.canDismiss()) {
-          router.dismissAll();
-        } else {
-          router.back();
-        }
+        dismissModal();
       } else if (next === "upgrade") {
         router.replace("/upgrade");
       } else {
@@ -120,11 +159,7 @@ export default function UpgradeAuthScreen() {
     if (!hasStoredPreference) {
       router.replace(`/upgrade/voice?next=${next}`);
     } else if (next === "dismiss") {
-      if (router.canDismiss()) {
-        router.dismissAll();
-      } else {
-        router.back();
-      }
+      dismissModal();
     } else if (next === "upgrade") {
       router.replace("/upgrade");
     } else {
@@ -223,21 +258,7 @@ export default function UpgradeAuthScreen() {
         keyboardShouldPersistTaps="handled"
       >
         <Pressable
-          onPress={() => {
-            // From Profile (entry=profile or entry=tryVoice): auth is the
-            // only screen on the modal stack, so we dismiss the whole
-            // modal back to Profile.
-            // From the upgrade flow: just go back one step to the picker.
-            if (launchedStandalone) {
-              if (router.canDismiss()) {
-                router.dismissAll();
-              } else {
-                router.back();
-              }
-            } else {
-              router.back();
-            }
-          }}
+          onPress={handleBackPress}
           hitSlop={12}
           style={styles.backRow}
         >

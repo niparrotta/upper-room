@@ -73,11 +73,15 @@ export default function PostSignInVoicePickerScreen() {
       router.replace("/upgrade/prepare");
     } else {
       // `dismiss` — close the whole modal stack and stay wherever the
-      // user came from (Profile, Library, etc).
+      // user came from (Profile, Library, etc). When neither dismiss
+      // nor history is available (e.g. cold launch onto this screen),
+      // fall back to the Library tab so the user is never stuck.
       if (router.canDismiss()) {
         router.dismissAll();
-      } else {
+      } else if (router.canGoBack()) {
         router.back();
+      } else {
+        router.replace("/");
       }
     }
   };

@@ -130,6 +130,14 @@ export default function MeditationsAdminScreen() {
   const { token, user, ready } = useAuth();
   const { refreshMeditations } = useMeditation();
 
+  // Safe close: this screen can be reached cold (deep link, fresh
+  // launch), so fall back to the Library tab when there's no
+  // history rather than leaving the user stuck.
+  const handleClose = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/");
+  };
+
   const [items, setItems] = useState<AdminMeditation[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -542,7 +550,7 @@ export default function MeditationsAdminScreen() {
       <PremiumBackground showPhoto={false} glowStrength="calm" />
       <View style={styles.header}>
         <Pressable
-          onPress={() => router.back()}
+          onPress={handleClose}
           accessibilityRole="button"
           accessibilityLabel="Close"
           hitSlop={12}

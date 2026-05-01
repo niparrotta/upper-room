@@ -203,7 +203,13 @@ export default function ContactSupportScreen() {
     setMessageError(null);
   };
 
-  const close = () => router.back();
+  // Safe close: when this screen is opened cold (deep link, push,
+  // fresh launch) there's nothing on the back stack, so fall back
+  // to the Library tab instead of leaving the user with a no-op.
+  const close = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/");
+  };
 
   // Pre-computed whether the form has any visible content — used to
   // disable the submit button while the user hasn't typed anything

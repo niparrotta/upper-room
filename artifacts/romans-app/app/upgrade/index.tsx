@@ -161,6 +161,27 @@ export default function UpgradePickMeditationScreen() {
     router.push("/paywall");
   };
 
+  // Single safe close for the locked screen, the signed-in free
+  // intro screen, and the picker. When the user lands on this
+  // screen cold (deep link, push notification, fresh launch onto
+  // /upgrade) there's nothing on the back stack, so fall back to
+  // the Library tab instead of leaving Close as a no-op.
+  const handleClose = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/");
+  };
+
+  // Picker-screen close that first un-reveals the inline picker for
+  // signed-in free unlocked users (so the X mirrors the visual step
+  // they're on) and otherwise routes through the safe close above.
+  const handlePickerClose = () => {
+    if (isSignedInFreeUnlocked && pickerOpen) {
+      setPickerOpen(false);
+      return;
+    }
+    handleClose();
+  };
+
   const handleCreateInMyVoice = () => {
     // Signed-in free unlocked users: reveal the existing meditation
     // picker inline so they can continue into the record/generate flow.
@@ -287,7 +308,7 @@ export default function UpgradePickMeditationScreen() {
       <SafeAreaView style={styles.safe}>
         <ScrollView contentContainerStyle={styles.scroll}>
           <Pressable
-            onPress={() => router.back()}
+            onPress={handleClose}
             hitSlop={12}
             style={styles.backRow}
           >
@@ -416,7 +437,7 @@ export default function UpgradePickMeditationScreen() {
       <SafeAreaView style={styles.safe}>
         <ScrollView contentContainerStyle={styles.scroll}>
           <Pressable
-            onPress={() => router.back()}
+            onPress={handleClose}
             hitSlop={12}
             style={styles.backRow}
           >
@@ -509,16 +530,7 @@ export default function UpgradePickMeditationScreen() {
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <Pressable
-          onPress={() => {
-            // Signed-in free unlocked users back out to the intro
-            // first (so the back button matches the visual "step"
-            // they see). Everyone else closes the upgrade flow.
-            if (isSignedInFreeUnlocked && pickerOpen) {
-              setPickerOpen(false);
-              return;
-            }
-            router.back();
-          }}
+          onPress={handlePickerClose}
           hitSlop={12}
           style={styles.backRow}
         >
