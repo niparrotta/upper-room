@@ -1,0 +1,93 @@
+Upgrade the Romans 12:2 core player experience.
+
+IMPORTANT:
+Do not break subscriptions, voice generation, existing generated audio, Today page, Library browsing, Profile, streaks, rewards, notifications, completion flows, or navigation.
+Do not redesign unrelated screens.
+Do not create duplicate completion popup logic.
+Focus only on player experience, queue logic, smart sessions, and timer accuracy.
+
+GOAL:
+Make playback feel premium, intelligent, habit friendly, and simple.
+
+1. TEXT READ ALONG
+
+Add meditation text inside the main player.
+
+If exact audio timing is available:
+Highlight the current phrase or line.
+
+If exact timing is not available:
+Use smooth auto scroll based on playback progress.
+
+Keep text clean, calm, and readable.
+
+2. QUEUE SYSTEM
+
+Add a simple queue system using the existing audio engine.
+
+The player should show:
+Current meditation
+Upcoming meditations
+
+From Library, All Meditations, built in playlists, and user playlists, allow:
+Add to Queue
+
+3. FAVORITES / SAVE TO LIBRARY
+
+Allow users to save/favorite meditations.
+
+Add a Favorites section in Library if it does not already exist.
+
+Do not affect voice generation access rules.
+
+4. SMART SESSION PLAY
+
+Main play button should support:
+
+10 minutes
+15 minutes
+20 minutes
+33 minutes
+
+User can start a timed session from:
+
+All Meditations
+Built in playlists
+User playlists
+Favorites if available
+
+Smart queue rules:
+Avoid repeating the same meditation back to back.
+Build a queue close to selected duration.
+Do not go far over the selected time.
+Resume gracefully if interrupted.
+
+5. TIMER FIX
+
+Session timer must:
+
+Count only while audio is actively playing.
+Pause when audio pauses.
+Resume when audio resumes.
+Stop when session completes.
+Reset correctly for the next session.
+
+6. COMPLETION FLOW
+
+When a timed session finishes, trigger the existing completion, streak, and reward flow already in the app.
+
+Do not create a second completion system.
+Do not create duplicate popups.
+If no unified completion flow exists, create one shared completion handler and route all session completion events through it.
+
+TECHNICAL:
+Reuse existing playback logic as much as possible.
+No unnecessary dependencies.
+Keep implementation stable and production ready.
+
+After implementation, return:
+Files changed
+How queue works
+How timer accuracy works
+How completion flow was reused
+Any remaining risks
