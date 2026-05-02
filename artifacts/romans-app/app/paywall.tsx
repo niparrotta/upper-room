@@ -44,7 +44,7 @@ import type { PurchasesPackage } from "react-native-purchases";
 
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
-import { useSafeBack } from "@/hooks/useSafeBack";
+import { fireBackHaptic, useSafeBack } from "@/hooks/useSafeBack";
 import { shadows } from "@/constants/theme";
 import {
   LEGAL_PRIVACY_URL,
@@ -227,7 +227,15 @@ export default function PaywallScreen() {
   };
 
   const handleClose = () => {
-    Haptics.selectionAsync();
+    // Fire the shared back/close haptic exactly once. When `nextRoute`
+    // is set, `dismissToNext` does its own `router.replace` (no haptic
+    // of its own), so we trigger the helper here. When it falls
+    // through to `goBack()`, that already fires the same shared
+    // haptic via `useSafeBack`, so firing again here would double-tap
+    // — see task #611.
+    if (nextRoute) {
+      fireBackHaptic();
+    }
     dismissToNext();
   };
 

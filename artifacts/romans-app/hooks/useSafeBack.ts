@@ -18,11 +18,17 @@ const DEFAULT_FALLBACK = "/";
  * happens in exactly one place instead of in every screen's own
  * `handleBack` / `handleClose`.
  *
+ * Exported so screens that can't fully delegate to `goBack` /
+ * `dismissModal` / `dismissTo` (e.g. the paywall, which sometimes
+ * does its own `router.replace(nextRoute)` instead of going back)
+ * can still fire the exact same haptic from the same source of
+ * truth — see task #611.
+ *
  * Web is a deliberate no-op: there's no haptic engine in the browser
  * and `expo-haptics` will reject on web, which would just produce
  * useless console noise.
  */
-function fireBackHaptic() {
+export function fireBackHaptic() {
   if (Platform.OS === "web") return;
   Haptics.selectionAsync().catch(() => {});
 }
